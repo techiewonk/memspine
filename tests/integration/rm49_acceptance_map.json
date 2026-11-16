@@ -56,7 +56,7 @@
       "lead": "tests/integration/test_provider_memory_acceptance.py::test_resource_chunks_keep_lineage_search_scope_and_hard_erasure",
       "asserts": "Public ingest_data, chunk source path/id, scoped search, idempotent ingest and hard erasure.",
       "supplement": "tests/integration/test_rm49_resource_versions.py::test_document_versions_replace_stale_chunks_and_replay and ::test_public_asset_source_erasure_removes_derived_description",
-      "remaining": "Document node pins chunk source-version tags and archive/replacement across replay/reopen. Asset node pins parent lineage and one public asset erasure after reopen cleaning its copied description; independent same-path ingest_data chunks survive. Attachment-registry stored-byte cleanup is a separate owner-source path and remains unmapped."
+      "remaining": "Document node pins chunk source-version tags and archive/replacement across replay/reopen. Asset node pins parent lineage and one public asset erasure after reopen cleaning its copied description; independent same-path ingest_data chunks survive. Stored attachment ownership is separately tested by test_rm49_attachment_bytes_erasure.py on persistent SQLite/filesystem; no remote-provider/backup claim."
     },
     "procedural": {
       "lead": "tests/integration/test_provider_memory_acceptance.py::test_procedural_skills_are_gated_and_plan_recall_is_namespace_scoped",
@@ -123,7 +123,7 @@
       "query_embeddings": 3
     }
   },
-  "known_runtime_gap": "SQLite concurrent rebuild/read same-generation overlap remains OPEN (C:/Users/hembad/AppData/Local/Temp/test_rm55_sqlite_rebuild_read_overlap_open.py, SHA-256 5f6bb63aa7431d47292cf382ce5b483f7249655b2f850f8c5a709c5447714ca6). Attachment registry stored-byte owner erasure remains unproven. F8 semantic cancellation and manual watch acknowledgement are separate valid contracts; linking them requires an accepted typed source relation and RM60 architecture decision. No whole-backend/deployment/quality closure is claimed.",
+  "known_runtime_gap": "SQLite concurrent rebuild/read same-generation overlap remains OPEN (C:/Users/hembad/AppData/Local/Temp/test_rm55_sqlite_rebuild_read_overlap_open.py, SHA-256 5f6bb63aa7431d47292cf382ce5b483f7249655b2f850f8c5a709c5447714ca6). F8 semantic cancellation and manual watch acknowledgement are separate valid contracts; linking them requires an accepted typed source relation and RM60 architecture decision. No whole-backend/deployment/quality closure is claimed.",
   "runtime_overlay": {
     "integration_commit": "8ef950d69007fb15df0b7ae5c4083b59c2b5e855",
     "f12_commit": "955b1222",
@@ -136,5 +136,14 @@
     "focused_receipt": "C:\\Users\\hembad\\AppData\\Local\\Temp\\rm49-final-f12-approved-green-01\\receipt.json",
     "result": "17 passed, 0 skipped/failed/errors;1655 inventory unchanged;586 local imports clean",
     "limits": "Earlier baseline receipts are historical, not final combined runtime acceptance; documentation changed after focused run, current final reviews required"
+  },
+  "attachment_bytes_run": {
+    "selector": "tests/integration/test_rm49_attachment_bytes_erasure.py tests/unit/test_assets.py tests/unit/test_asset_external_engine.py tests/integration/test_rm49_resource_versions.py",
+    "result": "69 passed,0 skipped/failures/errors;1658 source/test/dependency paths unchanged;586 local imports clean",
+    "receipt": "C:\\Users\\hembad\\AppData\\Local\\Temp\\rm49-attachment-bytes-proof-20261117-r1fix\\receipt.json",
+    "receipt_sha256": "b610380773472340b52bf9fe1034e46787082d4dd4a47a0e3c073efcbe38f06c",
+    "scope": "Four acceptance cases: shared last-owner erasure after assets-on/off restart; independent documents.put reference; scoped namespace erasure. Actual filesystem .bin/.json plus registry/head/get/list/rebuild/reopen/erased-source retry. In-process deterministic fetcher and NoopVision; no network/model or production change. Foreign survival rechecks full registry identity/state and the live source record/version/content snapshot alongside bytes after owner erasures, rebuild/reopen and erased-ID retry.",
+    "limits": "No download/erase race, crash recovery, mutable-URI freshness, remote object versions, S3, secure-media or backup erasure claim. Parent remains partial.",
+    "test_sha256": "7a309565f7d1c0191e91754bf420735fb829f7779f8fbef52b885df92c2d2409"
   }
 }
