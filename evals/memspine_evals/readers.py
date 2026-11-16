@@ -17,8 +17,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from memspine.core.language import english_only
-
 from . import trace_full
 from .contracts import ReaderAnswer
 from .timing import extract_server_timing
@@ -488,7 +486,6 @@ _YESNO_PRESENT = re.compile(r"^\s*(?:is|are|does|do|can)\s+\S+", re.I)
 _BASED_ON = re.compile(r"^\s*(?:based on|given|considering|judging by)\b[^?]{3,}?,\s*", re.I)
 
 
-@english_only((False, ""))
 def inference_shape(question: str) -> tuple[bool, str]:
     """R14-INFER2: does ``question`` ask for a judgement (would / might / likely / hypothetical /
     disposition) rather than a stated fact? ``(fires, reason)``; reason is a stable label.
@@ -497,6 +494,10 @@ def inference_shape(question: str) -> tuple[bool, str]:
     (``build_contract(q).request == "inference"``, the ``gated`` gate), a counterfactual "if ... would", a
     sentence-initial modal, a "based on ..." lead, any other would / might / could, a present-tense yes/no opener.
     Pure, no model call."""
+    from memspine.core.language import blocked
+
+    if blocked(question):
+        return False, ""
     if not isinstance(question, str) or not question.strip():
         return False, ""
     factual = bool(_FACTUAL_OPEN.search(question))
