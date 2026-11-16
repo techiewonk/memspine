@@ -1,0 +1,453 @@
+"""Synthetic actual-schema poison fixtures. Never open a benchmark source."""
+
+from __future__ import annotations
+
+import dataclasses
+import hashlib
+import json
+
+import pytest
+from memspine_evals import locomo_dev_projection as p
+from memspine_evals.natural_annotation import AnnotationBoundaryError, DevBinding
+
+
+def _fixture(
+    *,
+    first: bool = True,
+    text: str = r"caf\u00e9 \ud83d\ude42",
+    caption: str = "caption",
+    clock: str | None = "May 4, 2024",
+) -> bytes:
+    conv = (
+        '{"session_1":[{"text":"' + text + '","dia_id":"D1:1",'
+        '"blip_caption":' + json.dumps(caption) + ',"speaker":"A",'
+        '"unknown":{"deep":[{"value":"POISON_UNKNOWN"}]} }],'
+        '"session_1_date_time":' + json.dumps(clock) + "}"
+    )
+    dev = (
+        '{"conversation":' + conv + ',"qa":{"gold":"POISON_QA"},"sample_id":"conv-26"}'
+        if first
+        else '{"sample_id":"conv-26","qa":{"gold":"POISON_QA"},"conversation":' + conv + "}"
+    )
+    held = '{"conversation":{"session_1":[{"text":"POISON_HELDOUT"}]},"sample_id":"conv-43"}'
+    return ("[" + held + "," + dev + "]").encode()
+
+
+def _project(data: bytes):
+    return p._project_snapshot(
+        data, source_sha256=hashlib.sha256(data).hexdigest(), dev_ids=("conv-26",)
+    )
+
+
+@pytest.mark.parametrize("first", [True, False])
+def test_property_order_and_source_ranges(monkeypatch, first):
+    data = _fixture(first=first)
+    original = p.json.loads
+
+    def guarded(value, *args, **kwargs):
+        assert "POISON" not in value
+        return original(value, *args, **kwargs)
+
+    monkeypatch.setattr(p.json, "loads", guarded)
+    projection = _project(data)
+    turn = projection.sessions[0].turns[0]
+    fields = dict(turn.fields)
+    assert fields["text"].value == "café 🙂"
+    assert tuple(map(ord, fields["text"].value)) == (99, 97, 102, 233, 32, 128578)
+    assert fields["blip_caption"].value == "caption"
+    assert turn.reply_to is None
+    assert turn.qualified_id == "conv-26/session_1/D1:1"
+    for field in fields.values():
+        assert hashlib.sha256(data[field.start : field.end]).hexdigest() == field.raw_sha256
+    p._verify_snapshot(
+        projection, data, expected_sha256=projection.source_sha256, dev_ids=("conv-26",)
+    )
+
+
+def test_forged_projection_with_self_consistent_claimed_hash_rejected():
+    data = _fixture()
+    original = _project(data)
+    session = original.sessions[0]
+    turn = session.turns[0]
+    fields = dict(turn.fields)
+    fields["text"] = dataclasses.replace(
+        fields["text"], value="forged", raw_sha256=hashlib.sha256(b'"forged"').hexdigest()
+    )
+    forged_turn = dataclasses.replace(turn, fields=tuple(sorted(fields.items())))
+    forged = dataclasses.replace(
+        original, sessions=(dataclasses.replace(session, turns=(forged_turn,)),)
+    )
+    with pytest.raises(AnnotationBoundaryError, match="actual source bytes"):
+        p._verify_snapshot(
+            forged, data, expected_sha256=original.source_sha256, dev_ids=("conv-26",)
+        )
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda d: d.replace(b'"sample_id":"conv-26"', b'"sample_id":"conv-43"'),
+        lambda d: d.replace(
+            b'"sample_id":"conv-26"', b'"sample_id":"conv-26","sample_id":"conv-26"'
+        ),
+        lambda d: d.replace(b'"D1:1"', b'"D2:1"'),
+        lambda d: d[:-1],
+        lambda d: d.replace(b'"speaker":"A"', b'"speaker":"A","speaker":"B"'),
+    ],
+)
+def test_fail_closed(mutate):
+    data = mutate(_fixture())
+    with pytest.raises(AnnotationBoundaryError):
+        _project(data)
+
+
+def test_absent_clock_and_caption_and_large_skipped_values():
+    data = _fixture(clock=None).replace(
+        b'"session_1_date_time":null', b'"other":"' + b"X" * 100000 + b'"'
+    )
+    data = data.replace(b'"blip_caption":"caption",', b"")
+    projection = _project(data)
+    assert not projection.sessions[0].clock_present
+    assert projection.sessions[0].clock is None
+    assert "blip_caption" not in dict(projection.sessions[0].turns[0].fields)
+    zero = _fixture().replace(b'"session_1_date_time":"May 4, 2024"', b'"session_1_date_time":0')
+    zero_session = _project(zero).sessions[0]
+    assert zero_session.clock_present
+    assert zero_session.clock.value == p.ClockNumber("0", True)
+    false_clock = _fixture().replace(
+        b'"session_1_date_time":"May 4, 2024"', b'"session_1_date_time":false'
+    )
+    false_projection = _project(false_clock)
+    assert type(false_projection.sessions[0].clock.value) is bool
+    assert false_projection.sessions[0].clock.value is False
+    p._verify_snapshot(
+        false_projection,
+        false_clock,
+        expected_sha256=false_projection.source_sha256,
+        dev_ids=("conv-26",),
+    )
+
+
+def test_large_skipped_value_crosses_megabyte_boundary_and_is_stable(monkeypatch):
+    data = _fixture().replace(b'"POISON_HELDOUT"', b'"' + b"Z" * (1 << 20) + b'POISON_HELDOUT"')
+    original = p.json.loads
+
+    def guarded(value, *args, **kwargs):
+        assert "POISON" not in value
+        assert len(value) < 1000
+        return original(value, *args, **kwargs)
+
+    monkeypatch.setattr(p.json, "loads", guarded)
+    assert _project(data) == _project(data)
+
+
+def test_changed_source_hash_rejected():
+    data = _fixture()
+    with pytest.raises(AnnotationBoundaryError, match="snapshot hash"):
+        p._project_snapshot(
+            data + b" ", source_sha256=hashlib.sha256(data).hexdigest(), dev_ids=("conv-26",)
+        )
+
+
+def test_nested_unknown_truncation_and_duplicate_sample():
+    data = _fixture()
+    for bad in (
+        data.replace(b'"POISON_UNKNOWN"', b'"POISON_UNKNOWN'),
+        data.replace(b'"POISON_UNKNOWN"', b'"POISON_UNKNOWN\\x"'),
+        data.replace(b'"POISON_UNKNOWN"', b'"POISON_UNKNOWN",}'),
+        data.replace(b"]", b",]", 1),
+        data.replace(b'"sample_id":"conv-43"', b'"sample_id":"conv-26"'),
+    ):
+        with pytest.raises(AnnotationBoundaryError):
+            _project(bad)
+
+
+def test_source_change_between_snapshot_and_return(tmp_path, monkeypatch):
+    data = _fixture()
+    source = tmp_path / "synthetic.json"
+    source.write_bytes(data)
+    digest = hashlib.sha256(data).hexdigest()
+    # The test substitutes only the authority binder, not the byte reader.
+    from memspine_evals.natural_annotation import DevBinding
+
+    binding = DevBinding("dev", ("conv-26",), digest, "split", "protocol", ())
+    monkeypatch.setattr(p, "SOURCE_SHA256", digest)
+    monkeypatch.setattr(p, "bind_locomo_dev", lambda *a: binding)
+    monkeypatch.setattr(p, "require_dev", lambda b: None)
+    original = type(source).read_bytes
+    count = 0
+
+    def changing_read(path):
+        nonlocal count
+        count += 1
+        if count == 2:
+            source.write_bytes(data + b" ")
+        return original(path)
+
+    monkeypatch.setattr(type(source), "read_bytes", changing_read)
+    with pytest.raises(AnnotationBoundaryError, match="source changed"):
+        p.read_locomo_dev_projection(source, tmp_path, tmp_path, {})
+
+
+def test_role_rejected_before_read(monkeypatch):
+    def forbidden(*args, **kwargs):
+        raise AssertionError("must reject before any file read")
+
+    monkeypatch.setattr(p, "bind_locomo_dev", forbidden)
+    with pytest.raises(AnnotationBoundaryError, match="heldout"):
+        p.read_locomo_dev_projection(None, None, None, {}, role="heldout")
+
+
+def _forged_typed_projection(projection, attack):
+    session = projection.sessions[0]
+    turn = session.turns[0]
+    if attack == "schema_version":
+        return dataclasses.replace(projection, schema_version=99)
+    if attack == "schema_bool":
+        return dataclasses.replace(projection, schema_version=True)
+    if attack == "field_start_float":
+        fields = dict(turn.fields)
+        fields["text"] = dataclasses.replace(fields["text"], start=float(fields["text"].start))
+        turn = dataclasses.replace(turn, fields=tuple(sorted(fields.items())))
+    elif attack == "clock_false_for_zero":
+        session = dataclasses.replace(
+            session, clock=dataclasses.replace(session.clock, value=False)
+        )
+    elif attack == "session_position_bool":
+        session = dataclasses.replace(session, session_position=True)
+    elif attack == "turn_position_float":
+        turn = dataclasses.replace(turn, turn_position=float(turn.turn_position))
+    elif attack == "sample_record_start_float":
+        sid, start, end, digest = projection.sample_records[0]
+        return dataclasses.replace(projection, sample_records=((sid, float(start), end, digest),))
+    else:
+        raise AssertionError("unknown test mutation")
+    if attack in ("field_start_float", "turn_position_float"):
+        session = dataclasses.replace(session, turns=(turn,))
+    return dataclasses.replace(projection, sessions=(session,))
+
+
+@pytest.mark.parametrize(
+    "attack",
+    [
+        "schema_version",
+        "schema_bool",
+        "field_start_float",
+        "clock_false_for_zero",
+        "session_position_bool",
+        "turn_position_float",
+        "sample_record_start_float",
+    ],
+)
+def test_typed_source_correspondence_private_and_public(tmp_path, monkeypatch, attack):
+    data = _fixture().replace(b'"session_1_date_time":"May 4, 2024"', b'"session_1_date_time":0')
+    digest = hashlib.sha256(data).hexdigest()
+    original = _project(data)
+    assert original.sessions[0].clock.value == p.ClockNumber("0", True)
+    forged = _forged_typed_projection(original, attack)
+    with pytest.raises(AnnotationBoundaryError, match="actual source bytes"):
+        p._verify_snapshot(forged, data, expected_sha256=digest, dev_ids=("conv-26",))
+
+    source = tmp_path / "synthetic-only.json"
+    source.write_bytes(data)
+    binding = DevBinding("dev", ("conv-26",), digest, "split", "protocol", ())
+    monkeypatch.setattr(p, "SOURCE_SHA256", digest)
+    monkeypatch.setattr(p, "bind_locomo_dev", lambda *a: binding)
+    monkeypatch.setattr(p, "require_dev", lambda b: None)
+    valid_public = dataclasses.replace(original, split_sha256="split", protocol_sha256="protocol")
+    p.verify_locomo_dev_projection(valid_public, source, tmp_path, tmp_path, {})
+    forged_public = dataclasses.replace(forged, split_sha256="split", protocol_sha256="protocol")
+    with pytest.raises(AnnotationBoundaryError, match="actual source bytes"):
+        p.verify_locomo_dev_projection(forged_public, source, tmp_path, tmp_path, {})
+
+
+@pytest.mark.parametrize("source_number,forged_number", [("-0.0", "0.0"), ("0.0", "-0.0")])
+def test_signed_zero_source_clock_private_and_public(
+    tmp_path, monkeypatch, source_number, forged_number
+):
+    data = _fixture().replace(
+        b'"session_1_date_time":"May 4, 2024"',
+        b'"session_1_date_time":' + source_number.encode(),
+    )
+    digest = hashlib.sha256(data).hexdigest()
+    original = _project(data)
+    assert original.sessions[0].clock.value == p.ClockNumber(source_number, False)
+    session = original.sessions[0]
+    forged_session = dataclasses.replace(
+        session,
+        clock=dataclasses.replace(session.clock, value=p.ClockNumber(forged_number, False)),
+    )
+    forged = dataclasses.replace(original, sessions=(forged_session,))
+    with pytest.raises(AnnotationBoundaryError, match="actual source bytes"):
+        p._verify_snapshot(forged, data, expected_sha256=digest, dev_ids=("conv-26",))
+
+    source = tmp_path / "synthetic-signed-zero.json"
+    source.write_bytes(data)
+    binding = DevBinding("dev", ("conv-26",), digest, "split", "protocol", ())
+    monkeypatch.setattr(p, "SOURCE_SHA256", digest)
+    monkeypatch.setattr(p, "bind_locomo_dev", lambda *a: binding)
+    monkeypatch.setattr(p, "require_dev", lambda b: None)
+    valid = dataclasses.replace(original, split_sha256="split", protocol_sha256="protocol")
+    p.verify_locomo_dev_projection(valid, source, tmp_path, tmp_path, {})
+    forged_public = dataclasses.replace(forged, split_sha256="split", protocol_sha256="protocol")
+    with pytest.raises(AnnotationBoundaryError, match="actual source bytes"):
+        p.verify_locomo_dev_projection(forged_public, source, tmp_path, tmp_path, {})
+
+
+@pytest.mark.parametrize("source_number", ["1.25", "-2.5e3", "1e999", "-1e-999"])
+def test_numeric_clock_exact_literal_not_float(source_number):
+    data = _fixture().replace(
+        b'"session_1_date_time":"May 4, 2024"',
+        b'"session_1_date_time":' + source_number.encode(),
+    )
+    projection = _project(data)
+    value = projection.sessions[0].clock.value
+    assert value == p.ClockNumber(source_number, False)
+    p._verify_snapshot(
+        projection, data, expected_sha256=projection.source_sha256, dev_ids=("conv-26",)
+    )
+
+
+@pytest.mark.parametrize("bad_number", ["NaN", "Infinity", "-Infinity"])
+def test_nonstandard_json_number_rejected(bad_number):
+    data = _fixture().replace(
+        b'"session_1_date_time":"May 4, 2024"',
+        b'"session_1_date_time":' + bad_number.encode(),
+    )
+    with pytest.raises(AnnotationBoundaryError):
+        _project(data)
+
+
+def test_long_valid_integer_clock_and_forged_values_private_public(tmp_path, monkeypatch):
+    token = "9" * 5001
+    data = _fixture().replace(
+        b'"session_1_date_time":"May 4, 2024"', b'"session_1_date_time":' + token.encode()
+    )
+    digest = hashlib.sha256(data).hexdigest()
+    original = _project(data)
+    assert original.sessions[0].clock.value == p.ClockNumber(token, True)
+    clock = original.sessions[0].clock
+    session = original.sessions[0]
+    source = tmp_path / "synthetic-long-clock.json"
+    source.write_bytes(data)
+    binding = DevBinding("dev", ("conv-26",), digest, "split", "protocol", ())
+    monkeypatch.setattr(p, "SOURCE_SHA256", digest)
+    monkeypatch.setattr(p, "bind_locomo_dev", lambda *a: binding)
+    monkeypatch.setattr(p, "require_dev", lambda b: None)
+    valid = dataclasses.replace(original, split_sha256="split", protocol_sha256="protocol")
+    p.verify_locomo_dev_projection(valid, source, tmp_path, tmp_path, {})
+    for forged_value in (
+        p.ClockNumber(token[:-1] + "8", True),
+        p.ClockNumber("-" + token, True),
+        token,
+    ):
+        forged_session = dataclasses.replace(
+            session, clock=dataclasses.replace(clock, value=forged_value)
+        )
+        forged = dataclasses.replace(original, sessions=(forged_session,))
+        with pytest.raises(AnnotationBoundaryError, match="actual source bytes"):
+            p._verify_snapshot(forged, data, expected_sha256=digest, dev_ids=("conv-26",))
+        forged_public = dataclasses.replace(
+            forged, split_sha256="split", protocol_sha256="protocol"
+        )
+        with pytest.raises(AnnotationBoundaryError, match="actual source bytes"):
+            p.verify_locomo_dev_projection(forged_public, source, tmp_path, tmp_path, {})
+
+
+def test_explicit_resource_limits_fail_as_boundary_errors(monkeypatch):
+    data = _fixture()
+    monkeypatch.setattr(p, "MAX_SOURCE_BYTES", len(data) - 1)
+    with pytest.raises(AnnotationBoundaryError, match="source size limit"):
+        _project(data)
+    monkeypatch.setattr(p, "MAX_SOURCE_BYTES", 64 * 1024 * 1024)
+    too_long = "9" * (p.MAX_CLOCK_BYTES + 1)
+    data = _fixture().replace(
+        b'"session_1_date_time":"May 4, 2024"',
+        b'"session_1_date_time":' + too_long.encode(),
+    )
+    with pytest.raises(AnnotationBoundaryError, match="session clock size limit"):
+        _project(data)
+
+
+@pytest.mark.parametrize(
+    "name,old,new",
+    [
+        ("qa_invalid_utf8", b"POISON_QA", b"\xff"),
+        ("heldout_invalid_utf8", b"POISON_HELDOUT", b"\xff"),
+        ("unknown_invalid_utf8", b"POISON_UNKNOWN", b"\xff"),
+        ("qa_duplicate_nested", b'"gold":"POISON_QA"', b'"gold":"x","gold":"y"'),
+        (
+            "unknown_duplicate_nested",
+            b'"value":"POISON_UNKNOWN"',
+            b'"value":"x","value":"y"',
+        ),
+        (
+            "heldout_duplicate_nested",
+            b'"text":"POISON_HELDOUT"',
+            b'"text":"x","text":"y"',
+        ),
+        (
+            "escaped_equivalent_duplicate_key",
+            b'"gold":"POISON_QA"',
+            b'"gold":"x","\\u0067old":"y"',
+        ),
+        ("qa_unpaired_surrogate", b"POISON_QA", b"\\ud800"),
+        ("unknown_unpaired_surrogate", b"POISON_UNKNOWN", b"\\udc00"),
+        ("heldout_overlong_utf8", b"POISON_HELDOUT", b"\xc0\xaf"),
+    ],
+)
+def test_skipped_json_structure_rejects_without_value_decode(tmp_path, monkeypatch, name, old, new):
+    data = _fixture().replace(old, new)
+    assert data != _fixture(), name
+    digest = hashlib.sha256(data).hexdigest()
+    original_loads = p.json.loads
+
+    def metadata_only_loads(value, *args, **kwargs):
+        assert "POISON" not in value
+        return original_loads(value, *args, **kwargs)
+
+    monkeypatch.setattr(p.json, "loads", metadata_only_loads)
+    with pytest.raises(AnnotationBoundaryError):
+        _project(data)
+
+    source = tmp_path / "synthetic-malformed.json"
+    source.write_bytes(data)
+    binding = DevBinding("dev", ("conv-26",), digest, "split", "protocol", ())
+    monkeypatch.setattr(p, "SOURCE_SHA256", digest)
+    monkeypatch.setattr(p, "bind_locomo_dev", lambda *a: binding)
+    monkeypatch.setattr(p, "require_dev", lambda b: None)
+    with pytest.raises(AnnotationBoundaryError):
+        p.read_locomo_dev_projection(source, tmp_path, tmp_path, {})
+
+
+def test_valid_unicode_in_skipped_values_is_scanned_without_decoding(monkeypatch):
+    data = _fixture().replace(b"POISON_QA", "🙂".encode() + b"\\ud83d\\ude42")
+    original_loads = p.json.loads
+
+    def metadata_only_loads(value, *args, **kwargs):
+        assert "🙂" not in value
+        return original_loads(value, *args, **kwargs)
+
+    monkeypatch.setattr(p.json, "loads", metadata_only_loads)
+    assert _project(data).sessions[0].turns[0].dia_id == "D1:1"
+
+
+@pytest.mark.parametrize("kind", ["session", "dia"])
+def test_huge_selected_identity_categorized_private_and_public(tmp_path, monkeypatch, kind):
+    digits = b"9" * 5001
+    data = _fixture()
+    if kind == "session":
+        data = data.replace(b"session_1", b"session_" + digits)
+    else:
+        data = data.replace(b'"D1:1"', b'"D1:' + digits + b'"')
+    digest = hashlib.sha256(data).hexdigest()
+    with pytest.raises(AnnotationBoundaryError, match="identity digit limit"):
+        _project(data)
+    source = tmp_path / "synthetic-huge-id.json"
+    source.write_bytes(data)
+    binding = DevBinding("dev", ("conv-26",), digest, "split", "protocol", ())
+    monkeypatch.setattr(p, "SOURCE_SHA256", digest)
+    monkeypatch.setattr(p, "bind_locomo_dev", lambda *a: binding)
+    monkeypatch.setattr(p, "require_dev", lambda b: None)
+    with pytest.raises(AnnotationBoundaryError, match="identity digit limit"):
+        p.read_locomo_dev_projection(source, tmp_path, tmp_path, {})
