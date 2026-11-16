@@ -67,3 +67,40 @@ _switch_rows = Table(
     Column("revision", Integer, nullable=False),
     Column("payload", JSON, nullable=False),
 )
+
+# RM-165: one durable admission state for the deployed graph generation.  The
+# actual route certificate lives in provider_projector_bindings, not here.
+_graph_admission = Table(
+    "provider_graph_admission",
+    provider_metadata,
+    Column("deployment_id", String(256), primary_key=True),
+    Column("generation_id", String(128), nullable=False),
+    Column("epoch", Integer, nullable=False),
+    Column("state", String(16), nullable=False),
+    Column("operation_id", String(128)),
+    Column("revision", Integer, nullable=False),
+)
+
+_graph_holders = Table(
+    "provider_graph_holders",
+    provider_metadata,
+    Column("holder_id", String(128), primary_key=True),
+    Column("owner_nonce", String(128), nullable=False),
+    Column("deployment_id", String(256), nullable=False, index=True),
+    Column("generation_id", String(128), nullable=False),
+    Column("epoch", Integer, nullable=False),
+    Column("kind", String(16), nullable=False),
+    Column("operation_id", String(128)),
+    Column("created_at", String(64), nullable=False),
+)
+
+_graph_rebuilds = Table(
+    "provider_graph_rebuilds",
+    provider_metadata,
+    Column("operation_id", String(128), primary_key=True),
+    Column("deployment_id", String(256), nullable=False, index=True),
+    Column("schema_version", Integer, nullable=False),
+    Column("revision", Integer, nullable=False),
+    Column("state", String(32), nullable=False),
+    Column("payload", JSON, nullable=False),
+)

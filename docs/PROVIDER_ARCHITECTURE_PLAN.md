@@ -18,6 +18,13 @@
 > SQLite step journal. [Operations](TEMPORAL_RESONATE_OPERATIONS.md) and
 > [verified scope](provider_verification/temporal-runtime-final-state.json).
 
+> Graph rebuild route update (ADR-097 / D-121): public `Engine.rebuild()` for
+> Neo4j uses a private generation, a single durable SQL/Mongo route certificate,
+> admitted request holders, verified atomic cutover, and exact-proof crash
+> recovery. Pending physical copies remain discoverable for scoped cleanup and
+> erasure. This is the current-only store format; original-scale RM-165 native
+> acceptance and independent source review remain open.
+
 
 Track implementation evidence and next work packages in the
 [125-item status tracker](PROVIDER_TODO.md). Proposed follow-ups are distinct

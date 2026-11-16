@@ -226,11 +226,15 @@ async def _forget_many(
     community-partition markers, the entity node ids of ``subject_names`` and
     of the erased records' entities that no longer have a graph edge."""
     ids = list(dict.fromkeys(record_ids))
-    if not ids:
-        return
     records: list[MemoryRecord | None] = []
     for rid in ids:
         records.append(await eng._forget_target(storage, ns, rid, hard))
+    if hard:
+        # Every scope and legal hold is checked before a retained graph copy is
+        # retired. This must precede registry barriers, manifests, and redaction.
+        await eng._prepare_graph_erasure()
+    if not ids:
+        return
     if hard:
         # Scope and legal holds have passed. This canonical ID-only barrier commits
         # before the first forget/delete/scrub, so another process's guarded

@@ -23,6 +23,7 @@ from memspine import Engine
 from memspine.config.schema import PrivacyConfig
 from memspine.derive.pipeline.stages import erasure_rederive as stage
 from memspine.derive.write import write_derived
+from memspine.exceptions import ConfigError
 from memspine.prompts.models import ExtractedFact
 from memspine.store.events import EventKind, MemoryEvent
 from memspine.store.records import MemoryRecord, SourceInfo
@@ -318,6 +319,48 @@ async def test_mined_fact_is_remined_over_the_live_parents(tmp_path: Path) -> No
     finally:
         await eng.stop()
     assert _on_disk(tmp_path / "m.db", MARK) == []
+
+
+@pytest.mark.asyncio
+async def test_retained_copy_refusal_precedes_rederived_fact_deposit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eng = _engine(tmp_path)
+    await eng.start()
+    try:
+        a, b, _ = await _turns(eng)
+
+        async def miner(_transcript: str) -> list[ExtractedFact]:
+            return [
+                ExtractedFact(entity="Sister", attribute="instrument", value="cello", kind="state")
+            ]
+
+        eng._build_fact_miner = lambda: miner  # type: ignore[method-assign]
+        old = await _derive(
+            eng,
+            f"Sister instrument: cello ({MARK})",
+            [a.record_id, b.record_id],
+            channel="mining",
+            entity="Sister",
+            attribute="instrument",
+            tags=["atomic_fact"],
+        )
+        await eng.forget(a.record_id, namespace=NS, hard=True)
+        storage = eng._require_started()
+        head_before = await storage.event_head_seq()
+        records_before = {r.record_id for r in await storage.list_records(NS, "semantic")}
+
+        async def reject_retained() -> None:
+            raise ConfigError("retained graph generation has live readers")
+
+        monkeypatch.setattr(eng, "_prepare_graph_erasure", reject_retained)
+        stats = await _run(eng)
+        assert stats["status"] == "partial"
+        assert await storage.event_head_seq() == head_before
+        assert {r.record_id for r in await storage.list_records(NS, "semantic")} == records_before
+        assert await storage.get_record(old.record_id) is not None
+    finally:
+        await eng.stop()
 
 
 # ---------------------------------------------------------------- member-list classification

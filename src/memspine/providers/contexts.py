@@ -70,6 +70,7 @@ class GraphBuildContext:
     sql: SqlAccess | None
     generation_id: str = "active"
     resource_id: str = "graph"
+    target_fingerprint: str | None = None
 
 
 @dataclass(frozen=True)

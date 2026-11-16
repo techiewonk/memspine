@@ -6,7 +6,7 @@ This file is loaded into every Claude Code session. Keep it accurate and terse.
 
 `memspine` is an open-source **cognitive-memory engine** for AI agents: one clean API (`Engine`) over a real write pipeline, hybrid + graph retrieval, and background learning dynamics — with pluggable, composable stores. It is the *engine*, not a product.
 
-**Status:** pre-alpha, under active construction. **P0–P7 are all implemented and review-passed** (substrate · working memory + retrieval · semantic · episodic + lifecycle · Memory Firewall · procedural + reflective · associative graph · prospective + shared + REST), plus the C6 combination matrix. Get the current test count with `uv run pytest --collect-only -q` (evals add `evals/tests`); `ruff` + `mypy --strict` are the gate. **94 ADRs** (ADR-001…ADR-096; 038 and 045 unassigned; ADR-029/030/031 *proposed*), decision register through D-120. All 9 memory types and E1–E9 are landed. User-facing docs: `docs/FEATURES.md` + `docs/USAGE.md`. Ecosystem comparison: `docs/ECOSYSTEM_COMPARISON.md` + `docs/ARCHITECTURE_FLOWS.md` (pass #3: stages, packages, prompts, memory I/O). Current task/status lives only in `docs/PROVIDER_TODO.md` (see below). The design docs in `docs/` are the **single source of truth** — read them before writing code.
+**Status:** pre-alpha, under active construction. **P0–P7 are all implemented and review-passed** (substrate · working memory + retrieval · semantic · episodic + lifecycle · Memory Firewall · procedural + reflective · associative graph · prospective + shared + REST), plus the C6 combination matrix. Get the current test count with `uv run pytest --collect-only -q` (evals add `evals/tests`); `ruff` + `mypy --strict` are the gate. **95 ADRs** (ADR-001…ADR-097; 038 and 045 unassigned; ADR-029/030/031 *proposed*), decision register through D-121. All 9 memory types and E1–E9 are landed. User-facing docs: `docs/FEATURES.md` + `docs/USAGE.md`. Ecosystem comparison: `docs/ECOSYSTEM_COMPARISON.md` + `docs/ARCHITECTURE_FLOWS.md` (pass #3: stages, packages, prompts, memory I/O). Current task/status lives only in `docs/PROVIDER_TODO.md` (see below). The design docs in `docs/` are the **single source of truth** — read them before writing code.
 
 ## Single live task/status tracker
 
@@ -14,7 +14,7 @@ Use **docs/PROVIDER_TODO.md** for all current task IDs, statuses, completed work
 
 ## Read these first (in order)
 
-1. `docs/memspine-structure-plan.md` — **the buildable blueprint**: repo tree, extras matrix, decision register (D-01…D-120), phase plan (P0…P7), enhancement program (E1–E9). This is authoritative.
+1. `docs/memspine-structure-plan.md` — **the buildable blueprint**: repo tree, extras matrix, decision register (D-01…D-121), phase plan (P0…P7), enhancement program (E1–E9). This is authoritative.
 2. `docs/UNIMEM_V2_REWORK_PROPOSAL.md` — architecture rationale (why, and the evidence base).
 3. `docs/DEPENDENCY_ANALYSIS.md` + `docs/PACKAGE_CATALOG.md` — why each dependency was chosen; every candidate package with "does what".
 
@@ -144,3 +144,5 @@ Owner 2026-10-24 (ADR-084/085 amendment): this is the first development cycle. T
 Owner 2026-10-24 (D-110 / ADR-086): latest development implementations are the sole unversioned base. Remove generation-only switches and old-store/configuration compatibility. Meaningful optional features remain optional. Fresh SQL schema and canonical records are current-only; preserve replay, isolation, locks, provider/model lifecycle and erasure safety. No internal generation aliases. Current work/evidence: RM-126.
 
 Owner 2026-11-01 (D-111..D-120 / ADR-087..ADR-096, plan docs/DECISION_WAVES_2026-11-01.md): revision-bound evidence and a local baseline gate with an explicit quarantine list; SemanticEnvelope is the one canonical claim; opaque entity ids with unique-name auto-link and a `surface:` prefix; one durable write path, session-keyed windows, strict message envelope with a `metadata` bag, naive times stay civil text; Temporal drains the outbox; hard token budget; MiniLM default reranker with `memspine models fetch`; per-family vocabulary domains; an erasure gate across every copy class. Standing authorization: push origin/restructure after each green wave (never main, never force).
+
+Owner 2026-11-16 (D-121 / ADR-097): Neo4j public rebuild uses a private generation and one durable SQL/Mongo route certificate with request admission, verified atomic cutover, exact-proof recovery, and bounded retained-copy cleanup. Current-only stores reject the old layout. RM-165 source review and original-scale native acceptance remain open.

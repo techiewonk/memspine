@@ -246,6 +246,30 @@ backend migration support.
 
 ## Projection generations and restart
 
+For Neo4j public `Engine.rebuild()`, [ADR-097](adr/ADR-097-durable-graph-rebuild-route.md)
+defines the current route contract. The SQL or MongoDB backend holds one
+deployment-scoped certificate, admission state, and typed rebuild journal.
+Readers and mutations pin the selected generation; a child read gets its own
+holder. A private replay target is activated only with complete graph and
+erasure proof in the same transaction as the binding and graph offset. The
+previous source is retained until its read holders drain, then only its sealed
+label/database scope is deleted in relationship-first bounded batches. A
+killed pre-cutover coordinator needs exact, expiring controller-issued
+quiescence proof; recovery aborts that target and replays a fresh generation
+from the canonical source. An already committed target is reopened, not
+rolled back. The same pending-copy inventory blocks further cutovers and
+prevents hard erasure from reporting success while an old copy remains live.
+The original-scale RM-165 native acceptance run remains pending.
+Fresh canonical stores refuse an already populated initial Neo4j scope before
+binding it. Public Neo4j rebuild refuses in-memory SQLite records before any
+cutover work because stop/reopen would discard the canonical log. MongoDB
+supports private generation rebuild and guarded recovery, while graph provider
+switching is refused until it has a durable verified switch manifest on reopen.
+If target resource closure is uncertain, the operation remains nonterminal and
+automatic cleanup stops; the deployment controller must prove quiescence before
+guarded recovery can retire that private copy. A cross-label relationship also
+blocks source retirement without deleting foreign data.
+
 SQL persists provider/target/generation bindings for projector offsets. A config
 edit cannot reuse an unrelated index's completed offset. Verified activated
 routes must match the supplied startup config, source binding, checkpoints and

@@ -52,9 +52,11 @@ class ErasureService:
         actor: str = "user",
         reason: str | None = None,
     ) -> ErasurePlan:
-        """Plan, then hard-forget through ``erasure.forget``. Returns the plan that was shown."""
+        """Plan, then hard-forget through the Engine's admitted public operation."""
         plan = await self.plan(record_id, namespace, cascade=cascade)
-        await erasure.forget(self._eng, record_id, namespace, cascade, actor=actor, reason=reason)
+        await self._eng.forget(
+            record_id, namespace, hard=True, cascade=cascade, actor=actor, reason=reason
+        )
         return plan
 
     def gone(self) -> frozenset[str]:

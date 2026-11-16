@@ -103,6 +103,8 @@ async def test_verified_switch_rebinds_only_at_the_verified_checkpoint(tmp_path:
         source_target_fingerprint="source-fingerprint",
         source_generation_id="generation-source",
         verified_checkpoint_seq=7,
+        verified_operation_id="switch-1",
+        verification_sha256="f" * 64,
     )
     wrong_checkpoint = replace(target, verified_checkpoint_seq=6)
     with pytest.raises(ConfigError, match="verified target checkpoint"):

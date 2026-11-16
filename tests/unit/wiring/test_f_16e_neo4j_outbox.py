@@ -15,9 +15,11 @@ from __future__ import annotations
 import importlib.util
 import os
 import uuid
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Iterator, Mapping
 from datetime import UTC, datetime
-from typing import Any
+from hashlib import sha256
+from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -31,7 +33,12 @@ from memspine.observability import tap
 from memspine.providers.contracts import BuildResult, ProviderRef
 from memspine.providers.registry import get_registry
 from memspine.services.graph.base import GraphStore
-from memspine.services.graph.neo4j import CYPHER, Neo4jExecutor, Neo4jGraphStore
+from memspine.services.graph.neo4j import (
+    CYPHER,
+    Neo4jExecutor,
+    Neo4jGraphStore,
+    Neo4jPhysicalScope,
+)
 from memspine.store.events import EventKind, MemoryEvent
 from memspine.store.records import MemoryRecord
 
@@ -46,7 +53,7 @@ LIVE_SKIP = "needs the neo4j driver and MEMSPINE_TEST_NEO4J_URL (a live server)"
 
 
 @pytest.fixture(autouse=True)
-def _tap_reset():
+def _tap_reset() -> Iterator[None]:
     tap.shutdown()
     yield
     tap.shutdown()
@@ -67,22 +74,38 @@ class FakeNeo4j:
         self.fail_at: dict[int, BaseException] = {}  # n-th mutating call -> raise
         self._mutations = 0
         self.closed = False
+        self._database = "neo4j"
+        self._fmt: dict[str, str] = {}
+        self.schema_exists = False
+        self.id_index_exists = False
+        self.foreign_edges: set[str] = set()
 
     # -- the port ------------------------------------------------------------------------
     async def run(self, op: str, params: Mapping[str, Any]) -> list[dict[str, Any]]:
         assert op in CYPHER, op
         self.calls.append(op)
-        if op in {"upsert_node", "upsert_edge", "delete_node", "drop_bare", "prune_dead", "clear"}:
+        if op in {
+            "upsert_node",
+            "upsert_edge",
+            "delete_node",
+            "drop_bare",
+            "prune_dead",
+            "clear",
+            "retired_rel_batch",
+            "retired_node_batch",
+            "qualifier_set",
+        }:
             self._mutations += 1
             if self._mutations in self.fail_at:
                 raise self.fail_at.pop(self._mutations)
-        return getattr(self, f"_{op}")(params)
+        return cast("list[dict[str, Any]]", getattr(self, f"_{op}")(params))
 
     async def close(self) -> None:
         self.closed = True
 
     # -- ops -----------------------------------------------------------------------------
     def _schema(self, p: Mapping[str, Any]) -> list[dict[str, Any]]:
+        self.schema_exists = True
         return []
 
     def _upsert_node(self, p: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -115,12 +138,15 @@ class FakeNeo4j:
         self._bare(p["skey"], p["src"], p["ns"])
         self._bare(p["dkey"], p["dst"], p["ns"])
         self.edges[p["ekey"]] = {
+            "key": p["ekey"],
             "a": p["skey"],
             "b": p["dkey"],
             "rel": p["rel"],
             "ns": p["ns"],
             "weight": p["weight"],
+            "kind": p["kind"],
             "props": p["props"],
+            "q": dict(p["q"]),
         }
         return []
 
@@ -258,6 +284,91 @@ class FakeNeo4j:
     def _edge_count(self, p: Mapping[str, Any]) -> list[dict[str, Any]]:
         return [{"c": len(self.edges)}]
 
+    def _verification_nodes_page(self, p: Mapping[str, Any]) -> list[dict[str, Any]]:
+        keys = sorted(k for k in self.nodes if p["after"] is None or k > p["after"])
+        return [
+            {
+                "key": key,
+                "value": {
+                    "key": key,
+                    "id": self.nodes[key]["id"],
+                    "namespace": self.nodes[key]["ns"],
+                    "labels": self.nodes[key]["labels"],
+                    "props": self.nodes[key]["props"],
+                    "compiled": self.nodes[key]["compiled"],
+                    "bare": self.nodes[key]["bare"],
+                },
+            }
+            for key in keys[: p["limit"]]
+        ]
+
+    def _verification_edges_page(self, p: Mapping[str, Any]) -> list[dict[str, Any]]:
+        keys = sorted(k for k in self.edges if p["after"] is None or k > p["after"])
+        return [
+            {
+                "key": key,
+                "src": self.edges[key]["a"],
+                "dst": self.edges[key]["b"],
+                "value": {
+                    "key": key,
+                    "rel_type": self.edges[key]["rel"],
+                    "namespace": self.edges[key]["ns"],
+                    "weight": self.edges[key]["weight"],
+                    "kind": self.edges[key]["kind"],
+                    "props": self.edges[key]["props"],
+                    **{k: v for k, v in self.edges[key]["q"].items() if v is not None},
+                },
+            }
+            for key in keys[: p["limit"]]
+        ]
+
+    def _retired_rel_count(self, p: Mapping[str, Any]) -> list[dict[str, Any]]:
+        return [{"c": len(self.edges)}]
+
+    def _retired_foreign_rel_count(self, p: Mapping[str, Any]) -> list[dict[str, Any]]:
+        return [{"c": len(self.foreign_edges)}]
+
+    def _retired_rel_batch(self, p: Mapping[str, Any]) -> list[dict[str, Any]]:
+        keys = sorted(self.edges)[: p["limit"]]
+        for key in keys:
+            del self.edges[key]
+        return [{"c": len(keys)}]
+
+    def _retired_node_batch(self, p: Mapping[str, Any]) -> list[dict[str, Any]]:
+        keys = sorted(self.nodes)[: p["limit"]]
+        if any(e["a"] in keys or e["b"] in keys for e in self.edges.values()):
+            raise AssertionError("retired nodes still have incident relationships")
+        for key in keys:
+            del self.nodes[key]
+        return [{"c": len(keys)}]
+
+    def _retired_drop_id_index(self, p: Mapping[str, Any]) -> list[dict[str, Any]]:
+        self.id_index_exists = False
+        return []
+
+    def _retired_drop_key_constraint(self, p: Mapping[str, Any]) -> list[dict[str, Any]]:
+        self.schema_exists = False
+        return []
+
+    def _id_index(self, p: Mapping[str, Any]) -> list[dict[str, Any]]:
+        self.id_index_exists = True
+        return []
+
+    def _await_indexes(self, p: Mapping[str, Any]) -> list[dict[str, Any]]:
+        return []
+
+    def _qualifier_stale(self, p: Mapping[str, Any]) -> list[dict[str, Any]]:
+        return [
+            {"eid": key, "props": e["props"]}
+            for key, e in self.edges.items()
+            if e["q"].get("q_v") != p["v"]
+        ][: p["limit"]]
+
+    def _qualifier_set(self, p: Mapping[str, Any]) -> list[dict[str, Any]]:
+        for row in p["rows"]:
+            self.edges[row["eid"]]["q"].update(row["q"])
+        return []
+
     def _clear(self, p: Mapping[str, Any]) -> list[dict[str, Any]]:
         self.nodes.clear()
         self.edges.clear()
@@ -345,7 +456,7 @@ async def live_executor(prefix: str = "MemTest") -> tuple[Any, Neo4jExecutor]:
 
 
 @pytest.fixture(params=["fake", "live"])
-async def executor(request: pytest.FixtureRequest):
+async def executor(request: pytest.FixtureRequest) -> AsyncIterator[Neo4jExecutor]:
     if request.param == "fake":
         yield FakeNeo4j()
         return
@@ -441,7 +552,7 @@ def test_constructing_without_an_executor_still_names_the_extra() -> None:
 
 
 # --------------------------------------------------------------------------- engine wiring
-def _engine(*, scoped: bool = False) -> Engine:
+def _engine(*, scoped: bool = False, db_path: str = ":memory:") -> Engine:
     """Neo4j as THE graph client (``storage.graph``; ADR-081 amendment 2026-10-23)."""
     return Engine(
         template="core",
@@ -449,7 +560,7 @@ def _engine(*, scoped: bool = False) -> Engine:
         storage={
             "records": {
                 "provider": "sqlite",
-                "settings": {"path": ":memory:", "busy_timeout_s": 5.0},
+                "settings": {"path": db_path, "busy_timeout_s": 5.0},
             },
             "graph": {
                 "provider": "neo4j",
@@ -498,14 +609,36 @@ async def test_neo4j_graph_without_deployment_id_is_refused(
         await eng.start()
 
 
-def _install_fake_neo4j(monkeypatch: pytest.MonkeyPatch, fake: FakeNeo4j) -> None:
-    """Swap the Neo4j descriptor's builder for one over the in-memory fake."""
+def _install_fake_neo4j(
+    monkeypatch: pytest.MonkeyPatch, fake: FakeNeo4j | dict[str, FakeNeo4j]
+) -> None:
+    """Swap the descriptor builder for isolated fakes at each physical generation."""
     monkeypatch.setenv("MEMSPINE_NEO4J_URL", "bolt://localhost:7687")
     descriptor = get_registry("graph_stores").get("neo4j")
+    generations: dict[str, FakeNeo4j] = {"active": fake} if isinstance(fake, FakeNeo4j) else fake
 
     async def build(_settings: Any, ctx: Any) -> BuildResult[GraphStore]:
-        ref = ctx.shared.resources.own(ctx.resource_id, fake.close)
-        store = Neo4jGraphStore(fake)
+        generation = ctx.generation_id
+        backend = generations.setdefault(generation, FakeNeo4j())
+        label = (
+            "MemNode_"
+            + sha256(f"{ctx.shared.owner_id}:{ctx.resource_id}:{generation}".encode()).hexdigest()[
+                :24
+            ]
+        )
+        backend._database = _settings.database
+        backend._fmt = {"N": label, "R": label.replace("MemNode_", "MemRel_")}
+        ref = ctx.shared.resources.own(ctx.resource_id, backend.close)
+        store = Neo4jGraphStore(
+            backend,
+            physical_scope=Neo4jPhysicalScope(
+                ctx.shared.owner_id,
+                generation,
+                ctx.target_fingerprint,
+                _settings.database,
+                label,
+            ),
+        )
 
         async def probe() -> bool:
             await store.node_count()
@@ -524,11 +657,13 @@ def _install_fake_neo4j(monkeypatch: pytest.MonkeyPatch, fake: FakeNeo4j) -> Non
 
 async def test_engine_projects_into_the_neo4j_graph_and_forget_removes_it(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     tap.configure(TapConfig(enabled=True, sink="memory"))
     fake = FakeNeo4j()
-    _install_fake_neo4j(monkeypatch, fake)
-    eng = _engine()
+    generations = {"active": fake}
+    _install_fake_neo4j(monkeypatch, generations)
+    eng = _engine(db_path=str(tmp_path / "f16e.db"))
     await eng.start()
     try:
         assert isinstance(eng._graph, Neo4jGraphStore)
@@ -539,11 +674,43 @@ async def test_engine_projects_into_the_neo4j_graph_and_forget_removes_it(
         assert rec.record_id not in {n["id"] for n in fake.nodes.values()}
         stages = {e["stage"] for t in tap.memory_traces() for e in t["events"]}
         assert "graph.neo4j.merge_node" in stages
-        await eng.rebuild()  # the graph projector clears and replays into Neo4j
-        assert "clear" in fake.calls
+        await eng.rebuild()  # replay into a private generation, then retire the source
+        assert all("clear" not in g.calls for g in generations.values())
+        assert len(generations) >= 2
+        assert eng._graph._ex is not fake
+        assert "retired_rel_batch" in fake.calls
+        assert "retired_node_batch" in fake.calls
     finally:
         await eng.stop()
     assert fake.closed
+
+
+async def test_in_memory_records_refuse_neo4j_rebuild_before_touching_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = FakeNeo4j()
+    generations = {"active": fake}
+    _install_fake_neo4j(monkeypatch, generations)
+    eng = _engine()
+    await eng.start()
+    try:
+        rec = await eng.write("Mira works at Acme", namespace=NS, memory_type="semantic")
+        before_graph = fake.snapshot()
+        route = eng._graph_route
+        assert route is not None
+        port = eng._graph_routes
+        assert port is not None
+        before_journal = await port.list_rebuilds(route.deployment_id)
+        with pytest.raises(ConfigError, match="requires a durable records store"):
+            await eng.rebuild()
+        assert eng.is_started
+        assert fake.snapshot() == before_graph
+        assert await eng.get_record(rec.record_id, namespace=NS) is not None
+        assert eng._graph_route == route
+        assert await port.list_rebuilds(route.deployment_id) == before_journal
+        assert set(generations) == {"active"}
+    finally:
+        await eng.stop()
 
 
 async def test_namespace_keys_are_always_used_by_the_neo4j_store(

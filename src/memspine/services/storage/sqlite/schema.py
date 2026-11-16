@@ -8,6 +8,7 @@ stay additive. The initial Alembic migration mirrors this metadata exactly.
 from __future__ import annotations
 
 from sqlalchemy import (
+    JSON,
     BigInteger,
     Boolean,
     Column,
@@ -85,6 +86,9 @@ provider_projector_bindings = Table(
     Column("provider", String(256), nullable=False),
     Column("target_fingerprint", String(64), nullable=False),
     Column("generation_id", String(128), nullable=False),
+    # RM-165: current graph bindings carry the sole route certificate. Existing
+    # pre-RM-165 stores are rejected, not stamped; non-graph bindings keep NULL.
+    Column("route_certificate", JSON),
     Column("updated_at", String, nullable=False),
 )
 

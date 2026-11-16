@@ -77,9 +77,16 @@ async def erasure_rederive(ctx: PipelineContext) -> dict[str, object]:
         return {"status": "skipped", "reason": "no engine bound"}
     totals: Counter[str] = Counter()
     errors: list[str] = []
+    gate = getattr(eng, "_graph_gate", None)
     for entry in erasure.queue(eng):
         try:
-            outcome = await _one(eng, ctx, entry)
+            if gate is None:
+                outcome = await _one(eng, ctx, entry)
+            else:
+                # One admitted generation spans write, old-row purge, and the
+                # durable release marker for this queued erasure item.
+                async with gate.hold("mutation"):
+                    outcome = await _one(eng, ctx, entry)
         except Exception as exc:  # one bad item must not stop the queue; it stays queued
             errors.append(f"{entry.get('record_id')}: {type(exc).__name__}")
             _log.warning("erasure_rederive.failed", record=entry.get("record_id"), error=str(exc))
@@ -167,6 +174,16 @@ async def _purge_row(eng: Any, storage: Any, ns: str, rid: str) -> bool:
     return True
 
 
+async def _retirement_ready(eng: Any, storage: Any, ns: str, rid: str) -> bool:
+    """Check legal hold and retained copies before replacement writes begin."""
+    try:
+        await eng._forget_target(storage, ns, rid, True)
+    except MemspineError:
+        return False
+    await eng._prepare_graph_erasure()
+    return True
+
+
 async def _drop(eng: Any, storage: Any, ns: str, dep: MemoryRecord) -> str:
     async with eng._write_locks.setdefault(ns, asyncio.Lock()):
         if not await _purge_row(eng, storage, ns, dep.record_id):
@@ -239,6 +256,8 @@ async def _summary(
     async with eng._write_locks.setdefault(ns, asyncio.Lock()):
         if await eng._derived_parents_gone(ns, parents, "erasure_rederive"):  # I72
             return "deferred"
+        if not await _retirement_ready(eng, storage, ns, dep.record_id):
+            return "held"
         await write_derived(
             eng,
             storage,
@@ -281,6 +300,8 @@ async def _fact(
     ]
     if not picked:  # the live turns no longer state this fact
         return await _drop(eng, storage, ns, dep)
+    if not await _retirement_ready(eng, storage, ns, dep.record_id):
+        return "held"
     parents = [m.record_id for m in segment]
     stored = 0
     for fact in picked:

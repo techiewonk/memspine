@@ -51,16 +51,18 @@ a supplementary-plane character versus U+E000..U+FFFF could break differently.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import re
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Any, Protocol
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from memspine.config.constants import (
     QUALIFIED_WALK_DEEP_MAX_DEGREE,
     QUALIFIED_WALK_FRONTIER_CAP,
 )
-from memspine.exceptions import MissingServiceError
+from memspine.exceptions import ConfigError, MissingServiceError
 from memspine.observability import tap
 from memspine.services.graph.base import (
     GraphEdge,
@@ -82,6 +84,8 @@ from memspine.services.graph.qualifiers import (
     qualified_subgraph,
     sanitize_qualifiers,
 )
+from memspine.services.storage.graph_admission import GraphAdmissionGate, current_graph_token
+from memspine.services.storage.graph_rebuild_port import GraphRebuildOperation, GraphRoutePort
 
 if TYPE_CHECKING:
     from memspine.clients.neo4j import Neo4jClient
@@ -91,6 +95,7 @@ __all__ = [
     "DriverExecutor",
     "Neo4jExecutor",
     "Neo4jGraphStore",
+    "Neo4jPhysicalScope",
     "connector_executor",
 ]
 
@@ -100,6 +105,19 @@ _SEP = "\x1f"
 MAX_WALK_DEPTH = 16
 #: RM-96: edges re-derived per round trip by the qualifier-property backfill.
 _BACKFILL_BATCH = 2000
+_MUTATING_OPS = frozenset(
+    {
+        "schema",
+        "upsert_node",
+        "upsert_edge",
+        "delete_node",
+        "drop_bare",
+        "prune_dead",
+        "id_index",
+        "qualifier_set",
+        "clear",
+    }
+)
 
 #: op name -> Cypher. ``{N}`` / ``{R}`` are the (validated) node label and relationship type.
 CYPHER: dict[str, str] = {
@@ -240,6 +258,28 @@ CYPHER: dict[str, str] = {
     ),
     "node_count": "MATCH (n:{N}) RETURN count(n) AS c",
     "edge_count": "MATCH (:{N})-[r:{R}]->(:{N}) RETURN count(r) AS c",
+    "verification_nodes_page": (
+        "MATCH (n:{N}) WHERE $after IS NULL OR n.key > $after "
+        "RETURN n.key AS key, properties(n) AS value ORDER BY n.key LIMIT $limit"
+    ),
+    "verification_edges_page": (
+        "MATCH (a:{N})-[r:{R}]->(b:{N}) "
+        "WHERE $after IS NULL OR r.key > $after "
+        "RETURN r.key AS key, a.key AS src, b.key AS dst, properties(r) AS value "
+        "ORDER BY r.key LIMIT $limit"
+    ),
+    # RM-165 retirement only: all relationship types between owned endpoints
+    # are removed in bounded transactions. A cross-label incident fails closed.
+    "retired_foreign_rel_count": (
+        "MATCH (n:{N})-[r]-(other) WHERE NOT other:{N} RETURN count(DISTINCT r) AS c"
+    ),
+    "retired_rel_count": "MATCH (n:{N})-[r]-(m:{N}) RETURN count(DISTINCT r) AS c",
+    "retired_rel_batch": (
+        "MATCH (n:{N})-[r]-(m:{N}) WITH DISTINCT r LIMIT $limit DELETE r RETURN count(r) AS c"
+    ),
+    "retired_node_batch": ("MATCH (n:{N}) WITH n LIMIT $limit DELETE n RETURN count(n) AS c"),
+    "retired_drop_id_index": "DROP INDEX {N}_id IF EXISTS",
+    "retired_drop_key_constraint": "DROP CONSTRAINT {N}_key IF EXISTS",
     "clear": "MATCH (n:{N}) DETACH DELETE n",
 }
 
@@ -257,6 +297,17 @@ def _check_ident(value: str, what: str) -> str:
     if not _IDENT.match(value):
         raise ValueError(f"invalid neo4j {what} {value!r}")
     return value
+
+
+@dataclass(frozen=True, slots=True)
+class Neo4jPhysicalScope:
+    """Builder-sealed owner, generation, endpoint fingerprint and database."""
+
+    deployment_id: str
+    physical_generation_id: str
+    target_fingerprint: str | None
+    database: str
+    node_label: str
 
 
 class DriverExecutor:
@@ -339,13 +390,39 @@ def _load(raw: object) -> dict[str, object]:
 class Neo4jGraphStore:
     """``GraphStore`` over a :class:`Neo4jExecutor`. See the module docstring."""
 
-    def __init__(self, executor: Neo4jExecutor | None = None) -> None:
+    def __init__(
+        self,
+        executor: Neo4jExecutor | None = None,
+        *,
+        physical_scope: Neo4jPhysicalScope | None = None,
+    ) -> None:
         if executor is None:
             raise MissingServiceError("graph:neo4j", extra="neo4j")
         self._ex = executor
+        self._physical_scope = physical_scope
         self._schema_done = False
         self._qualifier_columns_done = False  # RM-96 backfill ran (once per store)
         self._id_index_done = False  # RM-96 node id index ensured (once per store)
+        self._admission_gate: GraphAdmissionGate | None = None
+        self._target_route_port: GraphRoutePort | None = None
+        self._target_operation_id: str | None = None
+        self._target_generation_id: str | None = None
+
+    def bind_admission(self, gate: GraphAdmissionGate) -> None:
+        """Pin the active generation after its durable startup binding is verified."""
+        if self._admission_gate is not None:
+            raise ConfigError("Neo4j graph admission was already bound")
+        self._admission_gate = gate
+
+    def bind_rebuild_target(self, port: GraphRoutePort, operation: GraphRebuildOperation) -> None:
+        """Limit an isolated target to its durable draining rebuild operation."""
+        if self._admission_gate is not None or self._target_route_port is not None:
+            raise ConfigError("Neo4j graph generation already has an admission scope")
+        if operation.state != "draining":
+            raise ConfigError("Neo4j target requires a durable draining operation")
+        self._target_route_port = port
+        self._target_operation_id = operation.operation_id
+        self._target_generation_id = operation.target_generation_id
 
     # -- keys ------------------------------------------------------------------------------
     def node_key(self, node_id: str, namespace: str) -> str:
@@ -356,9 +433,42 @@ class Neo4jGraphStore:
         return f"{prefix}{src}{_SEP}{dst}{_SEP}{rel}"
 
     async def _run(self, op: str, **params: Any) -> list[dict[str, Any]]:
+        target_port = self._target_route_port
+        if target_port is not None:
+            token = current_graph_token()
+            if (
+                token is None
+                or token.kind != "coordinator"
+                or token.operation_id is None
+                or token.operation_id != self._target_operation_id
+            ):
+                raise ConfigError("Neo4j rebuild target has no owned coordinator holder")
+            await target_port.validate_holder(token)
+            operation = await target_port.get_rebuild(token.operation_id)
+            if (
+                operation is None
+                or operation.source.deployment_id != token.deployment_id
+                or operation.source.generation_id != token.generation_id
+                or operation.target_generation_id != self._target_generation_id
+                or operation.state not in {"draining", "verified"}
+            ):
+                raise ConfigError("Neo4j rebuild target is not the durable operation target")
+            return await self._run_admitted(op, **params)
+        gate = self._admission_gate
+        if gate is not None:
+            if op == "clear":
+                raise ConfigError("active Neo4j generation cannot be cleared in place")
+            kind: Literal["read", "mutation"] = (
+                "mutation" if op in _MUTATING_OPS or not self._schema_done else "read"
+            )
+            async with gate.hold(kind):
+                return await self._run_admitted(op, **params)
+        return await self._run_admitted(op, **params)
+
+    async def _run_admitted(self, op: str, **params: Any) -> list[dict[str, Any]]:
         if not self._schema_done:
-            self._schema_done = True
             await self._ex.run("schema", {})
+            self._schema_done = True
         rows = await self._ex.run(op, params)
         tap.event("graph.neo4j.exec", op=op, rows=len(rows))
         return rows
@@ -438,6 +548,118 @@ class Neo4jGraphStore:
     async def clear(self) -> None:
         await self._run("clear")
         tap.event("graph.neo4j.clear")
+
+    async def delete_retired_owned(
+        self,
+        port: GraphRoutePort,
+        operation: GraphRebuildOperation,
+        *,
+        copy_kind: str = "source",
+        batch_size: int = 100,
+    ) -> tuple[int, int]:
+        """Retire only this inactive generation after its durable readers drain.
+
+        Every incident relationship type is deleted before nodes, bounding both
+        high-degree hubs and node work per Neo4j transaction.  A crash may leave
+        partial progress; the operation journal remains active until the caller
+        verifies zero and records ``cleaned``.  A retry resumes safely.
+        """
+        if batch_size < 1 or batch_size > 100:
+            raise ValueError("retired Neo4j cleanup batch must be between one and 100")
+        if self._admission_gate is not None or self._target_route_port is not None:
+            raise ConfigError("retired graph cleanup requires a separate unbound source handle")
+        source = operation.source
+        if copy_kind == "source":
+            if operation.state != "active" or operation.target is None:
+                raise ConfigError("retired graph cleanup requires an active verified target")
+            copy_generation = source.generation_id
+        elif copy_kind == "failed_target":
+            if operation.state not in {"failed", "aborted"}:
+                raise ConfigError("failed target cleanup requires a failed durable operation")
+            copy_generation = operation.target_generation_id
+        else:
+            raise ValueError("unknown graph generation cleanup copy kind")
+        scope = self._physical_scope
+        expected_generation = (
+            "active" if copy_generation == "active" else f"graph.primary:{copy_generation}"
+        )
+        if (
+            scope is None
+            or scope.deployment_id != source.deployment_id
+            or scope.physical_generation_id != expected_generation
+            or scope.target_fingerprint != source.target_fingerprint
+            or getattr(self._ex, "_database", None) != scope.database
+            or getattr(self._ex, "_fmt", {}).get("N") != scope.node_label
+            or scope.node_label
+            != "MemNode_"
+            + hashlib.sha256(
+                f"{source.deployment_id}:graph:{expected_generation}".encode()
+            ).hexdigest()[:24]
+        ):
+            raise ConfigError("retired graph handle physical owner or endpoint differs from source")
+
+        async def validate_scope() -> None:
+            current = await port.active_route(source.deployment_id)
+            if copy_kind == "source":
+                if current != operation.target:
+                    raise ConfigError("retired graph cleanup target is no longer selected")
+                if await port.live_holders(source.deployment_id, source.generation_id):
+                    raise ConfigError(
+                        "retired graph generation has live readers; erasure is pending"
+                    )
+            else:
+                admission = await port.admission_state(source.deployment_id)
+                if (
+                    current not in {source, replace(source, epoch=source.epoch + 1)}
+                    or admission is None
+                    or admission.state != "open"
+                    or admission.generation_id != source.generation_id
+                ):
+                    raise ConfigError("failed graph target is not quiescent under its source")
+
+        await validate_scope()
+        if int((await self._ex.run("retired_foreign_rel_count", {}))[0]["c"]):
+            raise ConfigError(
+                "retired graph has cross-label relationships; refusing foreign cleanup"
+            )
+        rel_rows = await self._ex.run("retired_rel_count", {})
+        node_rows = await self._ex.run("node_count", {})
+        rel_bound = int(rel_rows[0]["c"])
+        node_bound = int(node_rows[0]["c"])
+        deleted_rels = 0
+        deleted_nodes = 0
+        for _ in range((rel_bound + batch_size - 1) // batch_size + 1):
+            await validate_scope()
+            count = int((await self._ex.run("retired_rel_batch", {"limit": batch_size}))[0]["c"])
+            if count == 0:
+                break
+            if count < 0 or count > batch_size:
+                raise ConfigError("retired graph relationship batch exceeded its bound")
+            deleted_rels += count
+        else:
+            raise ConfigError("retired graph relationship cleanup exceeded its finite bound")
+        if int((await self._ex.run("retired_rel_count", {}))[0]["c"]):
+            raise ConfigError("retired graph relationship cleanup left incident edges")
+        if int((await self._ex.run("retired_foreign_rel_count", {}))[0]["c"]):
+            raise ConfigError(
+                "retired graph has cross-label relationships; refusing foreign cleanup"
+            )
+        for _ in range((node_bound + batch_size - 1) // batch_size + 1):
+            await validate_scope()
+            count = int((await self._ex.run("retired_node_batch", {"limit": batch_size}))[0]["c"])
+            if count == 0:
+                break
+            if count < 0 or count > batch_size:
+                raise ConfigError("retired graph node batch exceeded its bound")
+            deleted_nodes += count
+        else:
+            raise ConfigError("retired graph node cleanup exceeded its finite bound")
+        if int((await self._ex.run("node_count", {}))[0]["c"]):
+            raise ConfigError("retired graph cleanup left owned nodes")
+        await validate_scope()
+        await self._ex.run("retired_drop_id_index", {})
+        await self._ex.run("retired_drop_key_constraint", {})
+        return deleted_nodes, deleted_rels
 
     # -- reads -----------------------------------------------------------------------------
     @staticmethod
@@ -699,6 +921,42 @@ class Neo4jGraphStore:
     async def edge_count(self) -> int:
         rows = await self._run("edge_count")
         return int(rows[0]["c"]) if rows else 0
+
+    async def verification_digest(self, *, page_size: int = 500) -> dict[str, object]:
+        """Bounded full node/edge/qualifier digest for generation activation."""
+        if page_size < 1 or page_size > 2000:
+            raise ValueError("graph verification page size must be 1..2000")
+        result: dict[str, object] = {}
+        for kind in ("nodes", "edges"):
+            digest = hashlib.sha256()
+            after: str | None = None
+            count = 0
+            while True:
+                rows = await self._run(f"verification_{kind}_page", after=after, limit=page_size)
+                if not rows:
+                    break
+                for row in rows:
+                    key = row.get("key")
+                    if not isinstance(key, str) or (after is not None and key <= after):
+                        raise ConfigError(
+                            "graph verification encountered an unkeyed or duplicate row"
+                        )
+                    digest.update(
+                        json.dumps(row, sort_keys=True, default=str, separators=(",", ":")).encode()
+                    )
+                    digest.update(b"\n")
+                    after = key
+                    count += 1
+                if len(rows) < page_size:
+                    break
+            result[f"{kind}_count"] = count
+            result[f"{kind}_sha256"] = digest.hexdigest()
+        if (
+            result["nodes_count"] != await self.node_count()
+            or result["edges_count"] != await self.edge_count()
+        ):
+            raise ConfigError("graph verification page count differs from native count")
+        return result
 
     async def close(self) -> None:
         await self._ex.close()

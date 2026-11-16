@@ -625,6 +625,9 @@ async def _forget_under_lock(
 ) -> tuple[str, list[str], list[str], list[str]]:
     """Plan and apply a hard forget while the caller holds the namespace write lock."""
     record = await eng._forget_target(storage, ns, record_id, True)  # scope + legal hold
+    # This branch publishes an erasure manifest and hides rows before reaching
+    # _forget_many. Refuse retained graph readers before either mutation.
+    await eng._prepare_graph_erasure()
     texts = eng._erasable_texts(record) if record is not None else []
     prior = state(eng)
     graph = await build_graph(eng, storage, ns, record_id, dependants=cascade is not False)
