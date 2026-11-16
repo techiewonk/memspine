@@ -69,8 +69,8 @@ from memspine.observability import inspect as insp
 from memspine.observability import tap
 from memspine.observability.logging import get_logger
 from memspine.runtime.freshness import read_barrier
-from memspine.runtime.jobs import Claim, Clock, Job, JobBook, JobStore, RetryBudget
-from memspine.runtime.outbox import EffectFence, SqlJobStore
+from memspine.runtime.jobs import Claim, Clock, Job, JobBook, RetryBudget
+from memspine.runtime.outbox_port import EffectFence, OutboxStore
 from memspine.schemas.durable.common import OwnerScope
 from memspine.schemas.durable.ingestion import EffectIdentity, IngestionSourceSnapshot
 from memspine.schemas.public import JobHandle
@@ -212,7 +212,7 @@ class InlineRunner:
 
     def __init__(
         self,
-        store: JobStore,
+        store: OutboxStore,
         *,
         clock: Clock = utc_now,
         owner: str = "inline",
@@ -222,9 +222,9 @@ class InlineRunner:
         sleeper: Sleeper | None = None,
         poll_s: float = 0.02,
     ) -> None:
-        if not isinstance(store, SqlJobStore):
-            raise TypeError("InlineRunner needs a SqlJobStore (items live beside the jobs)")
-        self.store: SqlJobStore = store
+        if not isinstance(store, OutboxStore):
+            raise TypeError("InlineRunner needs a durable OutboxStore (items live beside the jobs)")
+        self.store: OutboxStore = store
         self.clock = clock
         self.owner = owner
         self.lease_ttl = lease_ttl

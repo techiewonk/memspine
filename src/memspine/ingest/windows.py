@@ -17,7 +17,7 @@ from memspine.config import constants
 from memspine.config.schema import MemspineConfig
 from memspine.core.window import WindowSettings
 from memspine.derive.envelope_compiler import EnvelopeCompiler
-from memspine.derive.failure_ledger import FailureLedger
+from memspine.derive.failure_ledger import FailureLedger, FailureLedgerPort
 from memspine.derive.grounding_stage import build_grounding_stage
 from memspine.derive.items import ItemValidator, RepairAsk
 from memspine.derive.known_sources import prepass_known, resolver_known
@@ -493,7 +493,16 @@ def _envelope_write(eng: Any, config: MemspineConfig) -> EnvelopeWrite:
     ):
         ledger = FailureLedger(sql.sync_lease(resources, "dead_letters").engine)
     else:
-        ledger = FailureLedger(":memory:")
+        storage = eng._storage
+        mongo_ledger = getattr(storage, "failure_ledger", None)
+        if callable(mongo_ledger):
+            ledger = mongo_ledger()
+            if not isinstance(ledger, FailureLedgerPort):
+                raise ConfigError("records failure_ledger does not implement the durable port")
+        elif sql is not None and sql.is_memory:
+            ledger = FailureLedger(":memory:")
+        else:
+            raise ConfigError("window extraction requires a durable records failure ledger")
     compiler = EnvelopeCompiler(prompt_hash=f"{STRUCTURED_PROMPT_ID}@{STRUCTURED_VERSION}")
     learned = None
     if config.write.learned_persist:  # FU-GAPS: the kind set and the aliases survive a restart

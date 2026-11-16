@@ -133,6 +133,7 @@ from memspine.providers.selection import ProviderSelectionError, select_provider
 from memspine.providers.shared import ResourceRegistry, RetentionPolicy, shared_registry
 from memspine.providers.validation import llm_slot_settings, validate_providers
 from memspine.runtime.outbox import SqlJobStore
+from memspine.runtime.outbox_port import OutboxStore
 from memspine.runtime.runner import InlineRunner as OutboxRunner
 from memspine.services.cache.base import KVCache
 from memspine.services.cache.semantic import CachedEmbedding, CachedExtractor
@@ -1752,7 +1753,7 @@ class _EngineOutbox:
     """The outbox pieces one Engine's runners share (ADR-079): one job store (one schema
     check) per outbox database and one taskiq broker, with a distinct task per runner."""
 
-    store: SqlJobStore
+    store: OutboxStore
     brokers: dict[tuple[str, str | None], Any] = field(default_factory=dict)
     task_names: set[str] = field(default_factory=set)
 
@@ -1775,11 +1776,16 @@ _ENGINE_OUTBOXES: weakref.WeakKeyDictionary[ProviderLifecycleManager, dict[Any, 
 )
 
 
-def _engine_outbox(resources: ProviderLifecycleManager, engine: Any) -> _EngineOutbox:
+def _engine_outbox(
+    resources: ProviderLifecycleManager, key: Any, factory: Callable[[], OutboxStore]
+) -> _EngineOutbox:
     per_engine = _ENGINE_OUTBOXES.setdefault(resources, {})
-    shared = per_engine.get(engine)
+    shared = per_engine.get(key)
     if shared is None:
-        shared = per_engine[engine] = _EngineOutbox(SqlJobStore(engine, close_engine=False))
+        store = factory()
+        if not isinstance(store, OutboxStore):
+            raise ConfigError("records provider did not supply a durable outbox job book")
+        shared = per_engine[key] = _EngineOutbox(store)
     return shared
 
 
@@ -1801,11 +1807,12 @@ def _engine_broker(
 
 def make_outbox_runner(
     config: MemspineConfig,
-    sql: SqlAccess,
+    sql: SqlAccess | None,
     resources: ProviderLifecycleManager,
     commit_lock: Callable[[str], Any] | None = None,
     *,
     label: str = "windows",
+    storage: RecordsStore | None = None,
 ) -> OutboxRunner:
     """Build an inline runner over the Engine's outbox store on the storage database.
 
@@ -1814,8 +1821,16 @@ def make_outbox_runner(
     one job store and (under the taskiq transport) one broker; ``label`` names the
     runner's broker task (``windows`` keeps the task the worker entry point consumes).
     """
-    lease = sql.sync_lease(resources, "outbox")
-    parts = _engine_outbox(resources, lease.engine)
+    if sql is not None:
+        lease = sql.sync_lease(resources, "outbox")
+        parts = _engine_outbox(
+            resources, lease.engine, lambda: SqlJobStore(lease.engine, close_engine=False)
+        )
+    else:
+        factory = getattr(storage, "outbox_store", None)
+        if storage is None or not callable(factory):
+            raise ConfigError("workers.outbox requires a durable records outbox job book")
+        parts = _engine_outbox(resources, storage, factory)
     runner: OutboxRunner
     if config.workers.runner == "temporal":
         if config.workers.transport != "inline":
@@ -1863,14 +1878,20 @@ def build_outbox(config: MemspineConfig, wiring: Wiring, _storage: RecordsStore)
     """Provider: the runner when ``workers.outbox`` is on (after storage, so the schema exists)."""
     if not config.workers.outbox:
         return OutboxHandle(None)
-    if wiring.sql is None:
-        raise ConfigError("workers.outbox requires the storage SQL capability")
-    return OutboxHandle(make_outbox_runner(config, wiring.sql, wiring.resources, label="outbox"))
+    return OutboxHandle(
+        make_outbox_runner(config, wiring.sql, wiring.resources, label="outbox", storage=_storage)
+    )
 
 
 def _window_outbox(eng: Any, config: MemspineConfig) -> OutboxRunner:
     """The factory ``ingest.windows`` calls for ``workers.outbox`` (it cannot import runtime)."""
-    return make_outbox_runner(config, eng._sql, eng._provider_resources, eng._namespace_lock)
+    return make_outbox_runner(
+        config,
+        eng._sql,
+        eng._provider_resources,
+        eng._namespace_lock,
+        storage=eng._storage,
+    )
 
 
 _ingest_windows.register_outbox_factory(_window_outbox)

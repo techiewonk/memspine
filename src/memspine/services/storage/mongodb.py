@@ -51,6 +51,7 @@ from memspine.clients.mongodb.driver import (
     WriteConcern,
 )
 from memspine.config.constants import ZSTD_LEVEL
+from memspine.derive.failure_ledger import FailureLedgerPort
 from memspine.exceptions import ConfigError, RebuildUnavailableError, StorageError
 from memspine.observability.logging import get_logger
 from memspine.schemas.durable.lineage import LineageEdge
@@ -61,6 +62,7 @@ from memspine.services.storage.graph_rebuild_port import (
     GraphRoutePort,
     initial_graph_route,
 )
+from memspine.services.storage.intake_port import IntakeLedger
 from memspine.services.storage.records_port import (
     EntityIndexAdvance,
     EntityIndexApplyBatch,
@@ -114,8 +116,8 @@ _ENTITY_INDEX_KINDS = (
 # Purge has no caller page size; cap its checkpoint scan independently of backlog size.
 _ENTITY_INDEX_PURGE_PREFIX_PAGE = 2048
 
-#: Collection-setup version (bump with a migration step in :meth:`MongoRecordsStore.start`).
-SCHEMA_VERSION = 2
+#: Current collection format; old stores are refused without adoption or mutation.
+SCHEMA_VERSION = 3
 SCHEMA_REVISION = f"mongodb-records-v{SCHEMA_VERSION}"
 
 Doc = dict[str, Any]
@@ -179,6 +181,93 @@ _INDEXES: tuple[tuple[str, list[tuple[str, int]], Doc], ...] = (
     ("lineage", [("parent", 1), ("order", 1)], {"name": "parent_order"}),
     ("lineage", [("child", 1), ("order", 1)], {"name": "child_order"}),
     ("records", [("namespace", 1), ("quarantined", 1), ("order", 1)], {"name": "ns_quarantine"}),
+    (
+        "intake_source",
+        [("scope_key", 1), ("source_id", 1)],
+        {"unique": True, "name": "scope_source"},
+    ),
+    ("intake_write", [("scope_key", 1), ("write_id", 1)], {"unique": True, "name": "scope_write"}),
+    (
+        "intake_intent",
+        [("scope_key", 1), ("status", 1), ("created_at", 1), ("_id", 1)],
+        {"name": "scope_status_created"},
+    ),
+    (
+        "intake_message_identity",
+        [("namespace", 1), ("message_id", 1)],
+        {"unique": True, "name": "namespace_message"},
+    ),
+    (
+        "intake_conversation_identity",
+        [("namespace", 1), ("conversation_id", 1)],
+        {"unique": True, "name": "namespace_conversation"},
+    ),
+    (
+        "intake_derivation_discovery",
+        [("intent_id", 1), ("stage", 1)],
+        {"unique": True, "name": "intent_stage"},
+    ),
+    (
+        "intake_derivation_policy",
+        [("scope_key", 1), ("stage", 1)],
+        {"unique": True, "name": "scope_stage"},
+    ),
+    ("outbox_job", [("seq", 1)], {"unique": True, "name": "seq_unique"}),
+    ("outbox_job", [("state", 1), ("seq", 1)], {"name": "state_seq"}),
+    (
+        "outbox_job",
+        [("tenant", 1), ("owner", 1), ("owner_kind", 1), ("stage", 1), ("state", 1), ("seq", 1)],
+        {"name": "scope_stage_state"},
+    ),
+    (
+        "outbox_job",
+        [("tenant", 1), ("owner", 1), ("owner_kind", 1), ("stage", 1)],
+        {"unique": True, "name": "running_key", "partialFilterExpression": {"state": "running"}},
+    ),
+    (
+        "outbox_progress",
+        [("tenant", 1), ("owner", 1), ("owner_kind", 1), ("job_kind", 1)],
+        {"unique": True, "name": "scope_kind"},
+    ),
+    (
+        "outbox_draft",
+        [
+            ("tenant", 1),
+            ("owner", 1),
+            ("owner_kind", 1),
+            ("stage", 1),
+            ("window_key", 1),
+            ("record_id", 1),
+        ],
+        {"unique": True, "name": "scope_window_record"},
+    ),
+    (
+        "outbox_draft",
+        [("tenant", 1), ("owner", 1), ("owner_kind", 1), ("stage", 1), ("record_id", 1)],
+        {"name": "scope_record"},
+    ),
+    ("outbox_effect", [("effect_id", 1)], {"unique": True, "name": "effect_id_unique"}),
+    (
+        "outbox",
+        [("tenant", 1), ("owner", 1), ("owner_kind", 1), ("stage", 1), ("staging_id", 1)],
+        {
+            "unique": True,
+            "name": "staging_identity",
+            "partialFilterExpression": {"staging_id": {"$exists": True}},
+        },
+    ),
+    (
+        "outbox_effect",
+        [("tenant", 1), ("owner", 1), ("owner_kind", 1), ("layer", 1)],
+        {"name": "scope_layer"},
+    ),
+    ("outbox_effect", [("job_id", 1), ("item_offset", 1)], {"name": "job_offset"}),
+    (
+        "outbox_source_membership",
+        [("tenant", 1), ("owner", 1), ("owner_kind", 1), ("stage", 1), ("record_id", 1)],
+        {"unique": True, "name": "scope_stage_record"},
+    ),
+    ("dead_letters", [("ns", 1), ("_id", 1)], {"name": "namespace_id"}),
 )
 
 #: The server's clock in epoch seconds (aggregation expression, MongoDB >= 4.2).
@@ -880,6 +969,7 @@ class MongoRecordsStore(ServiceAdapter):
         mode: EventLogMode = EventLogMode.FULL,
         compress: bool = False,
         collection_prefix: str = "",
+        outbox_factory: Callable[[], Any] | None = None,
     ) -> None:
         if mode is EventLogMode.EPHEMERAL:
             raise StorageError(
@@ -889,6 +979,7 @@ class MongoRecordsStore(ServiceAdapter):
         self._mode = mode
         self._compress = compress
         self._prefix = collection_prefix
+        self._outbox_factory = outbox_factory
         self._started = False
         self._leases: MongoLeaseTable | None = None
         self._cctx = zstandard.ZstdCompressor(level=ZSTD_LEVEL)
@@ -1001,7 +1092,16 @@ class MongoRecordsStore(ServiceAdapter):
             name="mongodb",
             capability="storage",
             extra="mongodb",
-            provides=("event_log", "records", "projector_offsets", "outbox", "leases"),
+            provides=(
+                "event_log",
+                "records",
+                "projector_offsets",
+                "outbox",
+                "leases",
+                "durable_outbox",
+                "intake_ledger",
+                "failure_ledger",
+            ),
         )
 
     @property
@@ -1039,6 +1139,20 @@ class MongoRecordsStore(ServiceAdapter):
         for name in (
             "events",
             "outbox",
+            "outbox_job",
+            "outbox_progress",
+            "outbox_log",
+            "outbox_draft",
+            "outbox_effect",
+            "outbox_source_membership",
+            "intake_source",
+            "intake_write",
+            "intake_intent",
+            "intake_message_identity",
+            "intake_conversation_identity",
+            "intake_derivation_discovery",
+            "intake_derivation_policy",
+            "dead_letters",
             "offsets",
             "leases",
             "records",
@@ -1073,7 +1187,11 @@ class MongoRecordsStore(ServiceAdapter):
         await self._c("graph_rebuilds").create_index(
             [("deployment_id", 1), ("_id", 1)], name="deployment_operation"
         )
-        for counter in ("events", "lineage"):  # pre-created: transactions never insert them
+        for counter in (
+            "events",
+            "lineage",
+            "dead_letters",
+        ):  # pre-created: transactions never insert them
             with contextlib.suppress(DuplicateKeyError):
                 await self._c("counters").update_one(
                     {"_id": counter}, {"$setOnInsert": {"value": 0}}, upsert=True
@@ -1142,6 +1260,30 @@ class MongoRecordsStore(ServiceAdapter):
 
     def projection_bindings(self) -> MongoProjectionBindingStore:
         return MongoProjectionBindingStore(self)
+
+    def outbox_store(self) -> Any:
+        """A connector-owned job book injected by the provider composition factory."""
+        if self._outbox_factory is None:
+            raise ConfigError("Mongo records provider has no durable outbox job book")
+        book = self.__dict__.get("_outbox_store")
+        if book is None:
+            book = self.__dict__["_outbox_store"] = self._outbox_factory()
+        return book
+
+    def intake_ledger(self) -> IntakeLedger:
+        """Borrow the current database's durable intake and identity adapter."""
+        from memspine.services.storage.intake_mongo import MongoIntakeLedger
+
+        ledger: IntakeLedger | None = self.__dict__.get("_intake_ledger")
+        if ledger is None:
+            ledger = self.__dict__["_intake_ledger"] = MongoIntakeLedger(self)
+        return ledger
+
+    def failure_ledger(self) -> FailureLedgerPort:
+        """A worker-owned writer for the records database's durable dead-letter list."""
+        from memspine.services.storage.failure_ledger_mongo import MongoFailureLedger
+
+        return MongoFailureLedger(self._connector, self._prefix)
 
     def graph_routes(self) -> GraphRoutePort:
         from memspine.services.storage.provider_graph_route_mongo import MongoGraphRouteStore

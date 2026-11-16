@@ -28,7 +28,7 @@ from memspine.derive.compile import (
     parse_output,
 )
 from memspine.derive.envelope_compiler import EnvelopeCompiler
-from memspine.derive.failure_ledger import FailureLedger
+from memspine.derive.failure_ledger import FailureLedgerPort
 from memspine.exceptions import LLMError
 from memspine.observability import tap
 from memspine.prompts.structured import RepairItem, repair_messages
@@ -191,7 +191,7 @@ async def process_items(
     *,
     validator: ItemValidator,
     repair: RepairAsk | None,
-    ledger: FailureLedger | None,
+    ledger: FailureLedgerPort | None,
     base_messages: Sequence[dict[str, str]],
     ns: str,
     window_id: str,

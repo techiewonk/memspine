@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 from bson import ObjectId
 from gridfs.errors import NoFile
 from pymongo import ASCENDING, DESCENDING, ReturnDocument
-from pymongo.errors import BulkWriteError, CollectionInvalid, DuplicateKeyError
+from pymongo.errors import BulkWriteError, CollectionInvalid, DuplicateKeyError, OperationFailure
 from pymongo.read_concern import ReadConcern
 from pymongo.read_preferences import ReadPreference
 from pymongo.write_concern import WriteConcern
@@ -40,6 +40,7 @@ __all__ = [
     "DuplicateKeyError",
     "NoFile",
     "ObjectId",
+    "OperationFailure",
     "ReadConcern",
     "ReadPreference",
     "ReturnDocument",

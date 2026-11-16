@@ -53,7 +53,7 @@ from memspine.derive.envelope_stages import (
     EnvelopeStageContext,
     run_envelope_stages,
 )
-from memspine.derive.failure_ledger import FailureLedger
+from memspine.derive.failure_ledger import FailureLedgerPort
 from memspine.derive.gliner_mentions import GlinerMentionError, bind_gliner_mentions
 from memspine.derive.integration_stage import deposit_attribute as integration_attribute
 from memspine.derive.integration_stage import deposit_tags as integration_deposit_tags
@@ -660,7 +660,7 @@ class EnvelopeWrite:
     compiler: EnvelopeCompiler
     validator: ItemValidator
     repair: RepairAsk
-    ledger: FailureLedger
+    ledger: FailureLedgerPort
     #: W2-06c hook list: ordered post-compile stages (W2-14, W2-08, W2-09, W2-10, W2-13); empty = none
     stages: tuple[EnvelopeStage, ...] = ()
     #: W2-06c (``write.online_extractor``): report the stage list and notes in the window stats
@@ -925,7 +925,7 @@ class WindowPipeline:
         return self._rule_only
 
     @property
-    def failure_ledger(self) -> FailureLedger | None:
+    def failure_ledger(self) -> FailureLedgerPort | None:
         """The dead-letter list (the base extraction envelope), else None."""
         return self._env.ledger if self._env is not None else None
 

@@ -21,7 +21,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol, runtime_checkable
 
 from sqlalchemy import Engine, text
 
@@ -33,7 +33,7 @@ from memspine.store.side_tables import (
     write_tx,
 )
 
-__all__ = ["DeadLetter", "FailureLedger"]
+__all__ = ["DeadLetter", "FailureLedger", "FailureLedgerPort", "item_hash"]
 
 _INSERT = text(
     "INSERT INTO dead_letters (at, ns, window_id, kind, item_index, code, detail, attempts, "
@@ -56,6 +56,29 @@ class DeadLetter:
     retry_allowed: bool
     item_hash: str | None
     content: str | None
+
+
+@runtime_checkable
+class FailureLedgerPort(Protocol):
+    """Durable dead-letter operations supplied by the selected records backend."""
+
+    def close(self) -> None: ...
+    def record(
+        self,
+        ns: str,
+        window_id: str,
+        index: int,
+        code: str,
+        *,
+        detail: str = "",
+        attempts: int = 1,
+        retry_allowed: bool = False,
+        item: Any = None,
+        kind: str = "item",
+    ) -> None: ...
+    def list(self, ns: str | None = None, *, limit: int = 1000) -> list[DeadLetter]: ...
+    def count(self, ns: str | None = None) -> int: ...
+    def by_code(self, ns: str | None = None) -> dict[str, int]: ...
 
 
 def item_hash(item: Any) -> str:

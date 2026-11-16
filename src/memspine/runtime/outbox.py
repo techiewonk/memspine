@@ -16,9 +16,9 @@ Tables (own ``MetaData``, so the v1 baseline is untouched; revision ``0006`` cre
 ``outbox_source_membership`` version/hash/erasure source state used by the effect door.
 
 Synchronous Core on its own sync engine (the storage layer is async; ``JobBook`` is not). Each store
-call is one short transaction. Under the inline runner book mutations run one at a time (the book
-lock), which makes a multi-call book operation atomic inside the process; cross-process safety is
-the fenced commit plus the atomic claim (RM-159): ``claim_job`` is one ``UPDATE ... RETURNING``
+call is one short transaction. Progress advances and terminal job transitions share a fenced
+transaction across processes; hole edits lock the current progress row. ``claim_job`` is one
+``UPDATE ... RETURNING``
 (SQLite under ``BEGIN IMMEDIATE``, Postgres ``FOR UPDATE SKIP LOCKED``) and the partial unique
 index ``ux_outbox_running_key`` keeps one running job per (scope, stage) in the database.
 SQLite and Postgres share the SQL: only the engine differs.
@@ -45,15 +45,16 @@ from __future__ import annotations
 import hashlib
 import json
 import threading
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
-from datetime import UTC, datetime
-from enum import StrEnum
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import (
     Table,
     and_,
+    case,
     delete,
     func,
     insert,
@@ -71,13 +72,17 @@ from memspine.observability import tap
 from memspine.runtime.jobs import (
     LIVE,
     TERMINAL,
+    Clock,
     ExcludeKeys,
     FenceEvent,
     Job,
     ScopeKey,
+    advanced_progress,
     ready_candidates,
     scope_key,
+    updated_holes,
 )
+from memspine.runtime.outbox_port import EffectFence
 from memspine.schemas.durable.common import OwnerScope
 from memspine.schemas.durable.ingestion import AnnotationBatch, IngestionSourceSnapshot
 from memspine.schemas.durable.jobs import Hole, Progress
@@ -105,24 +110,6 @@ __all__ = [
 
 # Sync engines are lent by the storage connector (RM-113): clients/sqlite/sync.py and
 # clients/postgres/sync.py; the job store only receives one.
-
-
-class EffectFence(StrEnum):
-    """What the effect door answered (``authorize_effects`` / ``finalize_effects``).
-
-    Truthy only when the door is open (``AUTHORIZED``, ``COMPLETE``, ``OK``), so
-    ``if store.finalize_effects(...)`` reads as "acknowledged"."""
-
-    AUTHORIZED = "authorized"  # the idempotent provider consumer must run
-    COMPLETE = "complete"  # every effect was already acknowledged: skip the projection
-    OK = "ok"  # finalize acknowledged the outcome
-    BUSY = "busy"  # another consumer of this job and epoch is mid-projection
-    STALE_LEASE = "stale_lease"  # this worker no longer owns the job
-    STALE_SOURCE = "stale_source"  # a source changed or was erased: acknowledge nothing
-    REPLAY_DIVERGED = "replay_diverged"  # a replay planned a different layer set or result
-
-    def __bool__(self) -> bool:
-        return self in (EffectFence.AUTHORIZED, EffectFence.COMPLETE, EffectFence.OK)
 
 
 def _source_matches(row: Any, source: dict[str, Any], scope: OwnerScope) -> bool:
@@ -457,30 +444,150 @@ class SqlJobStore:
         return int(top or 0) + 1
 
     def put_job(self, job: Job) -> None:
-        row = _job_to_row(job)
         with self._tx() as c:
-            res = c.execute(update(outbox).where(outbox.c.job_id == job.job_id).values(**row))
-            if res.rowcount == 0:
-                c.execute(insert(outbox).values(**row))
+            c.execute(insert(outbox).values(**_job_to_row(job)))
+
+    def enqueue_trigger(
+        self,
+        scope: OwnerScope,
+        stage: str,
+        target_offset: int,
+        payload: str | None,
+        now: datetime,
+    ) -> Job:
+        """Route a trigger and record its handle under one scope/stage transaction."""
+        with self._fenced_tx() as c:
+            if self.engine.dialect.name == "postgresql":
+                # Serialise seq allocation as well as same-key admission. Claimers do not
+                # need this lock: the live rows below are locked against their update.
+                c.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": 0x4D454D53504A4F42})
+            rows = c.execute(
+                select(outbox)
+                .where(
+                    *_scope_where(outbox, scope),
+                    outbox.c.stage == stage,
+                    outbox.c.state.in_(_LIVE),
+                )
+                .order_by(outbox.c.seq)
+                .with_for_update()
+            ).all()
+            live = [_row_to_job(row) for row in rows]
+            follow = next((j for j in live if j.state == "queued" and not j.frozen), None)
+            into: Job | None = None
+            if follow is not None:
+                if target_offset > follow.target_offset:
+                    follow = replace(follow, target_offset=target_offset)
+                    c.execute(
+                        update(outbox)
+                        .where(
+                            outbox.c.job_id == follow.job_id,
+                            outbox.c.state == "queued",
+                            outbox.c.epoch == follow.epoch,
+                            outbox.c.frozen.is_(False),
+                        )
+                        .values(target_offset=target_offset)
+                    )
+                into = follow
+            else:
+                active = [j for j in live if j.frozen]
+                cover = max(active, key=lambda j: j.target_offset) if active else None
+                if cover is not None and cover.target_offset >= target_offset:
+                    into = cover
+            seq = int(c.execute(select(func.max(outbox.c.seq))).scalar() or 0) + 1
+            if into is None:
+                job = Job(
+                    f"job-{seq}", seq, scope, stage, target_offset, "queued", now, payload=payload
+                )
+            else:
+                job = Job(
+                    f"job-{seq}",
+                    seq,
+                    scope,
+                    stage,
+                    into.target_offset,
+                    "coalesced",
+                    now,
+                    coalesced_into=into.job_id,
+                )
+            c.execute(insert(outbox).values(**_job_to_row(job)))
+            return job
 
     def get_job(self, job_id: str) -> Job | None:
         with self._tx() as c:
             r = c.execute(select(outbox).where(outbox.c.job_id == job_id)).first()
         return None if r is None else _row_to_job(r)
 
-    def put_job_if(self, job: Job, *, state: str, epoch: int) -> bool:
+    def put_job_if(
+        self,
+        job: Job,
+        *,
+        state: str,
+        epoch: int,
+        lease_live_at: Clock | None = None,
+        lease_expired_at: Clock | None = None,
+        lease_owner: str | None = None,
+    ) -> bool:
         """Write ``job`` only while the stored row is still in ``state`` at ``epoch``."""
-        with self._tx() as c:
-            res = c.execute(
+        with self._fenced_tx() as c:
+            conditions = [
+                outbox.c.job_id == job.job_id,
+                outbox.c.state == state,
+                outbox.c.epoch == epoch,
+                outbox.c.target_offset == job.target_offset,
+            ]
+            if lease_live_at is not None:
+                conditions.extend(
+                    (
+                        outbox.c.lease_until.is_not(None),
+                        outbox.c.lease_until > _ts(lease_live_at()),
+                    )
+                )
+            if lease_expired_at is not None:
+                conditions.extend(
+                    (
+                        outbox.c.lease_until.is_not(None),
+                        outbox.c.lease_until <= _ts(lease_expired_at()),
+                    )
+                )
+            if lease_owner is not None:
+                conditions.append(outbox.c.lease_owner == lease_owner)
+            res = c.execute(update(outbox).where(*conditions).values(**_job_to_row(job)))
+        return int(res.rowcount or 0) == 1
+
+    def renew_if(self, job: Job, now: Clock, ttl: timedelta) -> Job | None:
+        """Renew only a live lease, computing its new expiry under the store fence."""
+        with self._fenced_tx() as c:
+            at = now()
+            row = c.execute(
                 update(outbox)
                 .where(
                     outbox.c.job_id == job.job_id,
-                    outbox.c.state == state,
-                    outbox.c.epoch == epoch,
+                    outbox.c.state == "running",
+                    outbox.c.epoch == job.epoch,
+                    outbox.c.lease_until.is_not(None),
+                    outbox.c.lease_until > _ts(at),
                 )
-                .values(**_job_to_row(job))
+                .values(
+                    lease_heartbeat_at=case(
+                        (outbox.c.lease_heartbeat_at > _ts(at), outbox.c.lease_heartbeat_at),
+                        else_=_ts(at),
+                    ),
+                    lease_until=case(
+                        (outbox.c.lease_until > _ts(at + ttl), outbox.c.lease_until),
+                        else_=_ts(at + ttl),
+                    ),
+                )
+                .returning(outbox.c.lease_heartbeat_at, outbox.c.lease_until)
+            ).first()
+            return (
+                None
+                if row is None
+                else replace(
+                    job,
+                    lease_heartbeat_at=_dt(row.lease_heartbeat_at),
+                    lease_until=_dt(row.lease_until),
+                )
             )
-        return int(res.rowcount or 0) == 1
 
     def jobs(self) -> list[Job]:
         """Every job row, coalesced records included. Inspection only (RM-159): no hot path
@@ -643,7 +750,11 @@ class SqlJobStore:
             *_scope_where(outbox_progress, job.scope),
             outbox_progress.c.job_kind == job.stage,
         ]
-        row = c.execute(select(outbox_progress.c.watermark).where(*key)).first()
+        row = c.execute(
+            select(outbox_progress.c.watermark, outbox_progress.c.target_offset)
+            .where(*key)
+            .with_for_update()
+        ).first()
         if row is None:
             c.execute(
                 insert(outbox_progress).values(
@@ -657,7 +768,11 @@ class SqlJobStore:
                 )
             )
             return
-        target = max(job.target_offset, int(row.watermark))
+        target = max(
+            job.target_offset,
+            int(row.watermark),
+            -1 if row.target_offset is None else int(row.target_offset),
+        )
         c.execute(update(outbox_progress).where(*key).values(target_offset=target))
 
     def prune_finished(self, scope: OwnerScope, stage: str, keep: int) -> int:
@@ -756,31 +871,167 @@ class SqlJobStore:
             holes=[Hole.model_validate(h) for h in json.loads(r.holes)],
         )
 
-    def put_progress(self, progress: Progress) -> None:
-        s = progress.scope
-        values = {
-            "watermark": progress.watermark,
-            "target_offset": progress.target_offset,
-            "holes": json.dumps([h.model_dump(mode="json") for h in progress.holes]),
-        }
+    def raise_target(self, scope: OwnerScope, stage: str, target: int) -> None:
+        """Extend a snapshot target without changing its watermark or holes."""
         key = [
-            outbox_progress.c.tenant == s.tenant,
-            outbox_progress.c.owner == s.owner,
-            outbox_progress.c.owner_kind == s.owner_kind,
-            outbox_progress.c.job_kind == progress.job_kind,
+            *_scope_where(outbox_progress, scope),
+            outbox_progress.c.job_kind == stage,
         ]
-        with self._tx() as c:
-            res = c.execute(update(outbox_progress).where(*key).values(**values))
-            if res.rowcount == 0:
+        for attempt in range(_CLAIM_ATTEMPTS):
+            try:
+                with self._fenced_tx() as c:
+                    row = c.execute(
+                        select(outbox_progress.c.watermark, outbox_progress.c.target_offset)
+                        .where(*key)
+                        .with_for_update()
+                    ).first()
+                    if row is None:
+                        c.execute(
+                            insert(outbox_progress).values(
+                                tenant=scope.tenant,
+                                owner=scope.owner,
+                                owner_kind=scope.owner_kind,
+                                job_kind=stage,
+                                watermark=-1,
+                                target_offset=max(target, -1),
+                                holes="[]",
+                            )
+                        )
+                    else:
+                        value = max(
+                            target,
+                            int(row.watermark),
+                            -1 if row.target_offset is None else int(row.target_offset),
+                        )
+                        c.execute(update(outbox_progress).where(*key).values(target_offset=value))
+                return
+            except IntegrityError:
+                # Two transactions may both observe an absent row. The losing insert is
+                # rolled back; retry from a fresh transaction and merge into the winner.
+                if attempt + 1 >= _CLAIM_ATTEMPTS:
+                    raise
+
+    def advance_if(
+        self,
+        job: Job,
+        through: int,
+        failed: Mapping[int, tuple[str, str | None]],
+        *,
+        finish: bool,
+        now: Clock,
+        replacement: Job | None = None,
+        expired: bool = False,
+        failure_range: tuple[str, str] | None = None,
+    ) -> Progress | None:
+        """Commit the epoch and lease check, progress merge and terminal state together."""
+        with self._fenced_tx() as c:
+            row = c.execute(
+                select(outbox).where(outbox.c.job_id == job.job_id).with_for_update()
+            ).first()
+            if row is None:
+                return None
+            if row.state != "running" or row.epoch != job.epoch:
+                return None
+            until = _dt(row.lease_until)
+            if until is None or ((until > now()) == expired):
+                return None
+            current = job  # the snapshot target and key were frozen at the first claim
+            key = [
+                *_scope_where(outbox_progress, current.scope),
+                outbox_progress.c.job_kind == current.stage,
+            ]
+            p_row = c.execute(select(outbox_progress).where(*key).with_for_update()).first()
+            prog = (
+                Progress(scope=current.scope, job_kind=current.stage, watermark=-1)
+                if p_row is None
+                else Progress(
+                    scope=current.scope,
+                    job_kind=current.stage,
+                    watermark=int(p_row.watermark),
+                    target_offset=p_row.target_offset,
+                    holes=[Hole.model_validate(h) for h in json.loads(p_row.holes)],
+                )
+            )
+            if failure_range is not None:
+                reason, error = failure_range
+                failed = {
+                    off: (reason, error)
+                    for off in range(prog.watermark + 1, current.target_offset + 1)
+                }
+            result = advanced_progress(
+                prog,
+                current,
+                max(through, prog.watermark) if finish else through,
+                failed,
+                finish=finish,
+            )
+            values = {
+                "watermark": result.watermark,
+                "target_offset": result.target_offset,
+                "holes": json.dumps([h.model_dump(mode="json") for h in result.holes]),
+            }
+            conditions = [
+                outbox.c.job_id == current.job_id,
+                outbox.c.state == "running",
+                outbox.c.epoch == current.epoch,
+                outbox.c.lease_until.is_not(None),
+            ]
+            if expired:
+                conditions.append(outbox.c.lease_until <= _ts(now()))
+            else:
+                conditions.append(outbox.c.lease_until > _ts(now()))
+            changed = c.execute(
+                update(outbox)
+                .where(*conditions)
+                .values(
+                    **(
+                        _job_to_row(replacement)
+                        if replacement is not None
+                        else {"state": "running"}
+                    )
+                )
+            )
+            if changed.rowcount != 1:
+                return None
+            if p_row is None:
                 c.execute(
                     insert(outbox_progress).values(
-                        tenant=s.tenant,
-                        owner=s.owner,
-                        owner_kind=s.owner_kind,
-                        job_kind=progress.job_kind,
+                        tenant=current.scope.tenant,
+                        owner=current.scope.owner,
+                        owner_kind=current.scope.owner_kind,
+                        job_kind=current.stage,
                         **values,
                     )
                 )
+            else:
+                c.execute(update(outbox_progress).where(*key).values(**values))
+            return result
+
+    def update_hole(
+        self,
+        scope: OwnerScope,
+        stage: str,
+        offset: int,
+        fn: Callable[[Hole], Hole | None],
+    ) -> None:
+        key = [*_scope_where(outbox_progress, scope), outbox_progress.c.job_kind == stage]
+        with self._fenced_tx() as c:
+            row = c.execute(select(outbox_progress).where(*key).with_for_update()).first()
+            if row is None:
+                raise KeyError(f"no hole at offset {offset}")
+            prog = Progress(
+                scope=scope,
+                job_kind=stage,
+                watermark=int(row.watermark),
+                target_offset=row.target_offset,
+                holes=[Hole.model_validate(h) for h in json.loads(row.holes)],
+            )
+            result = updated_holes(prog, offset, fn)
+            c.execute(
+                update(outbox_progress)
+                .where(*key)
+                .values(holes=json.dumps([h.model_dump(mode="json") for h in result.holes]))
+            )
 
     def append_log(self, event: FenceEvent) -> None:
         with self._tx() as c:

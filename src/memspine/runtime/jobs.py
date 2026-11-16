@@ -22,6 +22,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from threading import RLock
 from typing import Any, Literal, Protocol, runtime_checkable
 
 from memspine.schemas.durable.common import OwnerScope
@@ -38,6 +39,7 @@ from memspine.schemas.public.receipt import JobState
 __all__ = [
     "Claim",
     "Clock",
+    "DrainBinding",
     "DrainPlan",
     "FenceEvent",
     "FenceResult",
@@ -187,6 +189,16 @@ class Claim:
 
 
 @dataclass(frozen=True)
+class DrainBinding:
+    """Worker identity observed when a drain decision was made."""
+
+    job_id: str
+    state: JobState
+    epoch: int
+    lease_owner: str | None
+
+
+@dataclass(frozen=True)
 class DrainPlan:
     """Bounded drain on stop: ``finish`` may complete before ``deadline``; ``release`` are running jobs
     that cannot and go back to queued; ``keep_queued`` stay queued. Nothing is dropped."""
@@ -195,6 +207,7 @@ class DrainPlan:
     finish: tuple[str, ...]
     release: tuple[str, ...]
     keep_queued: tuple[str, ...]
+    bindings: tuple[DrainBinding, ...] = ()
 
 
 ExcludeKeys = Collection[tuple[ScopeKey, str]]
@@ -212,7 +225,25 @@ class JobStore(Protocol):
 
     def next_seq(self) -> int: ...
     def put_job(self, job: Job) -> None: ...
-    def put_job_if(self, job: Job, *, state: str, epoch: int) -> bool: ...
+    def enqueue_trigger(
+        self,
+        scope: OwnerScope,
+        stage: str,
+        target_offset: int,
+        payload: str | None,
+        now: datetime,
+    ) -> Job: ...
+    def put_job_if(
+        self,
+        job: Job,
+        *,
+        state: str,
+        epoch: int,
+        lease_live_at: Clock | None = None,
+        lease_expired_at: Clock | None = None,
+        lease_owner: str | None = None,
+    ) -> bool: ...
+    def renew_if(self, job: Job, now: Clock, ttl: timedelta) -> Job | None: ...
     def get_job(self, job_id: str) -> Job | None: ...
     def jobs(self) -> list[Job]: ...  # ordered by seq; inspection, never a hot path
     def live_jobs(self, scope: ScopeKey | None = None, stage: str | None = None) -> list[Job]: ...
@@ -237,7 +268,26 @@ class JobStore(Protocol):
         job_id: str | None = None,
     ) -> Job | None: ...
     def get_progress(self, key: tuple[ScopeKey, str]) -> Progress | None: ...
-    def put_progress(self, progress: Progress) -> None: ...
+    def raise_target(self, scope: OwnerScope, stage: str, target: int) -> None: ...
+    def advance_if(
+        self,
+        job: Job,
+        through: int,
+        failed: Mapping[int, tuple[str, str | None]],
+        *,
+        finish: bool,
+        now: Clock,
+        replacement: Job | None = None,
+        expired: bool = False,
+        failure_range: tuple[str, str] | None = None,
+    ) -> Progress | None: ...
+    def update_hole(
+        self,
+        scope: OwnerScope,
+        stage: str,
+        offset: int,
+        fn: Callable[[Hole], Hole | None],
+    ) -> None: ...
     def append_log(self, event: FenceEvent) -> None: ...
     def log(self) -> list[FenceEvent]: ...
 
@@ -268,34 +318,202 @@ def ready_candidates(
     return list(by_key.values())
 
 
+def advanced_progress(
+    prog: Progress,
+    job: Job,
+    through: int,
+    failed: Mapping[int, tuple[str, str | None]],
+    *,
+    finish: bool,
+) -> Progress:
+    """Merge a fenced advance against the progress read inside the store transaction."""
+    if through < prog.watermark:
+        raise ValueError("watermark cannot move backwards")
+    if through > job.target_offset and through > prog.watermark:
+        raise ValueError("cannot pass the snapshot target offset")
+    bad = [o for o in failed if not prog.watermark < o <= through]
+    if bad:
+        raise ValueError(f"failed offsets outside the advanced range: {bad}")
+    holes = {h.offset: h for h in prog.holes}
+    for off, (reason, err) in failed.items():
+        if reason not in FAILURE_CLASSES:
+            raise ValueError(f"unknown failure class {reason!r}")
+        holes[off] = Hole(offset=off, reason=reason, attempts=1, last_error=err)  # type: ignore[arg-type]
+    target = prog.target_offset
+    if not finish:
+        target = max(job.target_offset, target if target is not None else -1)
+    elif target is not None and target <= job.target_offset:
+        target = None
+    return Progress(
+        scope=job.scope,
+        job_kind=job.stage,
+        watermark=through,
+        target_offset=target,
+        holes=[holes[o] for o in sorted(holes)],
+    )
+
+
+def updated_holes(prog: Progress, offset: int, fn: Callable[[Hole], Hole | None]) -> Progress:
+    if offset not in {h.offset for h in prog.holes}:
+        raise KeyError(f"no hole at offset {offset}")
+    holes = []
+    for hole in prog.holes:
+        changed = fn(hole) if hole.offset == offset else hole
+        if changed is not None:
+            holes.append(changed)
+    return prog.model_copy(update={"holes": holes})
+
+
 class InMemoryJobStore:
     """Reference store. Survives a simulated stop because the book keeps no state of its own."""
 
     def __init__(self) -> None:
+        self._lock = RLock()
         self._seq = 0
         self._jobs: dict[str, Job] = {}
         self._progress: dict[tuple[ScopeKey, str], Progress] = {}
         self._log: list[FenceEvent] = []
 
     def next_seq(self) -> int:
-        self._seq += 1
-        return self._seq
+        with self._lock:
+            self._seq += 1
+            return self._seq
 
     def put_job(self, job: Job) -> None:
-        self._jobs[job.job_id] = job
+        with self._lock:
+            if job.job_id in self._jobs:
+                raise ValueError("job transition lost its current lease")
+            self._jobs[job.job_id] = job
+
+    def enqueue_trigger(
+        self,
+        scope: OwnerScope,
+        stage: str,
+        target_offset: int,
+        payload: str | None,
+        now: datetime,
+    ) -> Job:
+        with self._lock:
+            live = self.live_jobs(scope_key(scope), stage)
+            follow = next((j for j in live if j.state == "queued" and not j.frozen), None)
+            if follow is not None:
+                if target_offset > follow.target_offset:
+                    follow = replace(follow, target_offset=target_offset)
+                into = follow
+            else:
+                active = [j for j in live if j.frozen]
+                cover = max(active, key=lambda j: j.target_offset) if active else None
+                if cover is not None and cover.target_offset >= target_offset:
+                    into = cover
+                else:
+                    seq = self.next_seq()
+                    job = Job(
+                        f"job-{seq}",
+                        seq,
+                        scope,
+                        stage,
+                        target_offset,
+                        "queued",
+                        now,
+                        payload=payload,
+                    )
+                    self._jobs[job.job_id] = job
+                    return job
+            seq = self.next_seq()
+            rec = Job(
+                f"job-{seq}",
+                seq,
+                scope,
+                stage,
+                into.target_offset,
+                "coalesced",
+                now,
+                coalesced_into=into.job_id,
+            )
+            if follow is not None:
+                self._jobs[follow.job_id] = follow
+            self._jobs[rec.job_id] = rec
+            return rec
 
     def get_job(self, job_id: str) -> Job | None:
         return self._jobs.get(job_id)
 
-    def put_job_if(self, job: Job, *, state: str, epoch: int) -> bool:
+    def put_job_if(
+        self,
+        job: Job,
+        *,
+        state: str,
+        epoch: int,
+        lease_live_at: Clock | None = None,
+        lease_expired_at: Clock | None = None,
+        lease_owner: str | None = None,
+    ) -> bool:
+        with self._lock:
+            return self._put_job_if_locked(
+                job,
+                state=state,
+                epoch=epoch,
+                lease_live_at=lease_live_at,
+                lease_expired_at=lease_expired_at,
+                lease_owner=lease_owner,
+            )
+
+    def _put_job_if_locked(
+        self,
+        job: Job,
+        *,
+        state: str,
+        epoch: int,
+        lease_live_at: Clock | None,
+        lease_expired_at: Clock | None,
+        lease_owner: str | None,
+    ) -> bool:
         current = self._jobs.get(job.job_id)
-        if current is None or current.state != state or current.epoch != epoch:
+        if (
+            current is None
+            or current.state != state
+            or current.epoch != epoch
+            or current.target_offset != job.target_offset
+            or (lease_owner is not None and current.lease_owner != lease_owner)
+        ):
+            return False
+        if lease_live_at is not None and (
+            current.lease_until is None or current.lease_until <= lease_live_at()
+        ):
+            return False
+        if lease_expired_at is not None and (
+            current.lease_until is None or current.lease_until > lease_expired_at()
+        ):
             return False
         self._jobs[job.job_id] = job
         return True
 
+    def renew_if(self, job: Job, now: Clock, ttl: timedelta) -> Job | None:
+        with self._lock:
+            return self._renew_if_locked(job, now, ttl)
+
+    def _renew_if_locked(self, job: Job, now: Clock, ttl: timedelta) -> Job | None:
+        current = self._jobs.get(job.job_id)
+        at = now()
+        if (
+            current is None
+            or current.state != "running"
+            or current.epoch != job.epoch
+            or current.lease_until is None
+            or current.lease_until <= at
+        ):
+            return None
+        renewed = replace(
+            current,
+            lease_heartbeat_at=max(current.lease_heartbeat_at or at, at),
+            lease_until=max(current.lease_until, at + ttl),
+        )
+        self._jobs[job.job_id] = renewed
+        return renewed
+
     def jobs(self) -> list[Job]:
-        return sorted(self._jobs.values(), key=lambda j: j.seq)
+        with self._lock:
+            return sorted(self._jobs.values(), key=lambda j: j.seq)
 
     def live_jobs(self, scope: ScopeKey | None = None, stage: str | None = None) -> list[Job]:
         return [
@@ -336,6 +554,22 @@ class InMemoryJobStore:
         exclude: ExcludeKeys = (),
         job_id: str | None = None,
     ) -> Job | None:
+        with self._lock:
+            return self._claim_job_locked(
+                owner, now, until, scope=scope, stage=stage, exclude=exclude, job_id=job_id
+            )
+
+    def _claim_job_locked(
+        self,
+        owner: str,
+        now: datetime,
+        until: datetime,
+        *,
+        scope: ScopeKey | None = None,
+        stage: str | None = None,
+        exclude: ExcludeKeys = (),
+        job_id: str | None = None,
+    ) -> Job | None:
         ready = self.claimable(now, scope=scope, stage=stage, exclude=exclude)
         if job_id is not None:
             ready = [j for j in ready if j.job_id == job_id]
@@ -357,15 +591,118 @@ class InMemoryJobStore:
         prog = self._progress.get(job.key) or Progress(
             scope=job.scope, job_kind=job.stage, watermark=-1
         )
-        target = max(job.target_offset, prog.watermark)
+        target = max(
+            job.target_offset,
+            prog.watermark,
+            -1 if prog.target_offset is None else prog.target_offset,
+        )
         self._progress[job.key] = prog.model_copy(update={"target_offset": target})
         return job
 
     def get_progress(self, key: tuple[ScopeKey, str]) -> Progress | None:
         return self._progress.get(key)
 
-    def put_progress(self, progress: Progress) -> None:
-        self._progress[(scope_key(progress.scope), progress.job_kind)] = progress
+    def raise_target(self, scope: OwnerScope, stage: str, target: int) -> None:
+        with self._lock:
+            self._raise_target_locked(scope, stage, target)
+
+    def _raise_target_locked(self, scope: OwnerScope, stage: str, target: int) -> None:
+        key = (scope_key(scope), stage)
+        prog = self._progress.get(key) or Progress(scope=scope, job_kind=stage, watermark=-1)
+        self._progress[key] = prog.model_copy(
+            update={
+                "target_offset": max(
+                    target,
+                    prog.watermark,
+                    -1 if prog.target_offset is None else prog.target_offset,
+                )
+            }
+        )
+
+    def advance_if(
+        self,
+        job: Job,
+        through: int,
+        failed: Mapping[int, tuple[str, str | None]],
+        *,
+        finish: bool,
+        now: Clock,
+        replacement: Job | None = None,
+        expired: bool = False,
+        failure_range: tuple[str, str] | None = None,
+    ) -> Progress | None:
+        with self._lock:
+            return self._advance_if_locked(
+                job,
+                through,
+                failed,
+                finish=finish,
+                now=now,
+                replacement=replacement,
+                expired=expired,
+                failure_range=failure_range,
+            )
+
+    def _advance_if_locked(
+        self,
+        job: Job,
+        through: int,
+        failed: Mapping[int, tuple[str, str | None]],
+        *,
+        finish: bool,
+        now: Clock,
+        replacement: Job | None,
+        expired: bool,
+        failure_range: tuple[str, str] | None,
+    ) -> Progress | None:
+        current = self._jobs.get(job.job_id)
+        if current is None or current.state != "running" or current.epoch != job.epoch:
+            return None
+        if current.lease_until is None or ((current.lease_until > now()) == expired):
+            return None
+        key = job.key
+        prog = self._progress.get(key) or Progress(
+            scope=job.scope, job_kind=job.stage, watermark=-1
+        )
+        if failure_range is not None:
+            reason, error = failure_range
+            failed = {
+                off: (reason, error) for off in range(prog.watermark + 1, current.target_offset + 1)
+            }
+        result = advanced_progress(
+            prog,
+            current,
+            max(through, prog.watermark) if finish else through,
+            failed,
+            finish=finish,
+        )
+        if replacement is not None:
+            self._jobs[job.job_id] = replacement
+        self._progress[key] = result
+        return result
+
+    def update_hole(
+        self,
+        scope: OwnerScope,
+        stage: str,
+        offset: int,
+        fn: Callable[[Hole], Hole | None],
+    ) -> None:
+        with self._lock:
+            self._update_hole_locked(scope, stage, offset, fn)
+
+    def _update_hole_locked(
+        self,
+        scope: OwnerScope,
+        stage: str,
+        offset: int,
+        fn: Callable[[Hole], Hole | None],
+    ) -> None:
+        key = (scope_key(scope), stage)
+        prog = self._progress.get(key)
+        if prog is None:
+            raise KeyError(f"no hole at offset {offset}")
+        self._progress[key] = updated_holes(prog, offset, fn)
 
     def append_log(self, event: FenceEvent) -> None:
         self._log.append(event)
@@ -453,15 +790,6 @@ class JobBook:
         self.picker: Picker = picker or _Fifo()
 
     # ------------------------------------------------------------------ helpers
-    def _put(self, job: Job, new_state: str | None = None, **changes: Any) -> Job:
-        if new_state is not None:
-            if new_state not in TRANSITIONS[job.state]:
-                raise IllegalTransition(f"{job.job_id}: {job.state} -> {new_state}")
-            changes["state"] = new_state
-        out = replace(job, **changes)
-        self.store.put_job(out)
-        return out
-
     def _refuse(
         self, job_id: str, op: str, epoch: int, job: Job | None, reason: str
     ) -> FenceResult:
@@ -486,6 +814,8 @@ class JobBook:
             return job, self._refuse(job_id, op, epoch, job, f"job is {job.state}")
         if epoch != job.epoch:
             return job, self._refuse(job_id, op, epoch, job, "stale epoch")
+        if job.lease_until is None or job.lease_until <= self.clock():
+            return job, self._refuse(job_id, op, epoch, job, "lease expired")
         return job, None
 
     def get(self, job_id: str) -> Job:
@@ -514,46 +844,9 @@ class JobBook:
     ) -> JobHandle:
         """Accept a trigger. Returns a ``queued`` handle for a new job, or a ``coalesced`` handle
         pointing at the job that covers it. At most one unfrozen follow-up exists per (scope, stage)."""
-        now = self.clock()
-        live = self.live_jobs(scope, stage)
-        follow_up = next((j for j in live if j.state == "queued" and not j.frozen), None)
-        if follow_up is not None:
-            if target_offset > follow_up.target_offset:
-                follow_up = self._put(follow_up, target_offset=target_offset)
-            return self._coalesced(scope, stage, follow_up, now)
-        active = [j for j in live if j.frozen]
-        if active:
-            cover = max(active, key=lambda j: j.target_offset)
-            if cover.target_offset >= target_offset:
-                return self._coalesced(scope, stage, cover, now)
-        seq = self.store.next_seq()
-        job = Job(
-            job_id=f"job-{seq}",
-            seq=seq,
-            scope=scope,
-            stage=stage,
-            target_offset=target_offset,
-            state="queued",
-            created_at=now,
-            payload=payload,
-        )
-        self.store.put_job(job)
-        return job.handle()
-
-    def _coalesced(self, scope: OwnerScope, stage: str, into: Job, now: datetime) -> JobHandle:
-        seq = self.store.next_seq()
-        rec = Job(
-            job_id=f"job-{seq}",
-            seq=seq,
-            scope=scope,
-            stage=stage,
-            target_offset=into.target_offset,
-            state="coalesced",
-            created_at=now,
-            coalesced_into=into.job_id,
-        )
-        self.store.put_job(rec)
-        return rec.handle()
+        return self.store.enqueue_trigger(
+            scope, stage, target_offset, payload, self.clock()
+        ).handle()
 
     # ------------------------------------------------------------------ claim / lease
     def claim(
@@ -609,9 +902,12 @@ class JobBook:
         job, refused = self._fence(job_id, "heartbeat", epoch)
         if refused is not None or job is None:
             return refused or FenceResult(False, "unknown job")
-        now = self.clock()
-        job = self._put(job, lease_heartbeat_at=now, lease_until=now + ttl)
-        return FenceResult(True, None, job)
+        renewed = self.store.renew_if(job, self.clock, ttl)
+        if renewed is None:
+            return self._refuse(
+                job_id, "heartbeat", epoch, self.store.get_job(job_id), "lost lease"
+            )
+        return FenceResult(True, None, renewed)
 
     renew = heartbeat
 
@@ -636,37 +932,6 @@ class JobBook:
     def _range(self, job: Job) -> range:
         return range(self.progress(job.scope, job.stage).watermark + 1, job.target_offset + 1)
 
-    def _advance(
-        self,
-        job: Job,
-        through: int,
-        failed: Mapping[int, tuple[str, str | None]],
-        *,
-        finish: bool,
-    ) -> Progress:
-        prog = self.progress(job.scope, job.stage)
-        if through < prog.watermark:
-            raise ValueError("watermark cannot move backwards")
-        if through > job.target_offset and through > prog.watermark:
-            raise ValueError("cannot pass the snapshot target offset")
-        bad = [o for o in failed if not prog.watermark < o <= through]
-        if bad:
-            raise ValueError(f"failed offsets outside the advanced range: {bad}")
-        holes = {h.offset: h for h in prog.holes}
-        for off, (reason, err) in failed.items():
-            if reason not in FAILURE_CLASSES:
-                raise ValueError(f"unknown failure class {reason!r}")
-            holes[off] = Hole(offset=off, reason=reason, attempts=1, last_error=err)  # type: ignore[arg-type]
-        new = Progress(
-            scope=job.scope,
-            job_kind=job.stage,
-            watermark=through,
-            target_offset=None if finish else job.target_offset,
-            holes=[holes[o] for o in sorted(holes)],
-        )
-        self.store.put_progress(new)
-        return new
-
     def checkpoint(
         self,
         job_id: str,
@@ -679,7 +944,10 @@ class JobBook:
         job, refused = self._fence(job_id, "checkpoint", epoch)
         if refused is not None or job is None:
             return refused or FenceResult(False, "unknown job")
-        self._advance(job, through, failed or {}, finish=False)
+        if self.store.advance_if(job, through, failed or {}, finish=False, now=self.clock) is None:
+            return self._refuse(
+                job_id, "checkpoint", epoch, self.store.get_job(job_id), "lost lease"
+            )
         return FenceResult(True, None, job)
 
     def commit(
@@ -693,10 +961,20 @@ class JobBook:
         job, refused = self._fence(job_id, "commit", epoch)
         if refused is not None or job is None:
             return refused or FenceResult(False, "unknown job")
-        prog = self.progress(job.scope, job.stage)
-        self._advance(job, max(job.target_offset, prog.watermark), failed or {}, finish=True)
-        job = self._put(job, "succeeded", lease_owner=None, lease_until=None, error=None)
-        return FenceResult(True, None, job)
+        done = replace(job, state="succeeded", lease_owner=None, lease_until=None, error=None)
+        if (
+            self.store.advance_if(
+                job,
+                job.target_offset,
+                failed or {},
+                finish=True,
+                now=self.clock,
+                replacement=done,
+            )
+            is None
+        ):
+            return self._refuse(job_id, "commit", epoch, self.store.get_job(job_id), "lost lease")
+        return FenceResult(True, None, done)
 
     def fail(
         self,
@@ -712,25 +990,27 @@ class JobBook:
         job, refused = self._fence(job_id, "fail", epoch)
         if refused is not None or job is None:
             return refused or FenceResult(False, "unknown job")
-        return FenceResult(True, None, self._retry_or_fail(job, error, failure_class, retryable))
+        changed = self._retry_or_fail(job, error, failure_class, retryable)
+        if changed is None:
+            return self._refuse(job_id, "fail", epoch, self.store.get_job(job_id), "lost lease")
+        return FenceResult(True, None, changed)
 
-    def _put_if(self, job: Job, new_state: JobState, **changes: Any) -> Job | None:
-        """``_put`` conditional on ``job`` still being the stored state and epoch."""
+    def _put_if(
+        self, job: Job, new_state: JobState, *, expired: bool = False, **changes: Any
+    ) -> Job | None:
+        """Transition only while the observed state, epoch, and lease predicate still hold."""
         if new_state not in TRANSITIONS[job.state]:
             raise IllegalTransition(f"{job.job_id}: {job.state} -> {new_state}")
         out = replace(job, state=new_state, **changes)
-        return out if self.store.put_job_if(out, state=job.state, epoch=job.epoch) else None
-
-    def _fail_range(self, job: Job, error: str, failure_class: str) -> None:
-        rng = self._range(job)
-        prog = self.progress(job.scope, job.stage)
-        if len(rng) or prog.target_offset is not None:
-            self._advance(
-                job,
-                max(job.target_offset, prog.watermark),
-                {o: (failure_class, error) for o in rng},
-                finish=True,
+        if expired:
+            accepted = self.store.put_job_if(
+                out, state=job.state, epoch=job.epoch, lease_expired_at=self.clock
             )
+        else:
+            accepted = self.store.put_job_if(
+                out, state=job.state, epoch=job.epoch, lease_live_at=self.clock
+            )
+        return out if accepted else None
 
     def _retry_or_fail(
         self,
@@ -757,32 +1037,47 @@ class JobBook:
         }
         if retryable and attempts < self.budget.max_attempts:
             wait = self.budget.backoff(attempts) if backoff else timedelta(0)
-            if expect:
-                return self._put_if(job, "queued", not_before=self.clock() + wait, **base)
-            return self._put(job, "queued", not_before=self.clock() + wait, **base)
-        if expect:
-            failed = self._put_if(job, "failed", **base)
-            if failed is not None:
-                self._fail_range(job, error, failure_class)
-            return failed
-        self._fail_range(job, error, failure_class)
-        return self._put(job, "failed", **base)
+            return self._put_if(
+                job, "queued", expired=expect, not_before=self.clock() + wait, **base
+            )
+        failed_job = replace(job, state="failed", **base)
+        result = self.store.advance_if(
+            job,
+            job.target_offset,
+            {},
+            finish=True,
+            now=self.clock,
+            replacement=failed_job,
+            expired=expect,
+            failure_range=(failure_class, error),
+        )
+        return failed_job if result is not None else None
 
     def release(self, job_id: str, epoch: int) -> FenceResult:
         """Give a running job back to the queue without costing an attempt (drain on stop)."""
         job, refused = self._fence(job_id, "release", epoch)
         if refused is not None or job is None:
             return refused or FenceResult(False, "unknown job")
-        return FenceResult(True, None, self._put(job, "queued", lease_owner=None, lease_until=None))
+        changed = self._put_if(job, "queued", lease_owner=None, lease_until=None)
+        if changed is None:
+            return self._refuse(job_id, "release", epoch, self.store.get_job(job_id), "lost lease")
+        return FenceResult(True, None, changed)
 
     def cancel(self, job_id: str) -> Job:
         """Cancel a queued or running job. A running job's epoch is bumped so its worker is fenced."""
-        job = self.get(job_id)
-        if job.state == "running":
-            return self._put(
-                job, "cancelled", epoch=job.epoch + 1, lease_owner=None, lease_until=None
+        while True:
+            job = self.get(job_id)
+            if "cancelled" not in TRANSITIONS[job.state]:
+                raise IllegalTransition(f"{job.job_id}: {job.state} -> cancelled")
+            changed = replace(
+                job,
+                state="cancelled",
+                epoch=job.epoch + 1 if job.state == "running" else job.epoch,
+                lease_owner=None,
+                lease_until=None,
             )
-        return self._put(job, "cancelled")
+            if self.store.put_job_if(changed, state=job.state, epoch=job.epoch):
+                return changed
 
     # ------------------------------------------------------------------ holes
     def holes_to_retry(self, scope: OwnerScope, stage: str) -> list[Hole]:
@@ -799,15 +1094,7 @@ class JobBook:
     def _update_holes(
         self, scope: OwnerScope, stage: str, offset: int, fn: Callable[[Hole], Hole | None]
     ) -> None:
-        prog = self.progress(scope, stage)
-        if offset not in {h.offset for h in prog.holes}:
-            raise KeyError(f"no hole at offset {offset}")
-        holes = []
-        for h in prog.holes:
-            new = fn(h) if h.offset == offset else h
-            if new is not None:
-                holes.append(new)
-        self.store.put_progress(prog.model_copy(update={"holes": holes}))
+        self.store.update_hole(scope, stage, offset, fn)
 
     def record_hole_result(
         self,
@@ -840,16 +1127,20 @@ class JobBook:
         """Make a ``source_missing`` hole retryable again (its item was rewritten so it no longer
         names the erased source): reason ``raised``, attempts reset. Any other hole is left as it
         is. Returns whether a hole was reopened."""
-        hole = next((h for h in self.progress(scope, stage).holes if h.offset == offset), None)
-        if hole is None or hole.reason != "source_missing" or hole.waived:
+        reopened = False
+
+        def update(hole: Hole) -> Hole:
+            nonlocal reopened
+            reopened = hole.reason == "source_missing" and not hole.waived
+            if not reopened:
+                return hole
+            return hole.model_copy(update={"reason": "raised", "attempts": 0, "last_error": note})
+
+        try:
+            self._update_holes(scope, stage, offset, update)
+        except KeyError:
             return False
-        self._update_holes(
-            scope,
-            stage,
-            offset,
-            lambda h: h.model_copy(update={"reason": "raised", "attempts": 0, "last_error": note}),
-        )
-        return True
+        return reopened
 
     def waive_hole(self, scope: OwnerScope, stage: str, offset: int) -> None:
         self._update_holes(scope, stage, offset, lambda h: h.model_copy(update={"waived": True}))
@@ -861,22 +1152,46 @@ class JobBook:
         now = self.clock()
         budget = (deadline - now).total_seconds()
         finish, release, queued = [], [], []  # type: ignore[var-annotated]  # CI-GREEN: pre-existing typing debt
+        bindings: list[DrainBinding] = []
         for j in self.store.live_jobs():
             if j.state == "queued":
                 queued.append(j.job_id)
             elif j.state == "running":
+                bindings.append(DrainBinding(j.job_id, j.state, j.epoch, j.lease_owner))
                 est = estimate(j)
                 (finish if est is not None and est <= budget else release).append(j.job_id)
-        return DrainPlan(deadline, tuple(finish), tuple(release), tuple(queued))
+        return DrainPlan(deadline, tuple(finish), tuple(release), tuple(queued), tuple(bindings))
 
     def apply_drain_plan(self, plan: DrainPlan) -> list[str]:
         """Release the jobs the plan could not finish. Call after the deadline, once ``finish`` jobs
         have committed (those no longer running are skipped)."""
         out = []
+        planned = {binding.job_id: binding for binding in plan.bindings}
         for jid in plan.release + plan.finish:
-            j = self.get(jid)
-            if j.state == "running" and (jid in plan.release or self.clock() >= plan.deadline):
-                self._put(j, "queued", lease_owner=None, lease_until=None)
+            binding = planned.get(jid)
+            if (
+                binding is None
+                or binding.state != "running"
+                or binding.epoch < 1
+                or binding.lease_owner is None
+                or (jid in plan.finish and self.clock() < plan.deadline)
+            ):
+                continue
+            current = self.store.get_job(jid)
+            if (
+                current is None
+                or current.state != binding.state
+                or current.epoch != binding.epoch
+                or current.lease_owner != binding.lease_owner
+            ):
+                continue
+            released = replace(current, state="queued", lease_owner=None, lease_until=None)
+            if self.store.put_job_if(
+                released,
+                state="running",
+                epoch=binding.epoch,
+                lease_owner=binding.lease_owner,
+            ):
                 out.append(jid)
         return out
 

@@ -82,6 +82,9 @@ RECORDS_CAPABILITIES = frozenset(
         "transactions",
         "event_log",
         "outbox",
+        "durable_outbox",
+        "intake_ledger",
+        "failure_ledger",
         "projector_offsets",
         "leases",
         "lineage",
@@ -304,11 +307,18 @@ class MongoRecordsBuilder:
             resource_id="records",
             depends_on=tuple(r.resource_id for r in refs),
         )
+
+        def outbox_factory() -> Any:
+            from memspine.runtime.outbox_mongo import MongoOutboxStore
+
+            return MongoOutboxStore(connector.sync_database(), settings.collection_prefix)
+
         service = MongoRecordsStore(
             connector,
             mode=ctx.event_log.mode,
             compress=ctx.event_log.compress,
             collection_prefix=settings.collection_prefix,
+            outbox_factory=outbox_factory,
         )
         deadline = ctx.shared.health_timeout_s
 

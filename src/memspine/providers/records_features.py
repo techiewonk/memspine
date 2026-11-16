@@ -1,14 +1,12 @@
 """Features a ``storage.records`` provider must offer (RM-112), checked before anything opens.
 
 The records port (``services/storage/records_port.py``) is everything the engine needs from the
-authoritative store. A few features go further and keep their state in SQL tables of the records
-database: the outbox job book, the RM-111 WP5 side tables (sleep leases and watermarks, the cost
-ledger, dead letters), the provider-change switch tables, and the providers that live inside the
-SQL database (``sql_adjacency``, pgvector). A records provider that declares no ``sql``
-capability (MongoDB) cannot serve them, so a configuration that asks for one is refused here,
-naming every gap at once, instead of silently falling back to process memory or failing at the
-first write. :func:`validate_records_features` runs in ``check_capabilities`` (container
-bootstrap), after the locality rules.
+authoritative store. Some features keep their state in SQL tables of the records database:
+sleep leases and watermarks, the cost ledger, provider-change switch tables, and the providers
+that live inside SQL (``sql_adjacency``, pgvector). The outbox job book and failure ledger can
+also be provided through explicit durable capabilities. A configuration that requests an absent
+capability is refused here, naming every gap instead of falling back to process memory.
+:func:`validate_records_features` runs in ``check_capabilities`` before providers open.
 
 RM-137: the intake ledger (accepted intents, message identities and the raw-to-derivation
 discovery that feeds the outbox) is a capability port of its own
@@ -68,8 +66,8 @@ def _ladybug_installed() -> bool:
 def sql_feature_gaps(config: MemspineConfig, *, enabled: Collection[str]) -> list[str]:
     """Every configured feature that needs a SQL records store, as ``key: reason`` lines."""
     gaps: list[str] = []
-    if config.workers.outbox:
-        gaps.append("workers.outbox: the outbox job book is a SQL table of the records database")
+    if config.workers.outbox and not records_has_capability(config, "durable_outbox"):
+        gaps.append("workers.outbox: the records provider has no durable outbox job book")
     if config.offline.sleep:
         gaps.append(
             "offline.sleep: the sleep leases, cycle watermarks and triggers are SQL side "
@@ -77,8 +75,12 @@ def sql_feature_gaps(config: MemspineConfig, *, enabled: Collection[str]) -> lis
         )
     if config.economy.ledger and config.economy.ledger_persist:
         gaps.append("economy.ledger_persist: the cost ledger is a SQL side table (RM-111 WP5)")
-    if config.write.window_extract in ("facts", "facts_graph", "all"):
-        gaps.append("write.window_extract: its dead-letter list is a SQL side table (RM-111 WP5)")
+    if config.write.window_extract in (
+        "facts",
+        "facts_graph",
+        "all",
+    ) and not records_has_capability(config, "failure_ledger"):
+        gaps.append("write.window_extract: the records provider has no durable failure ledger")
     if config.runtime.service_switches.projections.cleanup_interval_s is not None:
         gaps.append(
             "runtime.service_switches.projections: controlled projection switches keep their "

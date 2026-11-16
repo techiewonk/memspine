@@ -170,7 +170,6 @@ async def test_graph_auto_without_ladybug_is_refused_naming_the_slot(
             {"storage": {"graph": {"provider": "sql_adjacency"}}, "memories": _ASSOCIATIVE},
             "sql_adjacency",
         ),
-        ({"workers": {"outbox": True}}, "workers.outbox"),
         ({"offline": {"sleep": True}}, "offline.sleep"),
         ({"economy": {"ledger": True, "ledger_persist": True}}, "economy.ledger_persist"),
     ],

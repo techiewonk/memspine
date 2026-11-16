@@ -3,9 +3,9 @@
 ``IntakeLedger`` (``services/storage/intake_port.py``) is what ingestion needs from
 storage.records: the intake intents, message identities, derivation discovery and policy
 activation. SQLite (in-memory and file) always runs; Postgres needs ``MEMSPINE_TEST_PG_URL``
-(a scratch server; each run gets a throwaway database). MongoDB declares no ``intake_ledger``
-capability (it has no SQL outbox for discovery to feed), so its part of the contract is the
-refusal: no ``intake_ledger()`` on the store and a boot-time refusal of background derivation.
+(a scratch server; each run gets a throwaway database). MongoDB uses its current-format
+collections and borrowed records connector; its owned native contract suite uses a scratch
+replica-set database.
 """
 
 from __future__ import annotations
@@ -541,7 +541,7 @@ async def test_policy_activation_requeues_unfinished_once(ledger: IntakeLedger) 
 
 
 # ------------------------------------------------------------------------------------ MongoDB
-def test_sql_stores_offer_the_ledger_and_mongodb_does_not() -> None:
+def test_current_records_stores_offer_the_intake_ledger() -> None:
     from memspine.providers.registry import get_registry
     from memspine.services.storage.mongodb import MongoRecordsStore
     from memspine.services.storage.sql_base import SqlStorage
@@ -549,7 +549,7 @@ def test_sql_stores_offer_the_ledger_and_mongodb_does_not() -> None:
     registry = get_registry("storage_backends")
     for name in ("sqlite", "postgres"):
         assert INTAKE_LEDGER_CAPABILITY in registry.get(name).declared_capabilities
-    assert INTAKE_LEDGER_CAPABILITY not in registry.get("mongodb").declared_capabilities
+    assert INTAKE_LEDGER_CAPABILITY in registry.get("mongodb").declared_capabilities
     assert callable(getattr(SqlStorage, "intake_ledger", None))
-    assert not hasattr(MongoRecordsStore, "intake_ledger")
+    assert callable(getattr(MongoRecordsStore, "intake_ledger", None))
     assert intake_ledger_of(object()) is None

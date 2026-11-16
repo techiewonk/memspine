@@ -36,7 +36,8 @@ from typing import Any, Literal
 
 from memspine.observability import tap
 from memspine.observability.logging import get_logger
-from memspine.runtime.jobs import Clock, JobStore, RetryBudget
+from memspine.runtime.jobs import Clock, RetryBudget
+from memspine.runtime.outbox_port import OutboxStore
 from memspine.runtime.runner import DrainReport, InlineRunner, NamespaceLock, Sleeper, utc_now
 
 __all__ = [
@@ -105,7 +106,7 @@ class TransportRunner(InlineRunner):
 
     def __init__(
         self,
-        store: JobStore,
+        store: OutboxStore,
         *,
         broker: Any,
         local_drain: bool = True,

@@ -1,6 +1,4 @@
-"""RM-112: features that need a SQL records store are refused for one without SQL (MongoDB),
-before any provider opens, naming every gap. No server is needed: the check reads the config
-and the descriptors only."""
+"""Records feature gates reject absent durable capabilities before providers open."""
 
 from __future__ import annotations
 
@@ -51,7 +49,14 @@ def test_a_plain_mongodb_config_has_no_gaps() -> None:
     validate_records_features(config, enabled={"semantic", "episodic"})
 
 
-def test_every_sql_only_feature_is_listed_at_once() -> None:
+def test_mongodb_declares_durable_outbox_intake_and_failure_ledger() -> None:
+    config = _with(_config(), "workers", outbox=True)
+    config = _with(config, "write", window_extract="facts")
+    assert sql_feature_gaps(config, enabled={"semantic", "episodic"}) == []
+    validate_records_features(config, enabled={"semantic", "episodic"})
+
+
+def test_only_unserved_sql_features_are_listed_at_once() -> None:
     config = _config(storage={"vector": {"provider": "pgvector"}})
     config = _with(config, "workers", outbox=True)
     config = _with(config, "offline", sleep=True)
@@ -68,22 +73,22 @@ def test_every_sql_only_feature_is_listed_at_once() -> None:
     message = str(caught.value)
     assert "storage.records.provider 'mongodb' has no SQL access" in message
     for key in (
-        "workers.outbox",
         "offline.sleep",
         "economy.ledger_persist",
-        "write.window_extract",
         "pgvector",
         "sql_adjacency",
-        "'intake_ledger' capability",  # RM-137: background derivation needs the ledger
     ):
         assert key in message, key
+    assert "workers.outbox" not in message
+    assert "write.window_extract" not in message
+    assert "'intake_ledger' capability" not in message
 
 
 def test_background_derivation_needs_the_intake_ledger_capability(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """RM-137: a SQL records provider that declared no ``intake_ledger`` is refused at boot
-    for window derivation, naming the capability (MongoDB is covered above)."""
+    for window derivation, naming the capability."""
     sqlite = MemspineConfig.model_validate({"runtime": _RUNTIME})
     sqlite = _with(sqlite, "write", window_extract="facts")
     validate_records_features(sqlite, enabled={"semantic"})  # sqlite declares it
@@ -118,7 +123,15 @@ def test_mongodb_records_descriptor_is_cluster_without_sql() -> None:
     descriptor = get_registry("storage_backends").get("mongodb")
     assert descriptor.locality == "cluster" and not descriptor.single_writer
     assert "sql" not in descriptor.declared_capabilities
-    assert {"records", "transactions", "leases", "outbox"} <= descriptor.declared_capabilities
+    assert {
+        "records",
+        "transactions",
+        "leases",
+        "outbox",
+        "durable_outbox",
+        "intake_ledger",
+        "failure_ledger",
+    } <= descriptor.declared_capabilities
     assert descriptor.requires_deployment_id
     settings = descriptor.settings_model.model_validate(_MONGO["settings"])
     target = descriptor.target_identity(settings)  # type: ignore[misc]
