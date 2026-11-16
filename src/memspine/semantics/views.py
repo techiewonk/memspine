@@ -43,8 +43,13 @@ def edge_views(
 ) -> tuple[EdgeView, ...]:
     """Edges seen from ``focus``: asserted ones, plus reverse views where defined."""
     views: list[EdgeView] = []
+    seen: set[tuple[str, str, str, str, str]] = set()
     for edge in edges:
-        spec = predicates[edge.predicate]
+        spec = predicates.get(edge.predicate)
+        key = (edge.claim_id, edge.subject, edge.predicate, edge.object, focus)
+        if key in seen:
+            continue
+        seen.add(key)
         if edge.subject == focus:
             views.append(
                 EdgeView(
@@ -57,7 +62,7 @@ def edge_views(
                     evidence_ids=edge.evidence_ids,
                 )
             )
-        elif edge.object == focus and (spec.symmetric or spec.inverse_view):
+        elif edge.object == focus and spec is not None and (spec.symmetric or spec.inverse_view):
             views.append(
                 EdgeView(
                     claim_id=edge.claim_id,

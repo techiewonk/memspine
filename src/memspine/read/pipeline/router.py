@@ -57,6 +57,7 @@ from memspine.prompts.models import (
 from memspine.read.contract import (
     rerank_hint,
 )
+from memspine.read.graph_views import materialize_graph_views
 from memspine.read.pipeline import date_prior
 from memspine.read.pipeline import freshness as read_freshness
 from memspine.read.pipeline import request as read_request
@@ -80,6 +81,7 @@ from memspine.read.pipeline.rerank import (
 from memspine.read.pipeline.state import (
     _FOCAL_ENTITY,
     _FORENSICS,
+    _GRAPH_VIEW_HITS,
     _LIST_MODE,
     _RERANK_SUPPORT,
     _RERANKED,
@@ -300,7 +302,7 @@ async def search(
     costs recall. No bound: unchanged.
     """
     session_id = ledger_id if ledger_id is not None else session_id  # I9
-    if focal_entity:  # G-11: an extra graph seed for this read
+    if focal_entity:  # G-11: an extra graph seed for this search
         _FOCAL_ENTITY.set(focal_entity)
     date_filter = DateFilter.build(
         valid_from_after=valid_from_after,
@@ -1027,20 +1029,20 @@ async def read(
     "what did memory know then" add ``recorded_before``. None: unchanged.
     """
     session_id = ledger_id if ledger_id is not None else session_id  # I9
-    if focal_entity:  # G-11: an extra graph seed for this read
-        _FOCAL_ENTITY.set(focal_entity)
+    focal_token = _FOCAL_ENTITY.set(focal_entity)  # G-11: scoped extra graph seed
     plan_token = None
-    if read_request.request_features_on(eng._config().read):  # R3-01/02/03, flag-off: skipped
-        query, plan_state = await read_request.plan_read(
-            eng,
-            query,
-            validate_namespace(namespace),
-            viewer=viewer,
-            budget_tokens=budget_tokens,
-            as_of=as_of,
-        )
-        plan_token = read_request._READ_PLAN.set(plan_state)
+    view_token = _GRAPH_VIEW_HITS.set([] if focal_entity else None)
     try:
+        if read_request.request_features_on(eng._config().read):  # R3-01/02/03
+            query, plan_state = await read_request.plan_read(
+                eng,
+                query,
+                validate_namespace(namespace),
+                viewer=viewer,
+                budget_tokens=budget_tokens,
+                as_of=as_of,
+            )
+            plan_token = read_request._READ_PLAN.set(plan_state)
         return await _read_planned(
             eng,
             query,
@@ -1070,6 +1072,8 @@ async def read(
             graph_filter=graph_filter,
         )
     finally:
+        _GRAPH_VIEW_HITS.reset(view_token)
+        _FOCAL_ENTITY.reset(focal_token)
         if plan_token is not None:
             read_request._READ_PLAN.reset(plan_token)
 
@@ -1133,21 +1137,34 @@ async def _read_planned(
             )
         ),
     ):
-        hit, cache_key = await read_request._cache_get(
-            eng,
-            query,
-            namespace,
-            viewer,
-            session_id,
-            (
-                *(mode, budget_tokens, top_k, replay_window, compose_pool, purpose),
-                *(include_passive, sessions, roles, memory_types, tags_any, focal_entity, as_of),
-                *(date_filter_mode, valid_from_after, valid_from_before, valid_to_after),
-                *(valid_to_before, recorded_after, recorded_before),
-                # RM-93: a filtered read never shares a cached result with another filter.
-                graph_filter.model_dump_json() if graph_filter is not None else None,
-            ),
+        hit, cache_key = (
+            (None, None)
+            if focal_entity
+            else await read_request._cache_get(
+                eng,
+                query,
+                namespace,
+                viewer,
+                session_id,
+                (
+                    *(mode, budget_tokens, top_k, replay_window, compose_pool, purpose),
+                    *(
+                        include_passive,
+                        sessions,
+                        roles,
+                        memory_types,
+                        tags_any,
+                        focal_entity,
+                        as_of,
+                    ),
+                    *(date_filter_mode, valid_from_after, valid_from_before, valid_to_after),
+                    *(valid_to_before, recorded_after, recorded_before),
+                    # RM-93: a filtered read never shares a cached result with another filter.
+                    graph_filter.model_dump_json() if graph_filter is not None else None,
+                ),
+            )
         )
+        # A sidecar needs this read's traversal and current grants/source state.
         if hit is not None:
             result = hit
         else:
@@ -1191,7 +1208,16 @@ async def _read_planned(
             # would fit), and nothing runs after the guard.
             consented = eng._consent_context(result.context)
             guarded = enforce_read_budget(eng, consented, eng._reply_budget(budget_tokens))
-            result = ReadResult(result.mode, guarded)
+            views = await materialize_graph_views(
+                eng,
+                namespace,
+                focal_entity or "",
+                _GRAPH_VIEW_HITS.get() or (),
+                guarded.records,
+                graph_filter,
+                viewer,
+            )
+            result = ReadResult(result.mode, guarded, views)
             read_request._cache_put(eng, cache_key, result)
         if outer:
             ids = [r.record_id for r in result.context.records]  # type: ignore[union-attr]  # CI-GREEN: pre-existing typing debt

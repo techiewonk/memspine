@@ -89,6 +89,7 @@ from memspine.read.pipeline.fusion import (
 from memspine.read.pipeline.state import (
     _FOCAL_ENTITY,
     _FORENSICS,
+    _GRAPH_VIEW_HITS,
     _RERANK_SUPPORT,
     _TAINT_ARCHIVED_TAG,
     CUE_TAG,
@@ -114,6 +115,7 @@ from memspine.store.records import (
     SourceInfo,
     chrono_key,
 )
+from memspine.trust.restatement import valid_proof
 from memspine.trust.visibility import visible_to
 
 _log = get_logger(__name__)
@@ -427,21 +429,50 @@ async def _caller_visible_edges(
     record_scope = active_record_scope()
     viewer = record_scope.viewer if record_scope is not None else None
     in_scope = [
-        (edge, str(edge.properties.get("record_id") or ""))
+        (edge, str(edge.properties.get("record_id") or ""), quals)
         for edge, quals in edges
         if caller.admits_scope(quals)
     ]
     records: dict[str, MemoryRecord] = dict(by_id)
-    missing = list(dict.fromkeys(rid for _, rid in in_scope if rid and rid not in records))
+    evidence_by_edge = {
+        id(edge): tuple(e for e in raw if isinstance(e, str))
+        for edge, _, _ in in_scope
+        if isinstance(raw := edge.properties.get("evidence_ids"), list | tuple)
+    }
+    all_ids = [rid for _, rid, _ in in_scope if rid]
+    all_ids.extend(e for ids in evidence_by_edge.values() for e in ids)
+    missing = list(dict.fromkeys(rid for rid in all_ids if rid not in records))
     if missing:
         records.update(await _fetch_records(eng._storage, missing))
     seen: dict[str, bool] = {}
     out: list[GraphEdge] = []
-    for edge, rid in in_scope:
+
+    async def record_visible(rid: str) -> bool:
         if rid not in seen:
             record = records.get(rid) if rid else None
-            seen[rid] = record is not None and (viewer is None or visible_to(record, viewer))
-        if seen[rid]:
+            seen[rid] = (
+                record is not None
+                and record.status is RecordStatus.ACTIVATED
+                and not record.quarantined
+                and eng._consent_ok(record)
+                and await eng._live_view(record) is not None
+                and (viewer is None or visible_to(record, viewer))
+            )
+        return seen[rid]
+
+    for edge, rid, quals in in_scope:
+        if not await record_visible(rid):
+            continue
+        if edge.properties.get("edge_kind") == "projection" and records[rid].namespace != (
+            quals.scope if quals is not None else None
+        ):
+            continue
+        if edge.properties.get("evidence_erased") and not valid_proof(records[rid]):
+            continue
+        for eid in evidence_by_edge.get(id(edge), ()):
+            if not await record_visible(eid):
+                break
+        else:
             out.append(edge)
     return out
 
@@ -525,12 +556,10 @@ async def _graph_leg_edges(
     )
     compiled = _compiled_edges(raw)
     scope = "seeds" if frontier else "namespace"
-    if qualifier_filter is None:
-        return _LegEdges(compiled, len(compiled), 0, scope)
     passing: list[tuple[GraphEdge, EdgeQualifiers | None]] = []
     for edge in compiled:
         quals = edge_qualifiers(edge.properties)  # RM-104: one parse per edge
-        if qualifier_filter.matches(quals):
+        if qualifier_filter is None or qualifier_filter.matches(quals):
             passing.append((edge, quals))
     visible = await _caller_visible_edges(eng, ns, passing, by_id)  # RM-88: both layers
     return _LegEdges(visible, len(compiled), len(passing) - len(visible), scope)
@@ -605,6 +634,10 @@ async def _graph_hop_leg(
     out = (await lib.run_legs(lib.with_graph_leg(lib.REGISTRY), ["graph"], ctx))["graph"]
     if not out.hits:
         return []
+    captured = _GRAPH_VIEW_HITS.get()
+    if captured is not None:
+        hit_ids = {hit.record_id for hit in out.hits}
+        captured.extend(edge for edge in admitted if edge.properties.get("record_id") in hit_ids)
     turns = await lift_episode_hits(
         eng,
         ns,

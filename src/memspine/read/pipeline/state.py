@@ -15,6 +15,8 @@ from memspine.compose.pack import (
 from memspine.config import constants
 from memspine.core import trace_sink
 from memspine.memories.episodic.lifecycle import session_of
+from memspine.read.graph_views import GraphReadView
+from memspine.services.graph.base import GraphEdge
 from memspine.store.records import (
     MemoryRecord,
 )
@@ -91,6 +93,14 @@ class ReadResult:
 
     mode: str
     context: AssembledContext
+    graph_views: tuple[GraphReadView, ...] = ()
+
+
+#: Only edges that actually contributed a graph-leg hit in this read. The public
+#: read's graph-generation hold encloses both capture and final view assembly.
+_GRAPH_VIEW_HITS: ContextVar[list[GraphEdge] | None] = ContextVar(
+    "memspine_graph_view_hits", default=None
+)
 
 
 #: C8': tag marking an anticipatory cue record (a retrieval key, never content).
