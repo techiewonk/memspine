@@ -847,13 +847,14 @@ def _openai_compat_labels(config: C01Config, calls: bool) -> dict[str, Any]:
     }
 
 
-def _capture_runtime(config: C01Config) -> dict[str, Any]:
+def _capture_runtime(config: C01Config, systems: list[SystemAdapter]) -> dict[str, Any]:
     if not config.capture_runtime:
         return {}
     from .provenance import capture_runtime
 
     return capture_runtime(
         base_url=config.base_url if config.probe_server else None,
+        engine_used=any(system.system_id == "memspine" for system in systems),
     )
 
 
@@ -1095,7 +1096,7 @@ async def run_c0_1(
         },
         retrieval_only=config.retrieval_only,
         trace_full=config.trace_full,
-        runtime=_capture_runtime(config),
+        runtime=_capture_runtime(config, systems),
         token_count=config.token_count,
     )
     counter = build_token_counter(config)
