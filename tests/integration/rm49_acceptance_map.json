@@ -1,0 +1,140 @@
+{
+  "task": "RM-49",
+  "status": "partial_executable_acceptance_residuals_open",
+  "baseline": "a73babc656c48c7956dae6a9da95c8f12fde2b12",
+  "assertion_ledger": "tests/integration/RM49_ASSERTION_LEDGER.md",
+  "method": "Public Engine writes, reads, lifecycle and durable replay are required. Existing scenario/provider nodes are mapped to fresh same-head 123/123 baseline receipt with matching test hashes; new nodes require their own current recorder. No individual representative node substitutes for its full fixture requirements.",
+  "new_cross_surface_node": "tests/integration/test_rm49_nine_surface_continuity.py::test_all_nine_public_surfaces_survive_rebuild_and_reopen_then_erase",
+  "runtime_boundary_run": {
+    "selector": "RM48 canonical provenance, RM152 two job fences, all RM55 F13/boundaries/cleanup/privacy/consent, visibility and governance focused selectors",
+    "result": "152 passed, 0 skipped, 0 failed in 135.71s on combined a73",
+    "receipt": "C:/Users/hembad/AppData/Local/Temp/approved-runtime-integration-focused-02/receipt.json",
+    "source_before_after_audit": "1643 source/test/dependency files unchanged, 587 memspine imports from approved integration root, zero mismatches"
+  },
+  "new_delta_run": {
+    "selector": "tests/integration/test_rm49_episodic_identity_lifecycle.py tests/integration/test_rm49_resource_versions.py tests/integration/test_rm49_source_bound_mentions.py tests/integration/test_rm49_nine_surface_continuity.py tests/integration/test_rm49_f13_shared_identity.py tests/integration/test_rm49_real_default_embedder.py",
+    "result": "8 passed, 0 skipped, 0 failed in 44.03s on combined a73",
+    "receipt": "C:/Users/hembad/AppData/Local/Temp/rm49-final-acceptance-01/receipt.json",
+    "source_before_after_audit": "1651 source/test/dependency files unchanged, 583 memspine imports from rm49-final-acceptance/src, zero mismatches",
+    "note": "Historical R1 reviewed delta only. V2 changed tests, including F8 and focused F12 RED, were independently rerun in the V2 R1 receipt. At original map creation V3 edits required their own recorder and review; the V3 positive03/red02 receipts below preserve baseline results, while runtime_overlay records the subsequent accepted F12 execution. Final reviews identify their exact current inventory."
+  },
+  "v3_changed_positive_run": {
+    "selector": "tests/integration/test_rm49_nine_surface_continuity.py tests/scenarios/test_rm49_f8_cancellation_lifecycle.py",
+    "result": "2 passed, 0 skipped, 0 failed on a73; source before/after and imported root clean",
+    "receipt": "C:/Users/hembad/AppData/Local/Temp/rm49-final-v3-positive-03/receipt.json"
+  },
+  "v3_f12_red_run": {
+    "selector": "tests/scenarios/test_rm49_f12_unresolved_language.py",
+    "result": "1 failed, 0 skipped on a73: zero operational abstention reports after public flush and sleep; source before/after and imported root clean",
+    "receipt": "C:/Users/hembad/AppData/Local/Temp/rm49-final-v3-f12-red-02/receipt.json"
+  },
+  "baseline_run": {
+    "selector": "tests/scenarios tests/integration/test_provider_memory_acceptance.py tests/integration/test_provider_graph_scope_acceptance.py",
+    "result": "123 passed, 0 skipped, 0 failed in 464.96s on combined a73",
+    "source_before_after_audit": "C:/Users/hembad/AppData/Local/Temp/approved-runtime-integration-scenarios-01/receipt.json SHA-256 ad4d426594495532dcaec4e7b9eca8eb26a87eae17c379376138dd669983fe10; all 1643 tracked source/test/dependency files unchanged before/after, 597 memspine imports from approved integration root, zero mismatches; exact selector includes tests/scenarios plus two provider acceptance files"
+  },
+  "memory_types": {
+    "working": {
+      "lead": "tests/integration/test_provider_memory_acceptance.py::test_working_overflow_preserves_persona_and_namespace_boundaries",
+      "asserts": "Public set_persona and working writes; overflow pages one turn into episodic with version increment; persona remains pinned and another namespace is isolated.",
+      "supplement": "tests/integration/test_rm49_nine_surface_continuity.py::test_all_nine_public_surfaces_survive_rebuild_and_reopen_then_erase",
+      "remaining": "Supplement asserts source principal and version after page-out/reopen plus persona survival and paged-turn hard erasure after rebuild on selected local core/hash/SQLite profile."
+    },
+    "episodic": {
+      "lead": "tests/integration/test_provider_memory_acceptance.py::test_episodic_timeline_uses_event_time_and_retains_message_session_links",
+      "asserts": "Public episodic writes, event-time timeline, sender/session/conversation identity and session grouping.",
+      "supplement": "tests/integration/test_rm49_episodic_identity_lifecycle.py::test_message_identity_clock_retry_and_erasure_survive_reopen",
+      "remaining": "The new node covers canonical sender/owner/origin, civil/aware clock, reply, no-extra-event identical retry, conflict refusal, rebuild/reopen and erased ID refusal on the selected local core/hash/SQLite profile."
+    },
+    "semantic": {
+      "lead": "tests/integration/test_provider_memory_acceptance.py::test_semantic_grounding_dedup_conflict_and_event_time_history",
+      "asserts": "Public grounded writes, dedup/conflict and event-time state history.",
+      "supplement": "Fresh same-head scenario F1/F3/F5 executed nodes in the 123/123 receipt; F5 separately proves conjunctive two-source claim and independently sufficient SAME-claim restatement under source erasure, malformed/missing proof and stale version.",
+      "remaining": "No semantic model-quality or unsupported predicate extraction claim."
+    },
+    "resource": {
+      "lead": "tests/integration/test_provider_memory_acceptance.py::test_resource_chunks_keep_lineage_search_scope_and_hard_erasure",
+      "asserts": "Public ingest_data, chunk source path/id, scoped search, idempotent ingest and hard erasure.",
+      "supplement": "tests/integration/test_rm49_resource_versions.py::test_document_versions_replace_stale_chunks_and_replay and ::test_public_asset_source_erasure_removes_derived_description",
+      "remaining": "Document node pins chunk source-version tags and archive/replacement across replay/reopen. Asset node pins parent lineage and one public asset erasure after reopen cleaning its copied description; independent same-path ingest_data chunks survive. Attachment-registry stored-byte cleanup is a separate owner-source path and remains unmapped."
+    },
+    "procedural": {
+      "lead": "tests/integration/test_provider_memory_acceptance.py::test_procedural_skills_are_gated_and_plan_recall_is_namespace_scoped",
+      "asserts": "Public skill promotion gate, plan recall and foreign namespace refusal.",
+      "supplement": "tests/integration/test_rm49_nine_surface_continuity.py::test_all_nine_public_surfaces_survive_rebuild_and_reopen_then_erase",
+      "remaining": "Supplement now asserts promoted plan recall before and after rebuild/reopen and after a separate skill is deprecated and hard-erased; broad procedural advisory validity remains scoped to existing tested APIs."
+    },
+    "reflective": {
+      "lead": "tests/integration/test_provider_memory_acceptance.py::test_reflections_enforce_parent_namespace_depth_and_trust_lineage",
+      "asserts": "Public reflection with parent IDs, trust/depth caps, foreign parent refusal and scoped retrieval.",
+      "supplement": "tests/integration/test_rm49_nine_surface_continuity.py::test_all_nine_public_surfaces_survive_rebuild_and_reopen_then_erase",
+      "remaining": "Supplement now asserts actual public parent/reflection records share one inherited family and pure restatement independent count remains one, checks after reopen, and both parent erasures remove their dependent reflections after rebuild."
+    },
+    "associative": {
+      "lead": "tests/integration/test_provider_graph_scope_acceptance.py::test_graph_endpoint_identity_direction_and_record_time_filters",
+      "asserts": "Public graph-producing writes, distinct endpoints, directional and time-filtered scoped reads.",
+      "supplement": "tests/integration/test_rm49_source_bound_mentions.py::test_public_source_mentions_have_distinct_occurrences_cursor_and_reverse_erase",
+      "remaining": "Selected local core/hash/SQLite-adjacency path now proves two distinct source-bound unasserted mention occurrences, graph projector cursor progress, foreign scope, rebuild/reopen and reverse hard erase with an independent survivor. The deterministic extractor seam does not claim actual GLiNER model quality or other graph backends."
+    },
+    "prospective": {
+      "lead": "tests/integration/test_provider_graph_scope_acceptance.py::test_prospective_due_reads_are_repeatable_and_namespace_scoped",
+      "asserts": "Public watch writes, explicit due time, repeatable concurrent reads, once-only acknowledgement and foreign namespace refusal.",
+      "supplement": "tests/scenarios/test_rm49_f8_cancellation_lifecycle.py::test_cancellation_source_erase_restores_only_its_commitment_after_reopen and tests/integration/test_rm49_nine_surface_continuity.py::test_all_nine_public_surfaces_survive_rebuild_and_reopen_then_erase",
+      "remaining": "F8 same-source committed_to plus persisted temporal due_by/minute precision, parsed aware instant, source/version/span and known-time exclusion are checked; cancellation and source hard erasure are checked through replay and the third Engine instance (second reopen) with an independent commitment. Manual watch due/acknowledgement replay and a separate surviving watch are checked in continuity. Linking semantic cancellation to a manual watch still requires an accepted RM60 typed relation."
+    },
+    "shared": {
+      "lead": "tests/integration/test_provider_graph_scope_acceptance.py::test_shared_search_honors_grant_then_revocation_across_hybrid_reads",
+      "asserts": "Public grant/revoke and shared_search on actual lexical/vector/graph projections; revoked reads stop.",
+      "supplement": "tests/integration/test_rm49_f13_shared_identity.py::test_f13_public_cited_merge_revoke_rebuild_and_erasure plus fresh RM55 boundaries/cleanup/privacy/consent nodes in the focused 152/152 receipt",
+      "remaining": "Selected local F13 identity and grant lifecycle proved; same-generation SQLite rebuild/read overlap remains separately red."
+    }
+  },
+  "fixtures": {
+    "F1": "tests/scenarios/test_scenario_f01_residence.py::test_f1_residence_history_known_time_replay_and_erasure",
+    "F2": "tests/scenarios/test_scenario_f02_identity.py::test_f2_same_name_entities_stay_distinct_known_time_replay_and_erasure",
+    "F3": "tests/scenarios/test_scenario_f03_correction.py::test_f3_correction_supersedes_known_time_replay_and_erasure",
+    "F4": "tests/scenarios/test_scenario_f04_modality.py::test_f4_suggestion_refusal_visit_keep_residence",
+    "F5": "tests/scenarios/test_scenario_f05_later_evidence.py::test_f5_two_source_binding_resolves_sweden",
+    "F6": "tests/scenarios/test_scenario_f06_document.py::test_f6_document_claim_is_reported_and_attributed",
+    "F7": "tests/scenarios/test_scenario_f07_tool.py::test_f7_tool_provenance_is_kept_and_never_asserted",
+    "F8": "tests/scenarios/test_scenario_f08_commitment.py::test_f8_explicit_cancellation_closes_the_commitment; tests/scenarios/test_rm49_f8_cancellation_lifecycle.py::test_cancellation_source_erase_restores_only_its_commitment_after_reopen",
+    "F9": "tests/scenarios/test_scenario_f09_group.py::test_f9_each_participant_keeps_their_own_claims",
+    "F10": "tests/scenarios/test_scenario_f10_preference.py::test_f10_preference_history_known_time_replay_and_erasure",
+    "F11": "tests/scenarios/test_scenario_f11_numeric.py::test_f11_numbers_become_typed_never_guessed_facts",
+    "F12": "tests/scenarios/test_scenario_f12_language.py::test_f12_original_text_ids_spans_and_links proves text/IDs/replies/exact spans and no mistranslated claim; tests/scenarios/test_rm49_f12_unresolved_language.py::test_portuguese_clause_has_source_bound_unresolved_annotation now passes on the accepted F12 runtime overlay and requires operational no_supported_rule extraction_attempt with source ID/version/content hash, unasserted no-value full span/no quote and producer/policy evidence after flush/sleep",
+    "F13": "tests/integration/test_rm49_f13_shared_identity.py::test_f13_public_cited_merge_revoke_rebuild_and_erasure; tests/integration/test_rm55_shared_identity_boundaries.py for partial/conflicting grant and evidence, known time, nontransitive paths, revoke race, stale versions, cached reads and independent paths"
+  },
+  "profiles": {
+    "core_real_default_embedder": "tests/integration/test_rm49_real_default_embedder.py::test_real_default_embedding_public_write_search_reopen_and_forget[core-core] passed with actual pinned ONNX default and external-network denial",
+    "simple_real_default_embedder": "tests/integration/test_rm49_real_default_embedder.py::test_real_default_embedding_public_write_search_reopen_and_forget[base-simple] passed with actual pinned ONNX default and external-network denial"
+  },
+  "real_default_model": {
+    "id": "BAAI/bge-small-en-v1.5",
+    "provider": "onnx",
+    "repo": "Qdrant/bge-small-en-v1.5-onnx-Q",
+    "revision": "aa8f8b060edb00e03bfdd08813a2949946c8ba55",
+    "model_file_sha256": "51f1bd0addd6e859e42c2c8021a5e5461385bb676a649f4b269aa445449f2431",
+    "cache_verified": true,
+    "network_policy": "HF_HUB_OFFLINE=1, TRANSFORMERS_OFFLINE=1; process-wide audit denies socket.connect, socket.bind and socket.getaddrinfo except exact stdlib socketpair self-pipe; main-thread DNS and fresh-thread loopback connect are negative controls; both profile runs recorded zero unexpected attempts",
+    "reranker": "explicitly disabled for this embedding-only gate",
+    "other_model_calls": "LLM role map empty; no reranker configured",
+    "observed_onnx_calls_per_profile": {
+      "document_embeddings": 2,
+      "query_embeddings": 3
+    }
+  },
+  "known_runtime_gap": "SQLite concurrent rebuild/read same-generation overlap remains OPEN (C:/Users/hembad/AppData/Local/Temp/test_rm55_sqlite_rebuild_read_overlap_open.py, SHA-256 5f6bb63aa7431d47292cf382ce5b483f7249655b2f850f8c5a709c5447714ca6). Attachment registry stored-byte owner erasure remains unproven. F8 semantic cancellation and manual watch acknowledgement are separate valid contracts; linking them requires an accepted typed source relation and RM60 architecture decision. No whole-backend/deployment/quality closure is claimed.",
+  "runtime_overlay": {
+    "integration_commit": "8ef950d69007fb15df0b7ae5c4083b59c2b5e855",
+    "f12_commit": "955b1222",
+    "scope": "Three reviewed F12 production files and two dedicated tests; ten RM49 V3 test/ledger files were unchanged when focused execution ran",
+    "production_sha256": {
+      "src/memspine/derive/non_generative_facts.py": "a73387fca50a936a32007d46a59da87c7232499313fe5e1a0806a617fea31c21",
+      "src/memspine/ingest/windows.py": "90fec60cb237ab2f940518a506b7468827dc99f2b927bbb9fae59c6d24c6b860",
+      "src/memspine/workers/windows.py": "435c9e24e18beeca1b9dc5f5cbfc652f554af6b1a13a9622c76c22372de71143"
+    },
+    "focused_receipt": "C:\\Users\\hembad\\AppData\\Local\\Temp\\rm49-final-f12-approved-green-01\\receipt.json",
+    "result": "17 passed, 0 skipped/failed/errors;1655 inventory unchanged;586 local imports clean",
+    "limits": "Earlier baseline receipts are historical, not final combined runtime acceptance; documentation changed after focused run, current final reviews required"
+  }
+}
