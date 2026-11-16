@@ -17,6 +17,7 @@ from urllib.parse import urlparse
 
 from .manifest import sha256_file
 from .split import ids_hash
+from .tokens import HFTokenCounter, load_exact_reader_tokenizer_counter
 
 REPO = Path(__file__).resolve().parents[2]
 PROTOCOL = REPO / "evals" / "analysis" / "selected_protocol_2026_11_16.json"
@@ -100,6 +101,57 @@ class SelectedRun:
         result = asdict(self)
         result.pop("item_ids")  # the existing run's extra_limits already records them
         return result
+
+
+def bind_selected_reader_tokenizer(
+    selected: SelectedRun | Mapping[str, Any],
+    *,
+    token_count: str,
+    tokenizer_id: str | None,
+    loaded: HFTokenCounter | None = None,
+) -> tuple[HFTokenCounter | None, dict[str, Any]]:
+    """Verify selected runtime tokenizer and bind its loaded bytes to run provenance.
+
+    Metadata-only preflight does not call this function. A CLI call may pass the
+    exact already-loaded object to the direct runner; a direct call resolves it once.
+    """
+    pin = selected.to_dict() if isinstance(selected, SelectedRun) else dict(selected)
+    fields = pin.get("protocol_fields")
+    if not isinstance(fields, dict):
+        raise SelectedPreflightError("selected protocol fields are missing")
+    if fields.get("mode") == "qa":
+        if fields.get("token_count") != token_count:
+            raise SelectedPreflightError("selected token-count mode differs from the protocol")
+        expected_id = fields.get("tokenizer_id")
+        if token_count == "reader" and expected_id != tokenizer_id:
+            raise SelectedPreflightError("selected reader tokenizer ID differs from the protocol")
+    elif token_count != "heuristic":
+        raise SelectedPreflightError("selected retrieval requires heuristic token counting")
+    if token_count != "reader":
+        return None, pin
+    if fields.get("mode") != "qa" or not tokenizer_id:
+        raise SelectedPreflightError("selected reader tokenizer needs an exact QA identity")
+    try:
+        counter = loaded or load_exact_reader_tokenizer_counter(tokenizer_id)
+    except RuntimeError as exc:
+        raise SelectedPreflightError(str(exc)) from exc
+    if not isinstance(counter, HFTokenCounter) or not counter._selected_verified:
+        raise SelectedPreflightError("selected loaded reader tokenizer identity is unverified")
+    descriptor = dict(counter.describe())
+    digest = descriptor.get("content_sha256")
+    if (
+        descriptor.get("tokenizer") != tokenizer_id
+        or descriptor.get("counter_id") != f"hf-{tokenizer_id}"
+        or not isinstance(digest, str)
+        or len(digest) != 64
+        or not descriptor.get("snapshot_revision")
+    ):
+        raise SelectedPreflightError("selected loaded reader tokenizer identity is unverified")
+    previous = fields.get("loaded_tokenizer")
+    if previous is not None and previous != descriptor:
+        raise SelectedPreflightError("selected loaded reader tokenizer differs from run pin")
+    pin["protocol_fields"] = {**fields, "loaded_tokenizer": descriptor}
+    return counter, pin
 
 
 def verify_adapter_info(info: Any, selected: SelectedRun | Mapping[str, Any]) -> None:
@@ -421,6 +473,8 @@ def preflight_selected_run(
     data_sha, files = _source_hash(args, spec)
 
     if args.mode == "retrieval":
+        if args.token_count != "heuristic" or args.tokenizer_id:
+            raise SelectedPreflightError("selected retrieval requires heuristic token counting")
         if not args.retrieval_only or args.max_model_calls not in (None, 0):
             raise SelectedPreflightError(
                 "selected retrieval requires --retrieval-only and zero model calls"

@@ -11,8 +11,10 @@ and reproducible; a heuristic counter whose identity is lost is not.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
 log = logging.getLogger(__name__)
@@ -112,10 +114,21 @@ class HFTokenCounter:
     ``transformers`` import. ``count`` excludes special tokens, like a prompt body.
     """
 
-    def __init__(self, tokenizer: Any, tokenizer_id: str, source: str = "") -> None:
+    def __init__(
+        self,
+        tokenizer: Any,
+        tokenizer_id: str,
+        source: str = "",
+        *,
+        content_sha256: str | None = None,
+        snapshot_revision: str | None = None,
+    ) -> None:
         self._tok = tokenizer
         self.tokenizer_id = tokenizer_id
         self.source = source
+        self.content_sha256 = content_sha256
+        self.snapshot_revision = snapshot_revision
+        self._selected_verified = False
         self.counter_id = f"hf-{tokenizer_id}"
 
     def count(self, text: str) -> int:
@@ -124,7 +137,62 @@ class HFTokenCounter:
         return len(self._tok.encode(text, add_special_tokens=False).ids)
 
     def describe(self) -> Mapping[str, Any]:
-        return {"counter_id": self.counter_id, "tokenizer": self.tokenizer_id, "file": self.source}
+        result: dict[str, Any] = {
+            "counter_id": self.counter_id,
+            "tokenizer": self.tokenizer_id,
+            "file": self.source,
+        }
+        if self.content_sha256 is not None:
+            result["content_sha256"] = self.content_sha256
+            result["snapshot_revision"] = self.snapshot_revision
+        return result
+
+
+def load_exact_reader_tokenizer_counter(tokenizer_id: str) -> HFTokenCounter:
+    """Load one exact cached tokenizer from the bytes hashed for selected-run identity.
+
+    No candidate search, heuristic fallback, negative cache, network request, or second
+    parser read is permitted here. ``hf_hub_download`` resolves only an existing cache
+    snapshot; the snapshot path must identify the requested repository.
+    """
+    if not tokenizer_id or tokenizer_id.strip() != tokenizer_id:
+        raise RuntimeError("selected reader tokenizer needs an exact repository ID")
+    try:
+        from huggingface_hub import hf_hub_download
+        from tokenizers import Tokenizer
+    except ImportError as exc:
+        raise RuntimeError("selected reader tokenizer dependencies are unavailable") from exc
+    try:
+        source = Path(hf_hub_download(tokenizer_id, "tokenizer.json", local_files_only=True))
+        parts = source.parts
+        expected_repo = "models--" + tokenizer_id.replace("/", "--")
+        if (
+            len(parts) < 4
+            or parts[-4] != expected_repo
+            or parts[-3] != "snapshots"
+            or not parts[-2]
+            or parts[-1] != "tokenizer.json"
+        ):
+            raise ValueError("cache snapshot does not match the requested repository")
+        raw = source.read_bytes()
+        if not raw:
+            raise ValueError("cached tokenizer is empty")
+        counter = HFTokenCounter(
+            Tokenizer.from_str(raw.decode("utf-8")),
+            tokenizer_id,
+            str(source),
+            content_sha256=hashlib.sha256(raw).hexdigest(),
+            snapshot_revision=parts[-2],
+        )
+        probe = counter.count("Selected tokenizer readiness probe.")
+        if not isinstance(probe, int) or probe < 1:
+            raise ValueError("cached tokenizer cannot count text")
+        counter._selected_verified = True
+        return counter
+    except Exception as exc:
+        raise RuntimeError(
+            f"selected reader tokenizer {tokenizer_id!r} is unavailable or unverified offline"
+        ) from exc
 
 
 _HF_COUNTERS: dict[str, HFTokenCounter | None] = {}

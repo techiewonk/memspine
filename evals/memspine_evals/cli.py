@@ -305,6 +305,7 @@ def failed_rerank_checks(out: Path, summaries: list) -> list[str]:
 
 def cmd_c0_1(args: argparse.Namespace) -> int:
     from .selected_preflight import (
+        bind_selected_reader_tokenizer,
         preflight_selected_run,
         verify_adapter_info,
         verify_query_policy,
@@ -330,6 +331,12 @@ def cmd_c0_1(args: argparse.Namespace) -> int:
             )
         )
         return 0
+    loaded_token_counter = None
+    selected_run_pin = None
+    if selected is not None:
+        loaded_token_counter, selected_run_pin = bind_selected_reader_tokenizer(
+            selected, token_count=args.token_count, tokenizer_id=args.tokenizer_id
+        )
     if args.cache_reader and not args.cache_dir:
         raise SystemExit("--cache-reader needs --cache-dir")
     if args.retrieval_only and args.mode == "qa":
@@ -388,7 +395,7 @@ def cmd_c0_1(args: argparse.Namespace) -> int:
         judge_prompt=args.judge_prompt,
         only_systems=tuple(args.only_systems.split(",")) if args.only_systems else None,
         item_ids=selected.item_ids if selected else parse_item_ids(args.item_ids),
-        selected_run=selected.to_dict() if selected else None,
+        selected_run=selected_run_pin,
         query_ids=parse_query_ids(args.query_ids),
         query_slice_id=parse_query_slice_id(args.query_ids),
         categories=resolve_categories(args) if args.dataset == "locomo" else None,
@@ -436,6 +443,7 @@ def cmd_c0_1(args: argparse.Namespace) -> int:
         strict_ctx=args.strict_ctx,
         token_count=args.token_count,
         tokenizer_id=args.tokenizer_id,
+        loaded_token_counter=loaded_token_counter,
         capture_runtime=not args.no_runtime_capture,
         opbench_root=opbench_root,
         # a local Ollama is asked for its version / loaded models only when this run uses it

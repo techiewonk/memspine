@@ -89,6 +89,21 @@ def test_query_policy_or_dataset_subset_change_rejects_pair() -> None:
     assert comparability_key(a) != comparability_key(changed_subset)
 
 
+def test_loaded_tokenizer_id_or_bytes_change_rejects_pair() -> None:
+    ids, arm, ref = _runs()
+    base = _manifest(token_counter={"counter_id": "hf-acme/tiny", "content_sha256": "a" * 64})
+    changed_bytes = _manifest(
+        token_counter={"counter_id": "hf-acme/tiny", "content_sha256": "b" * 64}
+    )
+    changed_id = _manifest(
+        token_counter={"counter_id": "hf-acme/other", "content_sha256": "a" * 64}
+    )
+    for other in (changed_bytes, changed_id):
+        assert comparability_key(base) != comparability_key(other)
+        result = paired(arm, ref, ids, arm_manifest=base, ref_manifest=other)
+        assert result.verdict == "INCOMPARABLE"
+
+
 def test_cost_block_is_optional_and_null_safe() -> None:
     c = build_cost()
     assert c["duration_s"] is None and c["latency_p95_s"] is None and c["tokens"] == {}

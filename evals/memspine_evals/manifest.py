@@ -39,6 +39,8 @@ COMPARABILITY_FIELDS: tuple[str, ...] = (
     "identity.datasets.slice_hash",
     "labels.selected_run.protocol_file_sha256",
     "labels.selected_run.protocol_fields.query_policy",
+    "token_counter.counter_id",
+    "token_counter.content_sha256",
     "judge.model",
     "judge.prompt_hash",
     "reader.model",
