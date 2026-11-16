@@ -141,6 +141,7 @@ from memspine.memories.semantic.store import SemanticMemory
 from memspine.memories.semantic.write_pipeline import (
     ExtractEdges,
 )
+from memspine.memories.shared import shared_identity
 from memspine.memories.shared.grants import Grant, SharedMemory
 from memspine.memories.working.manager import DEFAULT_PAGE_SIZE, WorkingMemory
 from memspine.memory.pipeline import procedural as memory_procedural
@@ -247,6 +248,7 @@ from memspine.runtime.container import (
     prewarm_provider_imports,
 )
 from memspine.runtime.warmup import WarmState, WarmTarget, WarmupController, find_warm_hook
+from memspine.schemas.durable.common import SourceRef
 from memspine.services.cache.base import KVCache
 from memspine.services.cache.semantic import CachedExtractor
 from memspine.services.concurrency import Priority, prioritised
@@ -1011,6 +1013,7 @@ class Engine:
                 GraphProjector(
                     self._graph,
                     entities,
+                    identity_storage=self._storage,
                     embed=self._embedder.embed
                     if config.graph.entity_embeddings and self._embedder is not None
                     else None,
@@ -1178,6 +1181,9 @@ class Engine:
                         for namespace in await self._storage.list_namespaces():
                             await self._entity_index.purge_records(namespace, erasure_state.lost)
         self._started = True
+        # A crash after an owner-source erase but before cross-namespace copy
+        # cleanup leaves a typed assertion row. Reconcile it before any read.
+        await shared_identity.cleanup_invalid_assertions(self)
         # Finish any accepted intake the last run did not apply.
         from memspine.ingest import gateway as intake_gateway
 
@@ -4066,12 +4072,14 @@ class Engine:
         if hard and self._graph_gate is not None:
             # Keep the privacy plan and its source writes on one generation.
             async with self._graph_gate.hold("mutation"):
-                return await trust_erasure.forget(
+                await trust_erasure.forget(
                     self, record_id, namespace, hard, cascade, actor=actor, reason=reason
                 )
-        return await trust_erasure.forget(
-            self, record_id, namespace, hard, cascade, actor=actor, reason=reason
-        )
+        else:
+            await trust_erasure.forget(
+                self, record_id, namespace, hard, cascade, actor=actor, reason=reason
+            )
+        await shared_identity.cleanup_invalid_assertions(self)
 
     async def erase_subject(
         self,
@@ -4092,12 +4100,15 @@ class Engine:
         subject's name). Returns the erased record ids."""
         if self._graph_gate is not None:
             async with self._graph_gate.hold("mutation"):
-                return await trust_erasure.erase_subject(
+                ids = await trust_erasure.erase_subject(
                     self, subject, namespace, actor=actor, reason=reason
                 )
-        return await trust_erasure.erase_subject(
-            self, subject, namespace, actor=actor, reason=reason
-        )
+        else:
+            ids = await trust_erasure.erase_subject(
+                self, subject, namespace, actor=actor, reason=reason
+            )
+        await shared_identity.cleanup_invalid_assertions(self)
+        return ids
 
     async def erase_namespace(
         self, namespace: str, *, actor: str = "user", reason: str | None = None
@@ -4109,10 +4120,13 @@ class Engine:
         Returns the ids."""
         if self._graph_gate is not None:
             async with self._graph_gate.hold("mutation"):
-                return await trust_erasure.erase_namespace(
+                ids = await trust_erasure.erase_namespace(
                     self, namespace, actor=actor, reason=reason
                 )
-        return await trust_erasure.erase_namespace(self, namespace, actor=actor, reason=reason)
+        else:
+            ids = await trust_erasure.erase_namespace(self, namespace, actor=actor, reason=reason)
+        await shared_identity.cleanup_invalid_assertions(self)
+        return ids
 
     async def _descendants(self, storage: RecordsStore, ns: str, seeds: Sequence[str]) -> list[str]:
         """Every record of ``ns`` derived from ``seeds``, transitively, in discovery
@@ -5485,6 +5499,111 @@ class Engine:
             authorize=lambda: self._authorize_identity_change(ns, "merge_entities"),
         )
 
+    async def merge_shared_entities(
+        self,
+        keep: str,
+        absorb: str,
+        *,
+        grantee_namespace: str,
+        grant: SourceRef,
+        evidence: Sequence[SourceRef],
+        actor: str = "user",
+    ) -> shared_identity.SharedIdentityBinding:
+        """Bind a foreign owner entity in the grantee view using cited identity evidence."""
+        self._require_started()
+        ns = validate_namespace(grantee_namespace)
+        if self._associative is None or self._entity_index is None or self._shared is None:
+            raise MissingServiceError(
+                "shared associative entity identity",
+                hint="enable shared and associative with policies.entity_nodes: true",
+            )
+        try:
+            with shared_identity.defer_cleanup():
+                async with self._namespace_lock(ns):
+                    await self._authorize_identity_change(ns, "merge_shared_entities")
+                    return await shared_identity.create_binding(
+                        self,
+                        keep=keep,
+                        absorb=absorb,
+                        grantee_namespace=ns,
+                        grant=grant,
+                        evidence=evidence,
+                        actor=actor,
+                    )
+        finally:
+            await shared_identity.cleanup_invalid_assertions(self)
+
+    async def assert_shared_identity(
+        self,
+        keep: str,
+        absorb: str,
+        *,
+        grantee_namespace: str,
+        grant: SourceRef,
+        source_evidence: Sequence[SourceRef],
+        actor: str = "user",
+    ) -> MemoryRecord:
+        """Record an explicit cited assertion over two qualified owned identities."""
+        self._require_started()
+        ns = validate_namespace(grantee_namespace)
+        if self._associative is None or self._entity_index is None or self._shared is None:
+            raise MissingServiceError(
+                "shared associative entity identity",
+                hint="enable shared and associative with policies.entity_nodes: true",
+            )
+        try:
+            with shared_identity.defer_cleanup():
+                async with self._namespace_lock(ns):
+                    await self._authorize_identity_change(ns, "assert_shared_identity")
+                    return await shared_identity.create_assertion(
+                        self,
+                        keep=keep,
+                        absorb=absorb,
+                        grantee_namespace=ns,
+                        grant=grant,
+                        source_evidence=source_evidence,
+                        actor=actor,
+                    )
+        finally:
+            await shared_identity.cleanup_invalid_assertions(self)
+
+    @_graph_read_pinned
+    async def shared_identity_bindings(
+        self,
+        namespace: str = "default",
+        *,
+        known_at: datetime | None = None,
+        purpose: str | None = None,
+    ) -> list[shared_identity.SharedIdentityBinding]:
+        """Current authorized identity paths in this grantee view at known time."""
+        self._require_started()
+        ns = validate_namespace(namespace)
+        await self._authorize_identity_change(ns, "shared_identity_bindings")
+        with read_scope(purpose):
+            return await shared_identity.visible_bindings(self, ns, known_at=known_at)
+
+    @_graph_read_pinned
+    @scope_guard.viewer_guarded("shared_entity_records")
+    async def shared_entity_records(
+        self,
+        entity_id: str,
+        namespace: str = "default",
+        *,
+        known_at: datetime | None = None,
+        purpose: str | None = None,
+    ) -> list[MemoryRecord]:
+        """Read one unified grantee identity view over live owned source records."""
+        self._require_started()
+        ns = validate_namespace(namespace)
+        await self._authorize_identity_change(ns, "shared_entity_records")
+        with read_scope(purpose) as outer:
+            records = await shared_identity.entity_records(self, entity_id, ns, known_at=known_at)
+            if outer:
+                await self._audit_read(
+                    "shared_entity_records", ns, [record.record_id for record in records]
+                )
+        return records
+
     async def add_entity_alias(
         self,
         entity: str,
@@ -5864,6 +5983,7 @@ class Engine:
                 if self._entity_index is not None:  # RM-130: their entity links go too
                     for ns in await storage.list_namespaces():
                         await self._entity_index.purge_records(ns, lost.lost)
+        await shared_identity.cleanup_invalid_assertions(self)
         _log.info(EVENT_REBUILD, counts=counts)
         return counts
 

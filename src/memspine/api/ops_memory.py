@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 from memspine.compose.pack import ranked as rank_pairs
 from memspine.config import constants
@@ -15,7 +15,9 @@ from memspine.services.embedding.base import embed_queries
 from memspine.store.events import EventKind, MemoryEvent
 from memspine.store.records import MemoryRecord, RecordStatus
 from memspine.store.scope import grant_allows, validate_namespace
-from memspine.trust.pipeline import gates
+from memspine.trust.pipeline import erasure_state, gates
+from memspine.trust.privacy import current_principal
+from memspine.trust.visibility import visible_to
 
 _log = get_logger(__name__)
 
@@ -302,6 +304,74 @@ def _observer_results(
     return out
 
 
+def _shared_record_candidate(
+    eng: Any,
+    record: MemoryRecord | None,
+    reader: str,
+    grants: Any,
+) -> MemoryRecord | None:
+    """One current foreign source through the shared read door's common gates."""
+    if (
+        record is None
+        or record.namespace == reader
+        or record.status is not RecordStatus.ACTIVATED
+        or record.quarantined
+        or not erasure_state.visible_id(eng, record.record_id)
+        or not grant_allows(reader, record.namespace, record.memory_type, grants)
+        or not eng._consent_ok(record)
+    ):
+        return None
+    viewer = current_principal()
+    if viewer is not None and not visible_to(record, viewer):
+        return None
+    try:
+        return cast("MemoryRecord", eng._inflate.inflate(record))
+    except StorageError:
+        _log.warning(
+            "memory.inflate_failed", namespace=record.namespace, record_id=record.record_id
+        )
+        return None
+
+
+async def _shared_record_view(
+    eng: Any,
+    record: MemoryRecord | None,
+    reader: str,
+    grants: Any,
+) -> MemoryRecord | None:
+    """Hydrate an exact foreign identity member with shared-search trust rules."""
+    record = _shared_record_candidate(eng, record, reader, grants)
+    if record is None:
+        return None
+    integrity = eng._integrity()
+    home = (
+        await eng.effective_trust(record.record_id)
+        if integrity.enabled and integrity.live_reevaluation
+        else record.trust
+    )
+    observer = bool(eng._memory_policy(eng._config(), "shared").get("observer_views"))
+    if observer:
+        viewed = _observer_results(reader, [(record, 1.0, home)], grants, integrity)
+        return viewed[0][0] if viewed else None
+    if integrity.enabled:
+        if gates.gates_on(eng) and integrity.horizon:
+            gate = gates.read_item(
+                record.model_copy(update={"trust": min(1.0, max(0.0, home))}),
+                reader,
+                grants=[integrity.grant(record.namespace, reader)],
+                min_view_trust=integrity.admission_threshold,
+            )
+            if gate.action != "accept":
+                return None
+            view = gate.trust
+        else:
+            view = integrity.view_trust(home, record.namespace, reader)
+            if not integrity.admits(view):
+                return None
+        return record.model_copy(update={"trust": view})
+    return record.model_copy(update={"trust": min(record.trust, constants.TRUST_RETRIEVED_CAP)})
+
+
 async def _shared_search(
     eng: Any,
     query: str,
@@ -343,23 +413,10 @@ async def _shared_search(
                 grantor, query_vector, embedder_id=eng._embedder.embedder_id, top_k=top_k
             )
             for hit in hits:
-                record = await storage.get_record(hit.record_id)
-                if (
-                    record is None
-                    or record.namespace != grantor
-                    or record.status is not RecordStatus.ACTIVATED
-                    or record.quarantined
-                ):
-                    continue  # same E1 gate as search — held content never crosses
-                # The ONE enforcement point (ADR-016): scope + bookkeeping gate.
-                if not grant_allows(ns, record.namespace, record.memory_type, grants):
-                    continue
-                try:
-                    record = eng._inflate.inflate(record)
-                except StorageError:
-                    _log.warning(
-                        "memory.inflate_failed", namespace=grantor, record_id=hit.record_id
-                    )
+                record = _shared_record_candidate(
+                    eng, await storage.get_record(hit.record_id), ns, grants
+                )
+                if record is None or record.namespace != grantor:
                     continue
                 score = eng._scoring.composite_score(record, relevance=hit.score)
                 if observer:

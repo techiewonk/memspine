@@ -52,17 +52,51 @@ def visible_to(record: MemoryRecord, viewer: str) -> bool:
 
 
 def restrict_to_parents(record: MemoryRecord, parents: Sequence[MemoryRecord]) -> MemoryRecord:
-    """Use parent participants and the strictest parent/own visibility policy.
+    """Intersect the child's audience with every parent's effective audience.
 
-    A derived record cannot introduce viewers its parents did not name. With no
-    parent participants the record's own explicit participant axes remain intact.
+    ``owner_shared`` and an empty default audience allow every viewer. Every
+    other audience is finite; its participants must be present in all finite
+    parent audiences. An empty intersection is encoded as ``private`` with no
+    participants, which :func:`visible_to` denies to everyone.
     """
-    names = _names(name for parent in parents for name in parent.axes.participants)
+    audiences = [audience_key(item) for item in (record, *parents)]
+    finite = [
+        set(audience[1:])
+        for audience in audiences
+        if audience[0] != "owner_shared" and not (audience[0] == "default" and len(audience) == 1)
+    ]
     visibilities = [v for item in (record, *parents) if (v := visibility_of(item.tags))]
     tags = [t for t in record.tags if not t.startswith(VISIBILITY_PREFIX)]
-    if visibilities:
-        tags.append(visibility_tag(max(visibilities, key=VISIBILITIES.index)))
-    axes = record.axes.model_copy(update={"participants": names}) if names else record.axes
+    if finite:
+        allowed = set.intersection(*finite)
+        display = {
+            _norm(name): name.strip()
+            for item in (record, *parents)
+            for name in item.axes.participants
+            if _norm(name)
+        }
+        names = [display[key] for key in sorted(allowed)]
+        if not names or any(audience[0] == "private" for audience in audiences):
+            policy = "private"
+            if names:
+                # ``private`` admits only its first participant. Keep the
+                # other source participants as conversational metadata after
+                # that effective viewer, as the existing derived-record
+                # contract requires.
+                metadata = _names(name for parent in parents for name in parent.axes.participants)
+                names.extend(name for name in metadata if _norm(name) not in allowed)
+        elif any(audience[0] == "participants" for audience in audiences):
+            policy = "participants"
+        else:
+            policy = None
+    else:
+        names = _names(name for parent in parents for name in parent.axes.participants)
+        if not names:
+            names = list(record.axes.participants)
+        policy = max(visibilities, key=VISIBILITIES.index) if visibilities else None
+    if policy is not None:
+        tags.append(visibility_tag(policy))
+    axes = record.axes.model_copy(update={"participants": names})
     if tags == record.tags and axes == record.axes:
         return record
     return record.model_copy(update={"tags": tags, "axes": axes})

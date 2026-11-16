@@ -303,6 +303,7 @@ async def _forget_many(
     )
     redacted += await _scrub_alias_markers(storage, ns, ids)
     redacted += await _scrub_resolver_markers(storage, ns, ids)
+    redacted += await _scrub_shared_identity_markers(storage, ids)
     resolve = eng.__dict__.get("_entity_resolve_stage")
     if resolve is not None:
         await resolve.forget_sources(ids)
@@ -426,6 +427,41 @@ async def _scrub_resolver_markers(
         rewritten.extend(
             await storage.scrub_marker_payloads(
                 marker, lambda payload: scrub_registry_marker(payload, erased), namespace=namespace
+            )
+        )
+    return rewritten
+
+
+async def _scrub_shared_identity_markers(
+    storage: RecordsStore, record_ids: Sequence[str]
+) -> list[int]:
+    """Erase cross-namespace copies of RM-55's source-qualified bindings.
+
+    Hard erasure is rare and must find even an unprojected marker whose hub was
+    never built. The log's namespace list, not a graph scan, bounds this sweep.
+    """
+    from memspine.memories.shared.shared_identity import (
+        ASSERTION_MARKER,
+        MARKER,
+        scrub_assertion_marker,
+        scrub_binding_marker,
+    )
+
+    erased = set(record_ids)
+    rewritten: list[int] = []
+    for namespace in await storage.list_namespaces():
+        rewritten.extend(
+            await storage.scrub_marker_payloads(
+                MARKER,
+                lambda payload: scrub_binding_marker(payload, erased),
+                namespace=namespace,
+            )
+        )
+        rewritten.extend(
+            await storage.scrub_marker_payloads(
+                ASSERTION_MARKER,
+                lambda payload: scrub_assertion_marker(payload, erased),
+                namespace=namespace,
             )
         )
     return rewritten

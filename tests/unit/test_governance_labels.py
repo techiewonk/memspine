@@ -318,6 +318,9 @@ def test_derived_records_inherit_participants_and_the_strictest_visibility() -> 
     child = restrict_to_parents(_visible_record([]), [a, b])
     assert visibility_of(child.tags) == "private"
     assert child.axes.participants == ["Sam", "Pat", "Lee"]
+    assert visible_to(child, "Sam")
+    assert not visible_to(child, "Pat")
+    assert not visible_to(child, "Lee")
     assert restrict_to_parents(_visible_record([]), []).axes.participants == []
 
 

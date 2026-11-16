@@ -36,6 +36,7 @@ from memspine.derive.pipeline.stages.offline_door import SUMMARY_CHANNELS
 from memspine.derive.write import write_derived
 from memspine.exceptions import MemspineError
 from memspine.memories.episodic.sessions import _session_key
+from memspine.memories.shared import shared_identity
 from memspine.observability import tap
 from memspine.observability.logging import get_logger
 from memspine.store.records import MemoryRecord, RecordStatus, SourceInfo
@@ -87,6 +88,7 @@ async def erasure_rederive(ctx: PipelineContext) -> dict[str, object]:
                 # durable release marker for this queued erasure item.
                 async with gate.hold("mutation"):
                     outcome = await _one(eng, ctx, entry)
+            await shared_identity.cleanup_invalid_assertions(eng)
         except Exception as exc:  # one bad item must not stop the queue; it stays queued
             errors.append(f"{entry.get('record_id')}: {type(exc).__name__}")
             _log.warning("erasure_rederive.failed", record=entry.get("record_id"), error=str(exc))

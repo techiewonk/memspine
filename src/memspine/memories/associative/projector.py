@@ -47,8 +47,22 @@ from memspine.memories.associative.entities import (
     surface_node_id,
 )
 from memspine.memories.associative.entity_index import LINKS_KEY, link_names
+from memspine.memories.shared.shared_identity import (
+    IDENTITY_ANCHOR_REL,
+    IDENTITY_DEP_REL,
+    SharedIdentityBinding,
+    binding_live,
+    edge_properties,
+    identity_hub,
+)
+from memspine.memories.shared.shared_identity import (
+    MARKER as SHARED_IDENTITY_MARKER,
+)
+from memspine.memories.shared.shared_identity import (
+    RECHECK_MARKER as SHARED_IDENTITY_RECHECK_MARKER,
+)
 from memspine.observability.logging import get_logger
-from memspine.services.graph.base import GraphStore
+from memspine.services.graph.base import GraphEdge, GraphStore
 from memspine.store.events import EventKind, MemoryEvent, fingerprint_payload
 from memspine.store.projections.projector import Projector
 from memspine.store.records import EntityMention, MemoryRecord
@@ -69,12 +83,14 @@ class GraphProjector(Projector):
         store: GraphStore,
         entities: EntityPolicy | None = None,
         embed: Callable[[list[str]], Awaitable[list[list[float]]]] | None = None,
+        identity_storage: object | None = None,
     ) -> None:
         self._store = store
         self._entities = entities
         #: GR-3 (``graph.entity_embeddings``): embeds entity names into the graph
         #: store's entity index (native HNSW + FTS on LadybugDB).
         self._embed = embed
+        self._identity_storage = identity_storage
         #: TI-1: edges the last WRITE added (mentions + derived_from); read by the inspect hook
         self.last_edges = 0
 
@@ -129,6 +145,7 @@ class GraphProjector(Projector):
                         namespace=record.namespace,
                     )
                     self.last_edges += 1
+            await self._reconcile_identity_source(record.record_id)
         elif event.kind is EventKind.LINK:
             payload = event.payload
             properties: dict[str, object] = {
@@ -162,6 +179,7 @@ class GraphProjector(Projector):
             # A forgotten memory must stop being reachable (M7): the node and
             # every touching edge go, both soft and hard forget.
             record_id = str(event.payload["record_id"])
+            await self._reconcile_identity_source(record_id)
             occurrences = await self._mention_occurrences(record_id)
             surfaces: list[str] = []
             for occurrence in occurrences:
@@ -176,6 +194,128 @@ class GraphProjector(Projector):
                 await self._store.delete_node(occurrence)
             await self._drop_orphans(mentioned)
             await self._drop_surface_orphans(surfaces)
+        elif (
+            event.kind is EventKind.MARKER and event.payload.get("marker") == SHARED_IDENTITY_MARKER
+        ):
+            await self._project_shared_identity(event)
+        elif (
+            event.kind is EventKind.MARKER
+            and event.payload.get("marker") == SHARED_IDENTITY_RECHECK_MARKER
+        ):
+            binding = SharedIdentityBinding.model_validate(event.payload["binding"])
+            await self._reconcile_identity_pair(binding)
+        elif (
+            event.kind is EventKind.DECAY_TRANSITION
+            and event.payload.get("transition") == "grant->archived"
+        ):
+            await self._reconcile_identity_source(str(event.payload["record_id"]))
+
+    async def _project_shared_identity(self, event: MemoryEvent) -> None:
+        if self._identity_storage is None:
+            return
+        raw = event.payload.get("binding")
+        if not isinstance(raw, dict) or not raw.get("id"):
+            return  # hard-erasure scrubbed this canonical marker
+        binding = SharedIdentityBinding.model_validate(raw)
+        if binding.grantee != event.namespace or not await binding_live(
+            self._identity_storage, binding
+        ):
+            return
+        hub = identity_hub(binding.id)
+        await self._store.upsert_node(
+            hub,
+            labels=["shared_identity_dependency"],
+            properties={"namespace": binding.grantee},
+            namespace=binding.grantee,
+        )
+        await self._store.upsert_edge(
+            hub,
+            binding.keep.id,
+            IDENTITY_ANCHOR_REL,
+            {"weight": 0.0, "binding": binding.model_dump(mode="json")},
+            namespace=binding.grantee,
+        )
+        refs = [
+            binding.grant,
+            *binding.evidence,
+            *binding.citations,
+            *binding.keep.sources,
+            *binding.absorb.sources,
+        ]
+        for ref in {(ref.id, ref.version): ref for ref in refs}.values():
+            await self._store.upsert_edge(
+                ref.id,
+                hub,
+                IDENTITY_DEP_REL,
+                {"weight": 0.0},
+                namespace=binding.grantee,
+            )
+
+        await self._reconcile_identity_pair(binding)
+
+    async def _identity_edge(self, binding: SharedIdentityBinding) -> GraphEdge | None:
+        edges = await self._store.frontier_edges(
+            [binding.keep.id], namespace=binding.grantee, rel_type="same_as"
+        )
+        return next(
+            (
+                edge
+                for edge in edges
+                if edge.src == binding.keep.id and edge.dst == binding.absorb.id
+            ),
+            None,
+        )
+
+    async def _reconcile_identity_source(self, record_id: str) -> None:
+        if self._identity_storage is None:
+            return
+        bindings: dict[str, SharedIdentityBinding] = {}
+        for dep in await self._store.edges_of(record_id):
+            if dep.rel_type != IDENTITY_DEP_REL or dep.src != record_id:
+                continue
+            for anchor in await self._store.edges_of(dep.dst):
+                if anchor.rel_type != IDENTITY_ANCHOR_REL or anchor.src != dep.dst:
+                    continue
+                try:
+                    binding = SharedIdentityBinding.model_validate(anchor.properties["binding"])
+                except Exception:
+                    continue
+                bindings[binding.id] = binding
+        for binding in bindings.values():
+            await self._reconcile_identity_pair(binding)
+
+    async def _reconcile_identity_pair(self, binding: SharedIdentityBinding) -> None:
+        if self._identity_storage is None:
+            return
+        edge = await self._identity_edge(binding)
+        supports: list[SharedIdentityBinding] = []
+        for anchor in await self._store.edges_of(binding.keep.id):
+            if anchor.rel_type != IDENTITY_ANCHOR_REL or anchor.dst != binding.keep.id:
+                continue
+            try:
+                support = SharedIdentityBinding.model_validate(anchor.properties["binding"])
+            except Exception:
+                continue
+            if (
+                anchor.src != identity_hub(support.id)
+                or support.grantee != binding.grantee
+                or support.keep.id != binding.keep.id
+                or support.absorb.id != binding.absorb.id
+            ):
+                continue
+            if await binding_live(self._identity_storage, support):
+                supports.append(support)
+            else:
+                await self._store.delete_node(identity_hub(support.id))
+        if edge is None and not supports:
+            return
+        await self._store.upsert_edge(
+            binding.keep.id,
+            binding.absorb.id,
+            "same_as",
+            edge_properties(supports),
+            namespace=binding.grantee,
+        )
 
     async def _mention_occurrences(self, record_id: str) -> list[str]:
         """Occurrence nodes currently projected for ``record_id``."""

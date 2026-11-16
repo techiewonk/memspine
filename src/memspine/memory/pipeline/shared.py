@@ -8,6 +8,7 @@ from typing import Any
 
 from memspine.config import constants
 from memspine.exceptions import MemspineError
+from memspine.memories.shared import shared_identity
 from memspine.memories.shared.grants import Grant, SharedMemory
 from memspine.memories.shared.subscriptions import make_subscription_record
 from memspine.store.records import MemoryRecord, SourceInfo
@@ -49,6 +50,7 @@ async def grant(
             memory_types=memory_types,
             source=SourceInfo(role=actor, channel="grant"),
         )
+    await shared_identity.cleanup_invalid_assertions(eng)
     await eng._audit_action(
         "grant",
         grantor,
@@ -74,6 +76,7 @@ async def revoke(
     grantee = validate_namespace(to_namespace)
     async with eng._write_locks.setdefault(grantor, asyncio.Lock()):
         record = await shared.revoke(grantor, grantee)
+    await shared_identity.cleanup_invalid_assertions(eng)
     await eng._audit_action(
         "revoke", grantor, [record.record_id], actor=actor, reason=None, grantee=grantee
     )
