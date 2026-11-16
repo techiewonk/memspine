@@ -193,6 +193,15 @@ async def _ingest_once(
         ):
             raise ReplyParentUnavailable("reply parent is unavailable")
     originals = {str(t["message_id"]): raw for t, raw in zip(turns, messages, strict=True)}
+    # Resolve every source axis before constructing the accepted batch. In particular,
+    # tool/structured origins pass through their canonical adapters; a bad later
+    # origin must reject the entire batch before the gateway reserves any identity.
+    provenance_by_id = {
+        str(turn["message_id"]): message_provenance(
+            turn, source_id=str(turn["message_id"])
+        ).model_dump(mode="json")
+        for turn in fresh
+    }
     for i, turn in enumerate(fresh):
         public: dict[str, Any] = {
             k: turn[k]
@@ -213,9 +222,7 @@ async def _ingest_once(
         public["session_generated"] = turn["_session_generated"]
         public["conversation_generated"] = turn["_conversation_generated"]
         public["source_clock"] = turn["_source_clock"]
-        public["source_provenance"] = message_provenance(
-            turn, source_id=str(turn["message_id"])
-        ).model_dump(mode="json")
+        public["source_provenance"] = provenance_by_id[str(turn["message_id"])]
         public["input_fingerprints"] = {
             k: input_fingerprint(v)
             for k, v in originals[str(turn["message_id"])].items()
