@@ -1,5 +1,7 @@
 # RS-05 LoCoMo DEV projection v1
 
+**Superseded reader contract:** [RS-05 LoCoMo DEV projection v2](rs05_locomo_dev_projection_v2.md) adds opaque orphan session-clock metadata. This file remains the v1 historical record.
+
 **Status:** synthetic-proof reader, pending two distinct reader reviews and custodian coordination. It is not a natural packet, a label freeze, human approval, scoring readiness, or independent held-out evidence.
 
 ## Selection and source authority

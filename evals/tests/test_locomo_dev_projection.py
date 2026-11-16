@@ -39,6 +39,261 @@ def _project(data: bytes):
     )
 
 
+def _orphan_fixture(orphan_values=(b'{"deep":["POISON_ORPHAN",null]}', b'false')):
+    """Two selected records and intentionally unsorted orphan clock keys."""
+    def record(sid, values):
+        clocks = b",".join(
+            b'"session_' + str(number).encode() + b'_date_time":' + value
+            for number, value in values
+        )
+        return (
+            b'{"sample_id":"' + sid.encode() + b'","conversation":{'
+            b'"session_1":[],"session_1_date_time":"paired",'
+            + clocks + b'},"qa":{"gold":"POISON_QA"}}'
+        )
+    return b'[' + record('conv-26', [(9, orphan_values[0]), (2, orphan_values[1])]) + b',' + record('conv-30', [(3, b'null')]) + b']'
+
+
+def test_v2_orphans_are_opaque_ordered_and_byte_exact(monkeypatch):
+    data = _orphan_fixture()
+    original_loads = p.json.loads
+    original_field = p._Scanner.field
+    original_clock_field = p._Scanner.clock_field
+
+    def guarded_loads(value, *args, **kwargs):
+        assert 'POISON' not in value
+        return original_loads(value, *args, **kwargs)
+
+    def guarded_field(scanner, span, **kwargs):
+        assert b'POISON_ORPHAN' not in scanner.data[span[0]:span[1]]
+        return original_field(scanner, span, **kwargs)
+
+    def guarded_clock_field(scanner, span):
+        assert b'POISON_ORPHAN' not in scanner.data[span[0]:span[1]]
+        return original_clock_field(scanner, span)
+
+    monkeypatch.setattr(p.json, 'loads', guarded_loads)
+    monkeypatch.setattr(p._Scanner, 'field', guarded_field)
+    monkeypatch.setattr(p._Scanner, 'clock_field', guarded_clock_field)
+    projection = p._project_snapshot(
+        data, source_sha256=hashlib.sha256(data).hexdigest(), dev_ids=('conv-26', 'conv-30')
+    )
+    assert projection.schema_version == 2
+    assert projection.packet_v1_compatible is False
+    assert [(o.sample_id, o.clock_key, o.session_number) for o in projection.orphan_session_clocks] == [
+        ('conv-26', 'session_2_date_time', 2),
+        ('conv-26', 'session_9_date_time', 9),
+        ('conv-30', 'session_3_date_time', 3),
+    ]
+    assert all(o.reason == 'session_property_absent' for o in projection.orphan_session_clocks)
+    for orphan in projection.orphan_session_clocks:
+        assert hashlib.sha256(data[orphan.value_start:orphan.value_end]).hexdigest() == orphan.raw_sha256
+        assert data[orphan.value_start:orphan.value_end] in (b'false', b'null', b'{"deep":["POISON_ORPHAN",null]}')
+    assert all(session.clock_present for session in projection.sessions)
+    assert all(session.turns == () for session in projection.sessions)
+    p._verify_snapshot(projection, data, expected_sha256=projection.source_sha256, dev_ids=('conv-26', 'conv-30'))
+
+
+@pytest.mark.parametrize('value', [
+    b'null', b'true', b'false', b'0', b'-12.5e+2', b'"POISON_ORPHAN"',
+    b'["POISON_ORPHAN",{"x":1}]', b'{"\\u006b":"POISON_ORPHAN"}',
+])
+def test_arbitrary_structurally_valid_orphan_value(value, monkeypatch):
+    data = _orphan_fixture((value, b'1'))
+    original_loads = p.json.loads
+
+    def no_orphan_decode(raw, *args, **kwargs):
+        assert raw != value and 'POISON_ORPHAN' not in str(raw)
+        return original_loads(raw, *args, **kwargs)
+
+    monkeypatch.setattr(p.json, 'loads', no_orphan_decode)
+    projection = p._project_snapshot(data, source_sha256=hashlib.sha256(data).hexdigest(), dev_ids=('conv-26', 'conv-30'))
+    orphan = projection.orphan_session_clocks[1]
+    assert data[orphan.value_start:orphan.value_end] == value
+
+
+@pytest.mark.parametrize('layout', ['compact', 'pretty', 'crlf', 'trailing'])
+def test_orphan_offsets_across_layouts(layout):
+    source = _orphan_fixture()
+    if layout == 'compact':
+        data = source
+    elif layout == 'trailing':
+        data = source + b' \t\r\n'
+    else:
+        data = json.dumps(json.loads(source), indent=2).encode()
+        if layout == 'crlf':
+            data = data.replace(b'\n', b'\r\n')
+    projection = p._project_snapshot(data, source_sha256=hashlib.sha256(data).hexdigest(), dev_ids=('conv-26', 'conv-30'))
+    for orphan in projection.orphan_session_clocks:
+        assert data[orphan.value_start:orphan.value_end] == data[orphan.value_start:orphan.value_end].strip()
+        assert hashlib.sha256(data[orphan.value_start:orphan.value_end]).hexdigest() == orphan.raw_sha256
+    assert projection.orphan_session_clocks[0].clock_key == 'session_2_date_time'
+
+
+def test_empty_orphan_tuple_and_absent_paired_clock():
+    ordinary = _project(_fixture())
+    assert ordinary.schema_version == 2 and ordinary.orphan_session_clocks == ()
+    data = _fixture().replace(b'"session_1_date_time":"May 4, 2024"', b'"other":null')
+    projection = _project(data)
+    assert projection.orphan_session_clocks == ()
+    assert projection.sessions[0].clock_present is False
+    assert projection.sessions[0].clock is None
+
+
+@pytest.mark.parametrize('bad', [
+    b'null', b'{}', b'"x"', b'4', b'false',
+])
+def test_present_nonarray_session_never_becomes_orphan(bad):
+    data = _orphan_fixture().replace(b'"session_1":[]', b'"session_1":' + bad, 1)
+    with pytest.raises(AnnotationBoundaryError):
+        p._project_snapshot(data, source_sha256=hashlib.sha256(data).hexdigest(), dev_ids=('conv-26', 'conv-30'))
+
+
+def test_all_clocks_without_any_session_fails():
+    data = _orphan_fixture().replace(b'"session_1":[],"session_1_date_time":"paired",', b'', 1)
+    with pytest.raises(AnnotationBoundaryError, match='missing session'):
+        p._project_snapshot(data, source_sha256=hashlib.sha256(data).hexdigest(), dev_ids=('conv-26', 'conv-30'))
+
+
+@pytest.mark.parametrize('key', [
+    b'session_0', b'session_00', b'session_01',
+    b'session_0_date_time', b'session_00_date_time', b'session_01_date_time',
+])
+def test_reserved_zero_and_leading_zero_aliases_fail(key):
+    data = _orphan_fixture().replace(b'session_9_date_time', key, 1)
+    with pytest.raises(AnnotationBoundaryError, match='ambiguous session property'):
+        p._project_snapshot(data, source_sha256=hashlib.sha256(data).hexdigest(), dev_ids=('conv-26', 'conv-30'))
+
+
+@pytest.mark.parametrize('bad', [
+    b'"\\ud800"', b'"\\udc00"', b'"\\x"', b'"\xff"',
+    b'{"a":1,"\\u0061":2}', b'[1,]', b'NaN', b'1e',
+    b'[' * 258 + b'0' + b']' * 258,
+])
+def test_malformed_orphan_json_fails_without_value_decoding(bad, monkeypatch):
+    data = _orphan_fixture((bad, b'1'))
+    original_loads = p.json.loads
+
+    def no_value_decode(raw, *args, **kwargs):
+        assert raw != bad
+        return original_loads(raw, *args, **kwargs)
+
+    monkeypatch.setattr(p.json, 'loads', no_value_decode)
+    with pytest.raises(AnnotationBoundaryError):
+        p._project_snapshot(data, source_sha256=hashlib.sha256(data).hexdigest(), dev_ids=('conv-26', 'conv-30'))
+
+
+def test_escaped_orphan_key_normalizes_and_duplicate_fails():
+    data = _orphan_fixture().replace(b'session_9_date_time', b'session_\\u0039_date_time', 1)
+    projection = p._project_snapshot(data, source_sha256=hashlib.sha256(data).hexdigest(), dev_ids=('conv-26', 'conv-30'))
+    assert projection.orphan_session_clocks[1].clock_key == 'session_9_date_time'
+    duplicate = _orphan_fixture().replace(
+        b'"session_9_date_time":', b'"session_9_date_time":null,"session_\\u0039_date_time":', 1
+    )
+    with pytest.raises(AnnotationBoundaryError, match='duplicate JSON key'):
+        p._project_snapshot(duplicate, source_sha256=hashlib.sha256(duplicate).hexdigest(), dev_ids=('conv-26', 'conv-30'))
+
+
+def test_orphan_identity_digit_limit_and_no_clock_size_cap(monkeypatch):
+    huge_key = b'session_' + b'9' * (p.MAX_ID_DIGITS + 1) + b'_date_time'
+    data = _orphan_fixture().replace(b'session_9_date_time', huge_key, 1)
+    with pytest.raises(AnnotationBoundaryError, match='identity digit limit'):
+        p._project_snapshot(data, source_sha256=hashlib.sha256(data).hexdigest(), dev_ids=('conv-26', 'conv-30'))
+    # The 64 KiB clock decoder cap applies to paired clocks. Orphans stay opaque.
+    large = _orphan_fixture((b'"' + b'X' * (p.MAX_CLOCK_BYTES + 1) + b'"', b'1'))
+    projection = p._project_snapshot(large, source_sha256=hashlib.sha256(large).hexdigest(), dev_ids=('conv-26', 'conv-30'))
+    assert projection.orphan_session_clocks[1].value_end - projection.orphan_session_clocks[1].value_start > p.MAX_CLOCK_BYTES
+
+
+@pytest.mark.parametrize('field,replacement', [
+    ('sample_id', 'conv-99'),
+    ('clock_key', 'session_8_date_time'),
+    ('session_number', 8),
+    ('session_number', True),
+    ('value_start', 0),
+    ('value_start', 1.0),
+    ('value_end', 0),
+    ('value_end', False),
+    ('raw_sha256', '0' * 64),
+    ('reason', 'other'),
+])
+def test_forged_orphan_fields_rejected(field, replacement):
+    data = _orphan_fixture()
+    projection = p._project_snapshot(data, source_sha256=hashlib.sha256(data).hexdigest(), dev_ids=('conv-26', 'conv-30'))
+    orphan = dataclasses.replace(projection.orphan_session_clocks[0], **{field: replacement})
+    forged = dataclasses.replace(projection, orphan_session_clocks=(orphan,) + projection.orphan_session_clocks[1:])
+    with pytest.raises(AnnotationBoundaryError, match='actual source bytes'):
+        p._verify_snapshot(forged, data, expected_sha256=projection.source_sha256, dev_ids=('conv-26', 'conv-30'))
+
+
+@pytest.mark.parametrize('attack', ['v1', 'drop', 'add', 'reorder', 'list', 'missing'])
+def test_forged_orphan_tuple_and_schema_rejected(attack):
+    data = _orphan_fixture()
+    projection = p._project_snapshot(data, source_sha256=hashlib.sha256(data).hexdigest(), dev_ids=('conv-26', 'conv-30'))
+    orphans = projection.orphan_session_clocks
+    if attack == 'v1':
+        forged = dataclasses.replace(projection, schema_version=1)
+    elif attack == 'drop':
+        forged = dataclasses.replace(projection, orphan_session_clocks=orphans[:-1])
+    elif attack == 'add':
+        forged = dataclasses.replace(projection, orphan_session_clocks=orphans + orphans[:1])
+    elif attack == 'reorder':
+        forged = dataclasses.replace(projection, orphan_session_clocks=tuple(reversed(orphans)))
+    elif attack == 'list':
+        forged = dataclasses.replace(projection, orphan_session_clocks=list(orphans))
+    else:
+        forged = dataclasses.asdict(projection)
+        del forged['orphan_session_clocks']
+    with pytest.raises(AnnotationBoundaryError, match='actual source bytes'):
+        p._verify_snapshot(forged, data, expected_sha256=projection.source_sha256, dev_ids=('conv-26', 'conv-30'))
+
+
+def test_public_reader_preserves_orphans_and_verifies_binding(tmp_path, monkeypatch):
+    data = _orphan_fixture()
+    digest = hashlib.sha256(data).hexdigest()
+    source = tmp_path / 'synthetic-orphans.json'
+    source.write_bytes(data)
+    binding = DevBinding('dev', ('conv-26', 'conv-30'), digest, 'split', 'protocol', ())
+    monkeypatch.setattr(p, 'SOURCE_SHA256', digest)
+    monkeypatch.setattr(p, 'bind_locomo_dev', lambda *a: binding)
+    monkeypatch.setattr(p, 'require_dev', lambda b: None)
+    original_loads = p.json.loads
+    original_field = p._Scanner.field
+    original_clock_field = p._Scanner.clock_field
+
+    def guarded_loads(raw, *args, **kwargs):
+        assert 'POISON' not in raw
+        return original_loads(raw, *args, **kwargs)
+
+    def guarded_field(scanner, span, **kwargs):
+        assert b'POISON' not in scanner.data[span[0]:span[1]]
+        return original_field(scanner, span, **kwargs)
+
+    def guarded_clock_field(scanner, span):
+        assert b'POISON' not in scanner.data[span[0]:span[1]]
+        return original_clock_field(scanner, span)
+
+    monkeypatch.setattr(p.json, 'loads', guarded_loads)
+    monkeypatch.setattr(p._Scanner, 'field', guarded_field)
+    monkeypatch.setattr(p._Scanner, 'clock_field', guarded_clock_field)
+    projection = p.read_locomo_dev_projection(source, tmp_path, tmp_path, {})
+    assert projection.orphan_session_clocks and projection.split_sha256 == 'split'
+    p.verify_locomo_dev_projection(projection, source, tmp_path, tmp_path, {})
+    for forged in (
+        dataclasses.replace(projection, orphan_session_clocks=()),
+        dataclasses.replace(projection, split_sha256='forged'),
+        dataclasses.replace(projection, protocol_sha256='forged'),
+    ):
+        with pytest.raises(AnnotationBoundaryError, match='actual source bytes'):
+            p.verify_locomo_dev_projection(forged, source, tmp_path, tmp_path, {})
+    source.write_bytes(data + b' ')
+    with pytest.raises(AnnotationBoundaryError, match='snapshot hash'):
+        p.verify_locomo_dev_projection(projection, source, tmp_path, tmp_path, {})
+    source.write_bytes(data)
+    with pytest.raises(AnnotationBoundaryError, match='heldout'):
+        p.verify_locomo_dev_projection(projection, source, tmp_path, tmp_path, {}, role='heldout')
+
+
 @pytest.mark.parametrize("first", [True, False])
 def test_property_order_and_source_ranges(monkeypatch, first):
     data = _fixture(first=first)

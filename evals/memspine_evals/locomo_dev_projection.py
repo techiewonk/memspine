@@ -88,6 +88,19 @@ class ProjectedSession:
 
 
 @dataclass(frozen=True)
+class OrphanSessionClock:
+    """Opaque source span for a clock property without a session property."""
+
+    sample_id: str
+    clock_key: str
+    session_number: int
+    value_start: int
+    value_end: int
+    raw_sha256: str
+    reason: str
+
+
+@dataclass(frozen=True)
 class DevProjection:
     schema_version: int
     source_sha256: str
@@ -97,6 +110,7 @@ class DevProjection:
     sample_ids: tuple[str, ...]
     sample_records: tuple[tuple[str, int, int, str], ...]
     sessions: tuple[ProjectedSession, ...]
+    orphan_session_clocks: tuple[OrphanSessionClock, ...]
     # A projection is not a v1 packet and cannot claim human/scoring gates.
     packet_v1_compatible: bool = False
 
@@ -370,6 +384,7 @@ def _project_snapshot(
     if not set(dev_ids) <= set(indexed) or len(set(dev_ids)) != len(dev_ids):
         _fail("DEV membership mismatch")
     sessions: list[ProjectedSession] = []
+    orphan_session_clocks: list[OrphanSessionClock] = []
     sample_records = []
     all_turn_ids: set[str] = set()
     for sid in dev_ids:
@@ -393,10 +408,24 @@ def _project_snapshot(
                 if number in clock_keys:
                     _fail("ambiguous session clock")
                 clock_keys[number] = key
-            elif re.fullmatch(r"session_0[0-9]+(?:_date_time)?", key):
+            elif re.fullmatch(r"session_0[0-9]*(?:_date_time)?", key):
                 _fail("ambiguous session property")
-        if not session_keys or set(clock_keys) - set(session_keys):
-            _fail("missing session or orphan clock")
+        if not session_keys:
+            _fail("missing session")
+        for number in sorted(set(clock_keys) - set(session_keys)):
+            clock_key = clock_keys[number]
+            value_start, value_end = conv[clock_key]
+            orphan_session_clocks.append(
+                OrphanSessionClock(
+                    sid,
+                    clock_key,
+                    number,
+                    value_start,
+                    value_end,
+                    _sha(data[value_start:value_end]),
+                    "session_property_absent",
+                )
+            )
         for number in sorted(session_keys):
             key = session_keys[number]
             clock_key = clock_keys.get(number)
@@ -441,7 +470,7 @@ def _project_snapshot(
                 ProjectedSession(sid, key, number, clock_key is not None, clock, tuple(turns))
             )
     return DevProjection(
-        1,
+        2,
         source_sha256,
         f"sha256:{source_sha256[:16]}",
         "",
@@ -449,6 +478,7 @@ def _project_snapshot(
         dev_ids,
         tuple(sample_records),
         tuple(sessions),
+        tuple(orphan_session_clocks),
     )
 
 
@@ -475,15 +505,10 @@ def read_locomo_dev_projection(
     projection = _project_snapshot(raw, source_sha256=SOURCE_SHA256, dev_ids=binding.ids)
     if _sha(Path(source).read_bytes()) != SOURCE_SHA256:
         _fail("source changed during projection")
-    return DevProjection(
-        projection.schema_version,
-        projection.source_sha256,
-        projection.source_revision_id,
-        binding.split_file_sha256,
-        binding.protocol_file_sha256,
-        projection.sample_ids,
-        projection.sample_records,
-        projection.sessions,
+    return replace(
+        projection,
+        split_sha256=binding.split_file_sha256,
+        protocol_sha256=binding.protocol_file_sha256,
     )
 
 
