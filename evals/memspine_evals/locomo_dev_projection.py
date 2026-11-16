@@ -106,18 +106,20 @@ class _Scanner:
         self.data = data
         self.n = len(data)
 
-    def ws(self, p: int) -> int:
-        while p < self.n and self.data[p] in _WS:
+    def ws(self, p: int, limit: int | None = None) -> int:
+        boundary = self.n if limit is None else limit
+        while p < boundary and self.data[p] in _WS:
             p += 1
         return p
 
-    def string_end(self, p: int) -> int:
+    def string_end(self, p: int, limit: int | None = None) -> int:
         """Validate string syntax and UTF-8 bytes without decoding its value."""
         d = self.data
-        if p >= self.n or d[p] != 34:
+        boundary = self.n if limit is None else limit
+        if p >= boundary or d[p] != 34:
             _fail("expected JSON string")
         p += 1
-        while p < self.n:
+        while p < boundary:
             c = d[p]
             if c == 34:
                 return p + 1
@@ -125,18 +127,23 @@ class _Scanner:
                 _fail("control byte in JSON string")
             if c == 92:
                 p += 1
-                if p >= self.n:
+                if p >= boundary:
                     _fail("truncated JSON escape")
                 e = d[p]
                 if e == 117:
                     first = d[p + 1 : p + 5]
-                    if len(first) != 4 or any(x not in b"0123456789abcdefABCDEF" for x in first):
+                    if (
+                        p + 5 > boundary
+                        or len(first) != 4
+                        or any(x not in b"0123456789abcdefABCDEF" for x in first)
+                    ):
                         _fail("invalid JSON Unicode escape")
                     unit = int(first, 16)
                     if 0xD800 <= unit <= 0xDBFF:
                         second = d[p + 7 : p + 11]
                         if (
-                            d[p + 5 : p + 7] != b"\\u"
+                            p + 11 > boundary
+                            or d[p + 5 : p + 7] != b"\\u"
                             or len(second) != 4
                             or any(x not in b"0123456789abcdefABCDEF" for x in second)
                             or not 0xDC00 <= int(second, 16) <= 0xDFFF
@@ -177,7 +184,7 @@ class _Scanner:
                 else:
                     _fail("invalid JSON UTF-8")
                 if (
-                    p + count > self.n
+                    p + count > boundary
                     or not second_min <= d[p + 1] <= second_max
                     or any(not 0x80 <= byte <= 0xBF for byte in d[p + 2 : p + count])
                 ):
@@ -187,112 +194,117 @@ class _Scanner:
             p += 1
         _fail("unterminated JSON string")
 
-    def skip(self, p: int, depth: int = 0) -> int:
+    def skip(self, p: int, depth: int = 0, limit: int | None = None) -> int:
         if depth > 256:
             _fail("JSON nesting limit")
-        p = self.ws(p)
-        if p >= self.n:
+        boundary = self.n if limit is None else limit
+        p = self.ws(p, boundary)
+        if p >= boundary:
             _fail("missing JSON value")
         d = self.data
         c = d[p]
         if c == 34:
-            return self.string_end(p)
+            return self.string_end(p, boundary)
         if c in (123, 91):
             obj = c == 123
             close = 125 if obj else 93
             seen_keys: set[str] = set()
-            p = self.ws(p + 1)
-            if p < self.n and d[p] == close:
+            p = self.ws(p + 1, boundary)
+            if p < boundary and d[p] == close:
                 return p + 1
             while True:
                 if obj:
-                    key_end = self.string_end(p)
+                    key_end = self.string_end(p, boundary)
                     key = self.decode_string(p, key_end)
                     if key in seen_keys:
                         _fail("duplicate JSON key")
                     seen_keys.add(key)
                     p = key_end
-                    p = self.ws(p)
-                    if p >= self.n or d[p] != 58:
+                    p = self.ws(p, boundary)
+                    if p >= boundary or d[p] != 58:
                         _fail("missing JSON colon")
-                    p = self.ws(p + 1)
-                p = self.skip(p, depth + 1)
-                p = self.ws(p)
-                if p >= self.n:
+                    p = self.ws(p + 1, boundary)
+                p = self.skip(p, depth + 1, boundary)
+                p = self.ws(p, boundary)
+                if p >= boundary:
                     _fail("truncated JSON container")
                 if d[p] == close:
                     return p + 1
                 if d[p] != 44:
                     _fail("invalid JSON separator")
-                p = self.ws(p + 1)
-                if p >= self.n or d[p] == close:
+                p = self.ws(p + 1, boundary)
+                if p >= boundary or d[p] == close:
                     _fail("trailing JSON comma")
         q = p
-        while q < self.n and d[q] not in b",]} \t\r\n":
+        while q < boundary and d[q] not in b",]} \t\r\n":
             q += 1
         if not _ATOM.fullmatch(d[p:q]):
             _fail("invalid JSON atom")
         return q
 
     def members(self, start: int, end: int) -> dict[str, tuple[int, int]]:
+        if start < 0 or start >= end or end > self.n:
+            _fail("invalid JSON range")
         d = self.data
-        p = self.ws(start)
+        p = self.ws(start, end)
         if p >= end or d[p] != 123:
             _fail("expected JSON object")
-        p = self.ws(p + 1)
+        p = self.ws(p + 1, end)
         out: dict[str, tuple[int, int]] = {}
         if p < end and d[p] == 125:
-            if self.ws(p + 1) != end:
+            if self.ws(p + 1, end) != end:
                 _fail("trailing JSON bytes")
             return out
         while True:
-            key_end = self.string_end(p)
+            key_end = self.string_end(p, end)
             key = self.decode_string(p, key_end)
             if key in out:
                 _fail("duplicate JSON key")
-            p = self.ws(key_end)
+            p = self.ws(key_end, end)
             if p >= end or d[p] != 58:
                 _fail("missing JSON colon")
-            value_start = self.ws(p + 1)
-            value_end = self.skip(value_start)
+            value_start = self.ws(p + 1, end)
+            value_end = self.skip(value_start, limit=end)
             out[key] = (value_start, value_end)
-            p = self.ws(value_end)
+            p = self.ws(value_end, end)
             if p >= end:
                 _fail("truncated JSON object")
             if d[p] == 125:
-                if self.ws(p + 1) != end:
+                if self.ws(p + 1, end) != end:
                     _fail("trailing JSON bytes")
                 return out
             if d[p] != 44:
                 _fail("invalid JSON separator")
-            p = self.ws(p + 1)
+            p = self.ws(p + 1, end)
             if p >= end or d[p] == 125:
                 _fail("trailing JSON comma")
 
     def elements(self, start: int, end: int) -> list[tuple[int, int]]:
+        if start < 0 or start >= end or end > self.n:
+            _fail("invalid JSON range")
         d = self.data
-        p = self.ws(start)
+        p = self.ws(start, end)
         if p >= end or d[p] != 91:
             _fail("expected JSON array")
-        p = self.ws(p + 1)
+        p = self.ws(p + 1, end)
         out = []
         if p < end and d[p] == 93:
-            if self.ws(p + 1) != end:
+            if self.ws(p + 1, end) != end:
                 _fail("trailing JSON bytes")
             return out
         while True:
-            q = self.skip(p)
+            q = self.skip(p, limit=end)
             out.append((p, q))
-            p = self.ws(q)
+            p = self.ws(q, end)
             if p >= end:
                 _fail("truncated JSON array")
             if d[p] == 93:
-                if self.ws(p + 1) != end:
+                if self.ws(p + 1, end) != end:
                     _fail("trailing JSON bytes")
                 return out
             if d[p] != 44:
                 _fail("invalid JSON separator")
-            p = self.ws(p + 1)
+            p = self.ws(p + 1, end)
             if p >= end or d[p] == 93:
                 _fail("trailing JSON comma")
 

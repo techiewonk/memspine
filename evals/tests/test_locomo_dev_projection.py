@@ -451,3 +451,116 @@ def test_huge_selected_identity_categorized_private_and_public(tmp_path, monkeyp
     monkeypatch.setattr(p, "require_dev", lambda b: None)
     with pytest.raises(AnnotationBoundaryError, match="identity digit limit"):
         p.read_locomo_dev_projection(source, tmp_path, tmp_path, {})
+
+
+def _history_semantics(projection):
+    return tuple(
+        (
+            session.sample_id,
+            session.session_id,
+            session.session_position,
+            session.clock_present,
+            None if session.clock is None else session.clock.value,
+            tuple(
+                (
+                    turn.dia_id,
+                    turn.turn_position,
+                    tuple((name, field.value) for name, field in turn.fields),
+                )
+                for turn in session.turns
+            ),
+        )
+        for session in projection.sessions
+    )
+
+
+@pytest.mark.parametrize("layout", ["compact", "indent", "tabs", "crlf", "mixed", "trailing"])
+def test_synthetic_whitespace_metamorphic_offsets_and_no_value_decode(monkeypatch, layout):
+    synthetic = json.loads(_fixture())
+    if layout == "compact":
+        data = json.dumps(synthetic, separators=(",", ":")).encode()
+    elif layout == "indent":
+        data = json.dumps(synthetic, indent=2).encode()
+    elif layout == "tabs":
+        data = json.dumps(synthetic, indent="\t").encode()
+    elif layout == "crlf":
+        data = json.dumps(synthetic, indent=2).replace("\n", "\r\n").encode()
+    elif layout == "mixed":
+        data = json.dumps(synthetic, indent=2).replace("\n", "\r\n\t").encode()
+    else:
+        data = json.dumps(synthetic, indent=2).encode() + b" \t\r\n"
+    original_loads = p.json.loads
+
+    def metadata_only_loads(value, *args, **kwargs):
+        assert "POISON" not in value
+        return original_loads(value, *args, **kwargs)
+
+    monkeypatch.setattr(p.json, "loads", metadata_only_loads)
+    projected = _project(data)
+    baseline = _project(_fixture())
+    assert _history_semantics(projected) == _history_semantics(baseline)
+    p._verify_snapshot(
+        projected, data, expected_sha256=projected.source_sha256, dev_ids=("conv-26",)
+    )
+    for sid, start, end, digest in projected.sample_records:
+        assert sid == "conv-26"
+        assert hashlib.sha256(data[start:end]).hexdigest() == digest
+    for session in projected.sessions:
+        for turn in session.turns:
+            assert (
+                hashlib.sha256(data[turn.record_start : turn.record_end]).hexdigest()
+                == turn.record_sha256
+            )
+            for _, field in turn.fields:
+                assert hashlib.sha256(data[field.start : field.end]).hexdigest() == field.raw_sha256
+
+
+def test_pretty_public_reader_and_verifier_synthetic_binding(tmp_path, monkeypatch):
+    data = json.dumps(json.loads(_fixture()), indent=2).encode() + b"\r\n\t"
+    digest = hashlib.sha256(data).hexdigest()
+    source = tmp_path / "synthetic-pretty.json"
+    source.write_bytes(data)
+    binding = DevBinding("dev", ("conv-26",), digest, "split", "protocol", ())
+    monkeypatch.setattr(p, "SOURCE_SHA256", digest)
+    monkeypatch.setattr(p, "bind_locomo_dev", lambda *a: binding)
+    monkeypatch.setattr(p, "require_dev", lambda b: None)
+    original_loads = p.json.loads
+
+    def metadata_only_loads(value, *args, **kwargs):
+        assert "POISON" not in value
+        return original_loads(value, *args, **kwargs)
+
+    monkeypatch.setattr(p.json, "loads", metadata_only_loads)
+    projected = p.read_locomo_dev_projection(source, tmp_path, tmp_path, {})
+    assert projected.sample_ids == ("conv-26",)
+    p.verify_locomo_dev_projection(projected, source, tmp_path, tmp_path, {})
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        lambda d: d + b"{}",
+        lambda d: d + b"]",
+        lambda d: d.replace(b'"sample_id":"conv-26"}]', b'"sample_id":"conv-26"},]'),
+        lambda d: d.replace(b'"sample_id":"conv-26"}', b'"sample_id":"conv-26"}{}'),
+        lambda d: d.replace(b'"sample_id":"conv-26"}', b'"sample_id":"conv-26"}\v'),
+    ],
+)
+def test_malformed_extra_tokens_delimiters_and_trailing_comma_still_reject(bad):
+    data = bad(_fixture())
+    with pytest.raises(AnnotationBoundaryError):
+        _project(data)
+
+
+def test_bounded_subrange_does_not_consume_outer_whitespace_or_tokens():
+    scanner = p._Scanner(b"{} \r\n{}")
+    assert scanner.members(0, 2) == {}
+    with pytest.raises(AnnotationBoundaryError, match="trailing JSON bytes"):
+        scanner.members(0, 7)
+    scanner = p._Scanner(b"[] \r\n[]")
+    assert scanner.elements(0, 2) == []
+    with pytest.raises(AnnotationBoundaryError, match="trailing JSON bytes"):
+        scanner.elements(0, 7)
+    for reader in (scanner.members, scanner.elements):
+        with pytest.raises(AnnotationBoundaryError, match="invalid JSON range"):
+            reader(0, scanner.n + 1)
