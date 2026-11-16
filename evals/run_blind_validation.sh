@@ -10,9 +10,8 @@
 # BLIND_FLAGS (env, default empty = unchanged): extra run.sh flags for every run, e.g. a GC arm passes
 #   BLIND_FLAGS="--memspine-build-sleep --max-model-calls 10000" (the sleep stage and a call cap above the questions*3+200 default).
 #
-# Order: 2-question checks first (run ids bv-<arm>-{mab,cm}-chk), then the full slices
-# (bv-<arm>-mab, bv-<arm>-cm). A failed check stops the queue before any full run. Needs the
-# Ollama reader/judge (qa mode) like any run.sh QA run; never start it while another GPU run is live.
+# Order: byte-only selected preflights first (no blind questions or model calls), then the full
+# slices (bv-<arm>-mab, bv-<arm>-cm). A failed preflight stops before any full run.
 # Estimate at ~1 s answer + ~1 s judge + ~4 s retrieval per question: MAB-CR 400 q about 40 min,
 # ConvoMem 200 q about 20 min, plus ingestion (6k/32k contexts: 455-2,310 facts; ConvoMem ~56 turns).
 set -euo pipefail
@@ -42,13 +41,21 @@ run() {  # run <run-id> <dataset> <data> <questions> <extra flags> [max-queries-
     --data "$data" --questions "$q" --flags "$flags ${BLIND_FLAGS:-}" $force
 }
 
-# 2-question checks: the first two ids of each slice (item filter by id, 1 question per item).
-mab_ids="$("${PYTHON:-python}" -c "import json;print(','.join(json.load(open('$mab_split'))['blind_items'][:2]))")"
-cm_ids="$("${PYTHON:-python}" -c "import json;print(','.join(json.load(open('$cm_split'))['blind_items'][:2]))")"
-run "bv-$arm-mab-chk" memoryagentbench "$mab_data" 2 "--item-ids $mab_ids" 1
-run "bv-$arm-cm-chk" convomem "$cm_data" 2 "--item-ids $cm_ids" 1
-[ "$check_only" -eq 0 ] || { echo "checks ok; stopping (--check-only)"; exit 0; }
+preflight() {  # preflight <dataset> <data> <split> <revision> <max-model-calls>
+  local ds=$1 data=$2 split=$3 revision=$4 cap=$5
+  PYTHONPATH="$here/../src" "${PYTHON:-python}" -m memspine_evals c0-1 \
+    --dataset "$ds" --path "$data" --revision "$revision" \
+    --selected-split "$split" --split-role blind --selected-preflight-only \
+    --mode qa --reader-model "${READER_MODEL:-qwen3.5:9b}" \
+    --judge-model "${JUDGE_MODEL:-qwen3.5:9b}" \
+    --base-url "${BASE_URL:-http://127.0.0.1:11434/v1}" \
+    --max-model-calls "$cap" --with-memspine --only-systems memspine \
+    --memspine-config "$(cat "arms/$arm.json")" --per-stratum 1000
+}
+preflight memoryagentbench "$mab_data" "$mab_split" sha256:24d5c3f09ce0ce15 1400
+preflight convomem "$cm_data" "$cm_split" auto 800
+[ "$check_only" -eq 0 ] || { echo "preflights ok; stopping (--check-only; no blind questions run)"; exit 0; }
 
-run "bv-$arm-mab" memoryagentbench "$mab_data" 400 "--item-ids @$mab_split"
-run "bv-$arm-cm" convomem "$cm_data" 200 "--item-ids @$cm_split"
+run "bv-$arm-mab" memoryagentbench "$mab_data" 400 "--selected-split $mab_split --split-role blind --revision sha256:24d5c3f09ce0ce15"
+run "bv-$arm-cm" convomem "$cm_data" 200 "--selected-split $cm_split --split-role blind --revision auto"
 echo "done: python evals/eval_blind.py $arm --ref <reference> --mab-data evals/$mab_data"

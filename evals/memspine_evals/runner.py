@@ -303,8 +303,13 @@ class EvalRunner:
             or (f"items:{len(item_ids)}" if item_ids else None),
             slice_ids=item_ids or sample_ids or None,
         )
-        # the dataset adapter already hashed its bytes; do not read the files again
-        identity["datasets"]["files"] = {str(info.source_path): info.content_sha256}
+        # The selected preflight already streamed and checked every source file.
+        selected = (self.config.labels or {}).get("selected_run")
+        identity["datasets"]["files"] = (
+            dict(selected["source_files"])
+            if isinstance(selected, dict) and selected.get("source_files")
+            else {str(info.source_path): info.content_sha256}
+        )
         return identity
 
     def build_cost_block(self, rows: Sequence[ResultRow], duration_s: float) -> dict[str, Any]:
