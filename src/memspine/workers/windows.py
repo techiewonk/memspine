@@ -3087,6 +3087,22 @@ class WindowPipeline:
                         self._counts["rule_facts_unresolved_unbound"] += 1
                         continue
                     unresolved.append(UnresolvedAnnotation.of(candidate, source))
+                # The built-in miner alone can certify that it attempted this eligible
+                # source and found no supported rule. Resolve pending changes and reply
+                # bindings first; a successful or rejected candidate takes precedence.
+                if (
+                    self._non_generative_extractor is None
+                    and result.extraction_assessment == "no_supported_rule"
+                    and not compiled.envelopes
+                    and not compiled.unresolved
+                ):
+                    unresolved.append(
+                        UnresolvedAnnotation.no_supported_rule(
+                            source,
+                            content_length=len(record.content),
+                            policy_revision=self._policy_revision,
+                        )
+                    )
             annotations.extend(_excluded_batches(excluded, snapshots, self._rules_revision()))
             if excluded:
                 self._counts["annotation_sources_excluded"] += len(excluded)

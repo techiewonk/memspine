@@ -725,6 +725,10 @@ async def inspect_unresolved_annotations(
             or source.sender != sender_id
             or source.role != record.source.role
             or source.source_at != record.source_at
+            or (
+                annotation.kind == "extraction_attempt"
+                and (annotation.span is None or annotation.span.end != len(record.content))
+            )
             or (viewer is not None and not visible_to(record, viewer))
         ):
             continue

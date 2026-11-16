@@ -14,7 +14,7 @@ from decimal import Decimal
 from pathlib import PurePath
 from typing import Literal, Protocol
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from memspine.core.rule_miner import mine_rules
 from memspine.derive.compile import WindowLine
@@ -196,21 +196,43 @@ class UnresolvedFactCandidate(_Candidate):
 
 
 class UnresolvedAnnotation(BaseModel):
-    """ADR-090 item 5 (RM-42): an unresolved or unmapped fact candidate, kept as a source-bound,
-    unasserted annotation (reason, span, producer revision). It is never read as a fact: it is
-    stored only as the window effect's artifact, so it is erased with its source like every
-    effect, and the next rules run over the source (policy or registry activation) replaces it.
-    The span is a character range of the source; the excerpt itself is not copied."""
+    """Source-bound, unasserted candidate or attempted extraction outcome.
+
+    The extraction-attempt variant reports that the built-in rules found no supported
+    rule. It makes no claim about the source's meaning. Both variants live only in the
+    replaceable window effect artifact, never in the fact or graph stores.
+    """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     source: IngestionSourceSnapshot
-    reason: UnresolvedReason
+    kind: Literal["candidate", "extraction_attempt"] = "candidate"
+    reason: UnresolvedReason | Literal["no_supported_rule"]
     attribute: str | None = None
     value: str | None = None
     span: Span | None = None
     producer_revision: str = Field(min_length=1)
+    policy_revision: str | None = Field(default=None, min_length=1)
     asserted: Literal[False] = False
+
+    @model_validator(mode="after")
+    def _attempt_is_operational(self) -> UnresolvedAnnotation:
+        if self.kind == "extraction_attempt" and (
+            self.reason != "no_supported_rule"
+            or self.attribute is not None
+            or self.value is not None
+            or self.span is None
+            or self.span.quote is not None
+            or self.span.start != 0
+            or self.span.end <= 0
+            or self.policy_revision is None
+        ):
+            raise ValueError(
+                "extraction attempt requires a full quote-free span and policy, without a claim"
+            )
+        if self.kind == "candidate" and self.reason == "no_supported_rule":
+            raise ValueError("no_supported_rule is an extraction attempt")
+        return self
 
     @classmethod
     def of(
@@ -228,6 +250,21 @@ class UnresolvedAnnotation(BaseModel):
             producer_revision=candidate.producer_revision,
         )
 
+    @classmethod
+    def no_supported_rule(
+        cls, source: IngestionSourceSnapshot, *, content_length: int, policy_revision: str
+    ) -> UnresolvedAnnotation:
+        if content_length <= 0:
+            raise ValueError("an extraction attempt needs nonempty source text")
+        return cls(
+            source=source,
+            kind="extraction_attempt",
+            reason="no_supported_rule",
+            span=Span(start=0, end=content_length),
+            producer_revision="personal-rules:2",
+            policy_revision=policy_revision,
+        )
+
 
 class FactStageResult(_Candidate):
     facts: tuple[GroundedFactCandidate, ...] = ()
@@ -237,6 +274,9 @@ class FactStageResult(_Candidate):
     mentions: tuple[MentionSpan, ...] = ()
     #: RM-22 / RM-54: corrections and cancellations awaiting resolution against the store
     pending: tuple[PendingClaimChange, ...] = ()
+    #: Only the built-in rule miner sets this after trying eligible nonempty source text.
+    #: Configured extractors default to unknown even when they return no candidates.
+    extraction_assessment: Literal["unknown", "no_supported_rule"] = "unknown"
     generative_calls: Literal[0] = 0
 
 
@@ -659,7 +699,15 @@ def mine_grounded_facts(record: MemoryRecord, scope: OwnerScope) -> FactStageRes
     document = document_owner(record)
     if document is not None:
         ruled = discourse_rules.document_rules(record, scope, document)
-        return FactStageResult(facts=tuple(ruled.facts), unresolved=tuple(ruled.unresolved))
+        return FactStageResult(
+            facts=tuple(ruled.facts),
+            unresolved=tuple(ruled.unresolved),
+            extraction_assessment=(
+                "no_supported_rule"
+                if record.content.strip() and not ruled.facts and not ruled.unresolved
+                else "unknown"
+            ),
+        )
     ineligible = source_ineligible(record)
     if ineligible is not None:
         owner = _owner(record)
@@ -752,5 +800,12 @@ def mine_grounded_facts(record: MemoryRecord, scope: OwnerScope) -> FactStageRes
     unresolved.extend(ruled.unresolved)
     change = discourse_rules.pending_changes(record, scope, owner)
     return FactStageResult(
-        facts=tuple(facts), unresolved=tuple(unresolved), pending=tuple(change.pending)
+        facts=tuple(facts),
+        unresolved=tuple(unresolved),
+        pending=tuple(change.pending),
+        extraction_assessment=(
+            "no_supported_rule"
+            if record.content.strip() and not facts and not unresolved and not change.pending
+            else "unknown"
+        ),
     )
