@@ -31,6 +31,7 @@ import time
 from collections import Counter, deque
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, nullcontext
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any, Protocol
@@ -63,6 +64,7 @@ from memspine.derive.items import (
     RepairAsk,
     process_items,
 )
+from memspine.derive.online_extractor import _flush_timeout
 from memspine.derive.pipeline.stages.context import SessionClosed, WindowEdgeBatch
 from memspine.derive.pipeline.stages.mining import _fact_date
 from memspine.derive.prompt_context import PromptContextBuilder
@@ -884,6 +886,9 @@ class WindowPipeline:
         self._staged: list[tuple[str, dict[str, Any]]] = []
         self._persist_retry: asyncio.Task[None] | None = None  # RT-02 backpressure retry
         self._persist_lock = asyncio.Lock()
+        self._bounded_flush_names: ContextVar[frozenset[str] | None] = ContextVar(
+            "window_bounded_flush_names", default=None
+        )
         self._recovered = outbox is None
         self._draft_restored: set[str] = set()
         self._restore_lock = asyncio.Lock()
@@ -1346,17 +1351,21 @@ class WindowPipeline:
             for rid in payload.get("record_ids", ())  # a "closed" item has none
         }
 
-    async def _flush_marks(self) -> None:
+    async def _flush_marks(self, accepted_namespaces: frozenset[str] | None = None) -> None:
         """Publish the membership of accepted turns whose work is durable now (RM-143 (a)).
 
         A turn still in an unaccepted staged item (deferred by backpressure) or in an observe
         that has not persisted the draft yet waits; it is published by a later flush."""
         if self._outbox is None or not self._unmarked:
             return
+        if accepted_namespaces is None:
+            accepted_namespaces = self._bounded_flush_names.get()
         waiting = self._staged_ids() | self._observing
         ready: dict[str, list[dict[str, Any]]] = {}
         for record_id, (ns, source) in list(self._unmarked.items()):
-            if record_id not in waiting:
+            if (
+                accepted_namespaces is None or ns in accepted_namespaces
+            ) and record_id not in waiting:
                 del self._unmarked[record_id]  # claimed: a concurrent flush never marks it too
                 self._marking[record_id] = False
                 ready.setdefault(ns, []).append(source)
@@ -1517,20 +1526,33 @@ class WindowPipeline:
             self._ensure_worker(ns, store)
 
     async def _persist_staged(
-        self, *, force: bool = False, wake: bool = True, namespace: str | None = None
+        self,
+        *,
+        force: bool = False,
+        wake: bool = True,
+        namespace: str | None = None,
+        accepted_namespaces: frozenset[str] | None = None,
     ) -> None:
         """Durably hand off every cut before promotion and before deleting its draft rows.
         A rejected cut remains in the staged stream and is retried in order through normal
         admission. The staging ID and atomic promotion marker settle unknown acknowledgments."""
         if self._outbox is None:
             return
+        if accepted_namespaces is None:
+            accepted_namespaces = self._bounded_flush_names.get()
         deferred_s: float | None = None
         promoted: set[str] = set()
         async with self._persist_lock:
             if self._staged:
                 # One transaction per scope. Keep memory staging until the write is known
                 # durable; a cancelled thread can finish afterward and the IDs dedupe retry.
-                staged, self._staged = self._staged, []
+                if accepted_namespaces is None:
+                    staged, self._staged = self._staged, []
+                else:
+                    staged = [item for item in self._staged if item[0] in accepted_namespaces]
+                    self._staged = [
+                        item for item in self._staged if item[0] not in accepted_namespaces
+                    ]
                 try:
                     for ns in dict.fromkeys(ns for ns, _ in staged):
                         payloads = [payload for item_ns, payload in staged if item_ns == ns]
@@ -1540,6 +1562,8 @@ class WindowPipeline:
                     raise
             for scope in self._outbox.staged_scopes(WINDOW_STAGE):
                 if namespace is not None and scope.owner != namespace:
+                    continue
+                if accepted_namespaces is not None and scope.owner not in accepted_namespaces:
                     continue
                 for offset, payload in self._outbox.staged_items(scope, WINDOW_STAGE):
                     try:
@@ -1728,9 +1752,18 @@ class WindowPipeline:
                 total += await self._resolver.project_inline_claim(ns, claim)
         return total
 
-    async def flush(self, namespace: str | None = None, *, final: bool = True) -> dict[str, Any]:
+    async def flush(
+        self, namespace: str | None = None, *, final: bool = True, timeout_s: float = 0.0
+    ) -> dict[str, Any]:
         """Process every closed window now. ``final`` also closes the open ones (and fires the
         session-closed hook for the sessions still open): the end of a stream or a batch."""
+        budget = _flush_timeout(timeout_s)
+        if budget > 0:
+            if not final:
+                raise ValueError("bounded flush requires final=True")
+            if self._outbox is None:
+                raise ValueError("bounded flush requires a durable outbox")
+            return await self._flush_final_durable_bounded(namespace, budget)
         if final and self._outbox is not None:
             return await self._flush_final_durable(namespace)
         await self.recover_inline_resolver(namespace)
@@ -1840,6 +1873,114 @@ class WindowPipeline:
             if not self._frontier_settled(ns, WINDOW_STAGE, through):
                 return {**self.stats(), "frontier_pending": "window"}
         return self.stats()
+
+    async def _flush_final_durable_bounded(
+        self, namespace: str | None, timeout_s: float
+    ) -> dict[str, Any]:
+        """Finish a fixed discovery prefix D, then capture and finish one window prefix W.
+
+        N and D are captured before the first await. The selected namespaces are
+        closed and persisted after D settles, so turns and staged window items
+        admitted there before that handoff can be included. W is captured once
+        after the handoff; later W offsets never extend this caller's target.
+        """
+        outbox = self._outbox
+        assert outbox is not None
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout_s
+        # Freeze the selected namespace set N and discovery cut D before an awaited
+        # helper can admit work. This is not a source-at-entry cut within N: the
+        # later close/persist handoff may include intervening turns and W items.
+        names = (
+            [namespace]
+            if namespace is not None
+            else list(
+                dict.fromkeys(
+                    [
+                        *self._stores,
+                        *(ns for ns, _ in self._staged),
+                        *(ns for ns, _ in self._unmarked.values()),
+                        *(scope.owner for scope in outbox.staged_scopes(WINDOW_STAGE)),
+                        *(scope.owner for scope in outbox.store.item_scopes(DISCOVERY_STAGE)),
+                        *(scope.owner for scope in outbox.store.item_scopes(WINDOW_STAGE)),
+                        *(scope.owner for scope in outbox.store.hole_scopes(DISCOVERY_STAGE)),
+                        *(scope.owner for scope in outbox.store.hole_scopes(WINDOW_STAGE)),
+                        *(scope.owner for scope, _ in outbox.store.live_scopes()),
+                    ]
+                )
+            )
+        )
+        accepted_namespaces = frozenset(names)
+        discovery = {ns: outbox.store.last_offset(self._scope(ns), DISCOVERY_STAGE) for ns in names}
+        phase = "recovery"
+        scope_token = self._bounded_flush_names.set(accepted_namespaces)
+        try:
+            async with asyncio.timeout_at(deadline):
+                for ns in names:
+                    await self.recover_inline_resolver(ns)
+                    await self._restore_draft(ns)
+                    await self._persist_staged(
+                        force=True, namespace=ns, accepted_namespaces=accepted_namespaces
+                    )
+                recovery = self._recover_task
+                if recovery is not None:
+                    try:
+                        await asyncio.shield(recovery)
+                    except asyncio.CancelledError:
+                        if recovery.cancelled():
+                            return {**self.stats(), "frontier_pending": "recovery"}
+                        raise
+                    except Exception:
+                        return {**self.stats(), "frontier_pending": "recovery"}
+                self._recovered = True
+                phase = "discovery"
+                for ns, through in discovery.items():
+                    await outbox.wait_targets(
+                        self._scope(ns),
+                        {DISCOVERY_STAGE: through},
+                        max(0.0, deadline - loop.time()),
+                    )
+                    if not self._frontier_settled(ns, DISCOVERY_STAGE, through):
+                        return {**self.stats(), "frontier_pending": phase}
+                phase = "window"
+                for ns in names:
+                    store = self._store(ns)
+                    for win in store.windows.values():
+                        if win.idle is not None:
+                            win.idle.cancel()
+                            win.idle = None
+                    for win in list(store.windows.values()):
+                        window = win.segmenter.close("flush")
+                        if window is not None:
+                            self._enqueue(ns, store, window, win)
+                        self._prune(store, win)
+                    for session in list(store.open_sessions):
+                        self._enqueue_closed(ns, store, session)
+                    store.open_sessions.clear()
+                    store.last_session = None
+                    await self._persist_staged(
+                        force=True, namespace=ns, accepted_namespaces=accepted_namespaces
+                    )
+                    await self._persist_draft(ns, store)
+                    await self._flush_marks(accepted_namespaces)
+                # Capture W only after D observation and the selected close/persist
+                # handoff. Work admitted above W remains for a later caller.
+                window_targets = {
+                    ns: outbox.store.last_offset(self._scope(ns), WINDOW_STAGE) for ns in names
+                }
+                for ns, through in window_targets.items():
+                    await outbox.wait_targets(
+                        self._scope(ns),
+                        {WINDOW_STAGE: through},
+                        max(0.0, deadline - loop.time()),
+                    )
+                    if not self._frontier_settled(ns, WINDOW_STAGE, through):
+                        return {**self.stats(), "frontier_pending": phase}
+                return self.stats()
+        except TimeoutError:
+            return {**self.stats(), "frontier_pending": phase}
+        finally:
+            self._bounded_flush_names.reset(scope_token)
 
     def _frontier_settled(self, namespace: str, stage: str, through: int) -> bool:
         outbox = self._outbox

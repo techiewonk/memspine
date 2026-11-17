@@ -7100,14 +7100,14 @@ class Engine:
         await ingest_windows.forget_learned_aliases(self, namespace)
 
     async def flush_windows(
-        self, namespace: str | None = None, *, final: bool = True
+        self, namespace: str | None = None, *, final: bool = True, timeout_s: float = 0.0
     ) -> dict[str, Any]:
         """W1: run every closed window's call now (all namespaces, or one) and return the
         write-quality counters. ``final=True`` also closes the open windows and fires the
         session-closed hook for the sessions still open: the end of a stream or a batch (the
         eval harness calls it before reads and before the sleep cycle). A no-op returning
         ``{}`` when ``write.window_extract`` is off."""
-        return await ingest_windows.flush_windows(self, namespace, final=final)
+        return await ingest_windows.flush_windows(self, namespace, final=final, timeout_s=timeout_s)
 
     @_graph_read_pinned
     @scope_guard.viewer_guarded("unresolved_annotations", native=True)

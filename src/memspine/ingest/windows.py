@@ -22,7 +22,7 @@ from memspine.derive.grounding_stage import build_grounding_stage
 from memspine.derive.items import ItemValidator, RepairAsk
 from memspine.derive.known_sources import prepass_known, resolver_known
 from memspine.derive.non_generative_facts import UnresolvedAnnotation
-from memspine.derive.online_extractor import OnlineExtractor
+from memspine.derive.online_extractor import OnlineExtractor, _flush_timeout
 from memspine.derive.pipeline.stages.close import session_close
 from memspine.derive.pipeline.stages.context import SessionClosed
 from memspine.derive.prepass import Prepass, prepass_stage
@@ -690,7 +690,7 @@ async def _window_session_closed(eng: Any, info: SessionClosed) -> dict[str, obj
 
 
 async def flush_windows(
-    eng: Any, namespace: str | None = None, *, final: bool = True
+    eng: Any, namespace: str | None = None, *, final: bool = True, timeout_s: float = 0.0
 ) -> dict[str, Any]:
     """W1: run every closed window's call now (all namespaces, or one) and return the
     write-quality counters. ``final=True`` also closes the open windows and fires the
@@ -698,10 +698,13 @@ async def flush_windows(
     eval harness calls it before reads and before the sleep cycle). A no-op returning
     ``{}`` when ``write.window_extract`` is off."""
     eng._require_started()
+    budget = _flush_timeout(timeout_s)
+    if budget > 0 and not final:
+        raise ValueError("bounded flush requires final=True")
     if eng._windows is None:
         return {}
     ns = validate_namespace(namespace) if namespace is not None else None
-    return await online_extractor(eng).flush(ns, final=final)
+    return await online_extractor(eng).flush(ns, final=final, timeout_s=budget)
 
 
 def online_extractor(eng: Any) -> OnlineExtractor:

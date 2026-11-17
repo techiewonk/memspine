@@ -23,10 +23,24 @@ This class holds no logic of its own beyond delegation, so the old paths are unc
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from typing import Any
 
 __all__ = ["OnlineExtractor"]
+
+
+def _flush_timeout(value: float) -> float:
+    """Normalize a caller-owned final-flush budget without accepting booleans or NaN."""
+    if type(value) not in (int, float):
+        raise ValueError("flush timeout_s must be a finite nonnegative number")
+    try:
+        budget = float(value)
+    except OverflowError as exc:
+        raise ValueError("flush timeout_s must be a finite nonnegative number") from exc
+    if not math.isfinite(budget) or budget < 0:
+        raise ValueError("flush timeout_s must be a finite nonnegative number")
+    return budget
 
 
 class OnlineExtractor:
@@ -47,11 +61,16 @@ class OnlineExtractor:
         stages = getattr(env, "stages", ()) or ()
         return tuple(s.name for s in sorted(stages, key=lambda s: s.order))
 
-    async def flush(self, namespace: str | None = None, *, final: bool = True) -> dict[str, Any]:
+    async def flush(
+        self, namespace: str | None = None, *, final: bool = True, timeout_s: float = 0.0
+    ) -> dict[str, Any]:
         """Run every closed window now; return the write-quality counters (``{}`` when inactive)."""
+        budget = _flush_timeout(timeout_s)
+        if budget > 0 and not final:
+            raise ValueError("bounded flush requires final=True")
         if self._pipeline is None:
             return {}
-        out: dict[str, Any] = await self._pipeline.flush(namespace, final=final)
+        out: dict[str, Any] = await self._pipeline.flush(namespace, final=final, timeout_s=budget)
         return out
 
     def stats(self, *, reset: bool = False) -> dict[str, Any]:

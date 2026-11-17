@@ -5,7 +5,7 @@ from __future__ import annotations
 import inspect
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -197,8 +197,9 @@ async def test_all_namespace_final_flush_includes_newly_discovered_namespace(
         await eng.stop()
 
 
+@pytest.mark.parametrize("timeout_s", [0.0, 0.2])
 async def test_failed_discovery_never_claims_ready(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, timeout_s: float
 ) -> None:
     _source_is_this_worktree()
     eng = _engine(tmp_path / "blocked.db")
@@ -215,7 +216,8 @@ async def test_failed_discovery_never_claims_ready(
             namespace="blocked-ns",
             session_id="blocked-session",
         )
-        await eng.flush_windows("blocked-ns", final=True)
+        flush = await eng.flush_windows("blocked-ns", final=True, timeout_s=timeout_s)
+        assert flush.get("frontier_pending") == "discovery"
         outcome = await eng._windows.readiness("blocked-ns", ("window.discovery", "window"), 0.01)
         assert outcome.holes["window.discovery"]
         result = await eng.wait_for_derivation(
@@ -228,8 +230,9 @@ async def test_failed_discovery_never_claims_ready(
         await eng.stop()
 
 
+@pytest.mark.parametrize("timeout_s", [0.0, 3.0])
 async def test_final_flush_two_cuts_leave_later_discovery_and_window_suffixes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, timeout_s: float
 ) -> None:
     _source_is_this_worktree()
     eng = _engine(tmp_path / "two-cuts.db")
@@ -237,7 +240,7 @@ async def test_final_flush_two_cuts_leave_later_discovery_and_window_suffixes(
     try:
         assert eng._windows is not None and eng._windows._outbox is not None
         windows = eng._windows
-        outbox = windows._outbox
+        outbox = cast(Any, windows._outbox)
         original_observe = windows.observe
         deferred = True
 
@@ -270,7 +273,7 @@ async def test_final_flush_two_cuts_leave_later_discovery_and_window_suffixes(
             return await original_drain(scope_arg, stage, through)
 
         monkeypatch.setattr(outbox, "drain_through", inject_after_cut)
-        result = await eng.flush_windows("cut-ns", final=True)
+        result = await eng.flush_windows("cut-ns", final=True, timeout_s=timeout_s)
         assert "frontier_pending" not in result
         assert cuts["window.discovery"] == 0
         assert outbox.book.progress(scope, "window.discovery").watermark == 0
