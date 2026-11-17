@@ -734,16 +734,13 @@ class Engine:
     async def start(self) -> Self:
         """Start the engine; on any mid-start failure every already-opened
         client/service is torn down before the error propagates (no leaks)."""
+        if self._teardown_task is not None:
+            # A pending stop (or retryable pre-dependency failure) must settle
+            # before the idempotent start path can admit another generation.
+            await self._teardown()
+            self._teardown_task = None
         if self._started:
             return self
-        if self._teardown_task is not None and self._teardown_task.done():
-            try:
-                self._teardown_task.result()
-            except BaseException:
-                # A failed close report remains authoritative; do not reuse an
-                # Engine whose dependencies may still be open or partly closed.
-                await self._teardown()
-            self._teardown_task = None
         self._provider_tearing_down = False
         try:
             started = await self._start_inner()
@@ -1780,6 +1777,18 @@ class Engine:
         if failures:
             _log.error("engine.teardown_incomplete", failures=failures)
             raise _EngineTeardownError("engine teardown incomplete: " + "; ".join(failures))
+        self._invalidate_lazy_read_providers()
+
+    def _invalidate_lazy_read_providers(self) -> None:
+        """Drop read-provider references after their lifecycle has fully closed."""
+        assert not self._reranker_build_tasks
+        self._reranker = None
+        self._reranker_build_results.clear()
+        self._rerank_unavailable = False
+        self.__dict__.pop("_rerank_chain_cache", None)
+        self.__dict__.pop("_rerank_planned_chain", None)
+        self._static_embedder = None
+        self._static_unavailable = False
 
     @staticmethod
     def _cleanup_error_detail(error: BaseException) -> str:

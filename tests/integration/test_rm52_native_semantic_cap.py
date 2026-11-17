@@ -107,7 +107,10 @@ class _NativeScratch:
                 "data_dir": str(self.data_dir),
             },
             storage={"records": {"provider": self.backend, "settings": settings}, **graph_settings},
-            model={"embedding": {"provider": "hash", "settings": {}}},
+            model={
+                "embedding": {"provider": "hash", "settings": {}},
+                "rerank": {"chain": []},
+            },
             memories={"associative": {"enabled": True, "policies": {"entity_nodes": True}}},
             graph={"edge_compiler": True},
             write={

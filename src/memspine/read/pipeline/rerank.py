@@ -46,7 +46,7 @@ async def _static_embedding_prefilter(
 
     Two failure modes, deliberately different: a genuinely absent ``[static]``
     extra (MissingServiceError/ImportError at construction) STICKY-disables
-    the stage for the process — it can never work, so stop trying. A transient
+    the stage for this lifecycle, so stop trying until restart. A transient
     embed/count error (weight download, a model2vec vector-count mismatch)
     skips the prefilter for THIS search ONLY and is NOT sticky, so a later
     search retries. Either way retrieval degrades to the unfiltered set."""
@@ -73,7 +73,7 @@ async def _static_embedding_prefilter(
                     return candidates  # the Engine is stopping: no new weight lease
                 eng._static_embedder = embedder
         except (MissingServiceError, ImportError) as exc:
-            # The extra is genuinely absent — disable permanently.
+            # The extra is genuinely absent — disable for this lifecycle.
             eng._static_unavailable = True
             _log.info(
                 "static_prefilter.unavailable",
@@ -147,7 +147,8 @@ def stage_settings(stage: Any, rerank_cfg: Any, device: str | None = None) -> Re
 
 def _planned_chain(eng: Any) -> list[tuple[Any, str]] | None:
     """MD-01 (``model.placement.tiers``): the planned chain as ``(stage, device)``, computed
-    once per engine; None when the flag is off (the chain is then ``model.rerank.chain``).
+    once per engine lifecycle; None when the flag is off (the chain is then
+    ``model.rerank.chain``).
 
     A planned provider takes the settings of the first configured entry of that provider (none:
     empty settings); configured entries the plan does not name follow, in configured order."""
@@ -197,7 +198,7 @@ def _stage_key(stage: Any, device: str | None) -> tuple[str, str, str | None]:
 
 
 async def _chain_provider(eng: Any, stage: Any, rerank_cfg: Any, device: str | None = None) -> Any:
-    """The reranker of one chain ``stage``, built once per engine; None when it cannot be built
+    """The reranker of one chain ``stage``, built once per engine lifecycle; None when it cannot be built
     (kept, not retried). ``device`` is the planned device (MD-01); None keeps the stage's own."""
     cache: dict[Any, Any] = eng.__dict__.setdefault("_rerank_chain_cache", {})
     key = _stage_key(stage, device)
