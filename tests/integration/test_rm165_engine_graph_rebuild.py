@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import importlib.util
 import json
 import re
 import uuid
@@ -19,6 +18,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from rm165_owned_launcher import (
+    LauncherPin,
+    assert_owned_services,
+    require_pin,
+    require_state,
+    select_launcher,
+)
 
 from memspine import Engine
 from memspine.exceptions import ConfigError
@@ -29,68 +35,21 @@ pytest.importorskip("pymongo")
 pytest.importorskip("neo4j")
 
 
-def _launcher() -> Any:
-    path = Path(__file__).resolve().parents[2] / "scripts" / "local_services.py"
-    spec = importlib.util.spec_from_file_location("local_services", path)
-    assert spec is not None and spec.loader is not None
-    launcher = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(launcher)
-    return launcher
+OwnedIdentity = tuple[str, str, int, int, LauncherPin]
 
 
-def _owned_services(
-    expected: tuple[str, str, int, int] | None = None,
-) -> tuple[dict[str, object], tuple[str, str, int, int]]:
-    launcher = _launcher()
-    state = launcher.load_state()
+def _owned_services(expected: OwnedIdentity | None = None) -> tuple[dict[str, object], OwnedIdentity]:
+    candidate = Path(__file__).resolve().parents[2] / "scripts" / "local_services.py"
+    launcher, pin = select_launcher(candidate)
+    # Recheck selection, bytes, ROOT and STATE before any teardown operation.
+    require_pin(pin, None if expected is None else expected[4])
+    state = require_state(launcher.load_state(), pin)
     if state is None:
-        pytest.skip("owned RM-136 MongoDB/Neo4j stack is absent")
-    ports = launcher.ports_for(state)
-    project, owner = str(state["project"]), str(state["owner"])
-    identity = (project, owner, ports["MONGO"], ports["NEO4J"])
+        pytest.skip("owned RM-136 stack is absent")
+    project, owner, mongo_port, neo4j_port = assert_owned_services(launcher, state)
+    identity: OwnedIdentity = (project, owner, mongo_port, neo4j_port, pin)
     if expected is not None and identity != expected:
         raise RuntimeError("owned RM-136 target changed during scratch test")
-    for service, port, internal in (
-        ("mongo", ports["MONGO"], "27017/tcp"),
-        ("neo4j", ports["NEO4J"], "7687/tcp"),
-    ):
-        ids = launcher.run(
-            [
-                "docker",
-                "ps",
-                "-a",
-                "--filter",
-                f"label=com.docker.compose.project={project}",
-                "--filter",
-                f"label=com.docker.compose.service={service}",
-                "--format",
-                "{{.ID}}",
-            ]
-        ).stdout.split()
-        if len(ids) != 1:
-            raise RuntimeError(f"owned {service} container is missing or ambiguous")
-        inspected = (
-            launcher.run(
-                [
-                    "docker",
-                    "inspect",
-                    "--format",
-                    '{{index .Config.Labels "com.docker.compose.project"}}|'
-                    '{{index .Config.Labels "com.docker.compose.service"}}|'
-                    '{{index .Config.Labels "memspine.rm136.owner"}}|'
-                    "{{.State.Status}}|{{json .NetworkSettings.Ports}}",
-                    ids[0],
-                ]
-            )
-            .stdout.strip()
-            .split("|", 4)
-        )
-        if len(inspected) != 5 or inspected[:4] != [project, service, owner, "running"]:
-            raise RuntimeError(f"owned {service} labels or status changed")
-        if json.loads(inspected[4]).get(internal) != [
-            {"HostIp": "127.0.0.1", "HostPort": str(port)}
-        ]:
-            raise RuntimeError(f"owned {service} port is not the expected loopback target")
     return state, identity
 
 
@@ -102,6 +61,7 @@ class _Scratch:
         self.data_dir = data_dir
         self.generations = {"active"}
         self.operation_ids: set[str] = set()
+        self.owned_identity: OwnedIdentity | None = None
         self.records_provider = "mongodb"
         self.records_settings: dict[str, object] = {
             "url": self.mongo_url,
@@ -161,6 +121,7 @@ def scratch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[_Scratc
     monkeypatch.setenv("MEMSPINE_TEST_NEO4J_PASSWORD", str(state["password"]))
     suffix = uuid.uuid4().hex[:12]
     target = _Scratch(f"rm165_eng_{suffix}", f"rm165-engine-{suffix}", mongo_port, tmp_path)
+    target.owned_identity = owned
     try:
         yield target
     finally:
@@ -187,44 +148,12 @@ def scratch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[_Scratc
                     session.run(f"MATCH (n:`{label}`) DETACH DELETE n").consume()
 
 
-def _owned_postgres() -> tuple[int, str, str, str]:
-    """Use the same exact RM-136 owner and loopback checks as the PG records fixture."""
-    launcher = _launcher()
-    state = launcher.load_state()
-    if state is None:
-        pytest.skip("owned RM-136 PostgreSQL stack is absent")
-    project, owner = str(state["project"]), str(state["owner"])
-    port = launcher.ports_for(state)["POSTGRES"]
-    ids = launcher.run(
-        [
-            "docker",
-            "ps",
-            "-a",
-            "--filter",
-            f"label=com.docker.compose.project={project}",
-            "--filter",
-            "label=com.docker.compose.service=postgres",
-            "--format",
-            "{{.ID}}",
-        ]
-    ).stdout.split()
-    if len(ids) != 1:
-        raise RuntimeError("owned PostgreSQL container is missing or ambiguous")
-    inspected = json.loads(launcher.run(["docker", "inspect", ids[0]]).stdout)
-    if len(inspected) != 1:
-        raise RuntimeError("owned PostgreSQL inspection returned an unexpected container")
-    container = inspected[0]
-    labels = container.get("Config", {}).get("Labels", {})
-    bound = container.get("NetworkSettings", {}).get("Ports", {}).get("5432/tcp")
-    if (
-        labels.get("com.docker.compose.project") != project
-        or labels.get("com.docker.compose.service") != "postgres"
-        or labels.get("memspine.rm136.owner") != owner
-        or container.get("State", {}).get("Status") != "running"
-        or bound != [{"HostIp": "127.0.0.1", "HostPort": str(port)}]
-    ):
-        raise RuntimeError("owned PostgreSQL container does not match its loopback port")
-    return port, str(state["password"]), project, owner
+def _owned_postgres(expected: OwnedIdentity | None = None) -> tuple[int, str, str, str]:
+    """Use the same pinned launcher and exact ownership checks as Mongo/Neo4j."""
+    state, owned = _owned_services(expected)
+    ports = state["ports"]
+    assert isinstance(ports, dict)
+    return int(ports["POSTGRES"]), str(state["password"]), owned[0], owned[1]
 
 
 @pytest.fixture(params=["mongodb", "sqlite", "postgres"])
@@ -251,7 +180,7 @@ def backend_scratch(
         yield scratch
         return
     psycopg = pytest.importorskip("psycopg")
-    port, password, project, owner = _owned_postgres()
+    port, password, project, owner = _owned_postgres(scratch.owned_identity)
     name = f"rm165_pg_{uuid.uuid4().hex[:12]}"
     with psycopg.connect(
         host="127.0.0.1",
@@ -272,7 +201,9 @@ def backend_scratch(
     try:
         yield scratch
     finally:
-        current_port, current_password, current_project, current_owner = _owned_postgres()
+        current_port, current_password, current_project, current_owner = _owned_postgres(
+            scratch.owned_identity
+        )
         if (current_port, current_project, current_owner) != (port, project, owner):
             raise RuntimeError("owned PostgreSQL target changed during scratch database lifetime")
         with psycopg.connect(

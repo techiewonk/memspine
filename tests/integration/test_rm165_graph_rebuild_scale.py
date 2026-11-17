@@ -18,10 +18,12 @@ import re
 import time
 import uuid
 from collections.abc import Iterator
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
 import pytest
+from rm165_scale_evidence import ENV, Evidence, prior_provenance, proof_preimage, proof_sha256
 
 from memspine import Engine
 from memspine.memories.associative.projector import GraphProjector
@@ -232,12 +234,29 @@ def _delete_owned_label(session: Any, label: str) -> None:
 
 
 @pytest.fixture
-def scale_scratch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
+def scale_scratch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> Iterator[Any]:
+    if (request.node.name in {
+        "test_scale_public_rebuild_from_canonical_source",
+        "test_supervised_thousand_event_rebuild_calibration",
+    } and not os.environ.get(ENV)):
+        raise RuntimeError(f"RM-165 acceptance requires {ENV} before native fixture setup")
+    evidence = (
+        request.getfixturevalue("scale_evidence")
+        if request.node.name in {
+            "test_scale_public_rebuild_from_canonical_source",
+            "test_supervised_thousand_event_rebuild_calibration",
+        }
+        else None
+    )
     from neo4j import GraphDatabase
     from pymongo import MongoClient
 
     helpers = _small_module()
     state, owned = helpers._owned_services()
+    if evidence is not None:
+        evidence.add("owned_launcher", **owned[4].public_record())
     monkeypatch.setenv("MEMSPINE_TEST_NEO4J_URL", f"bolt://127.0.0.1:{owned[3]}")
     monkeypatch.setenv("MEMSPINE_TEST_NEO4J_USER", "neo4j")
     monkeypatch.setenv("MEMSPINE_TEST_NEO4J_PASSWORD", str(state["password"]))
@@ -271,12 +290,40 @@ def scale_scratch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[A
             f"bolt://127.0.0.1:{owned[3]}", auth=("neo4j", str(state["password"]))
         ) as driver:
             with driver.session(database="neo4j") as session:
+                owned_labels = [
+                    _owned_label(scratch.deployment_id, generation)
+                    for generation in sorted(scratch.generations)
+                ]
+                owned_labels.append(_owned_label(foreign_deployment, "active"))
                 for generation in sorted(scratch.generations):
                     _delete_owned_label(session, _owned_label(scratch.deployment_id, generation))
                 _delete_owned_label(session, _owned_label(foreign_deployment, "active"))
+                if evidence is not None:
+                    for label in owned_labels:
+                        row = session.run(f"MATCH (n:`{label}`) RETURN count(n) AS c").single()
+                        assert row is not None and int(row["c"]) == 0
         mongo_client = MongoClient(scratch.mongo_url, serverSelectionTimeoutMS=3000)
         with mongo_client as admin:
             admin.drop_database(scratch.database)
+            if evidence is not None:
+                assert scratch.database not in admin.list_database_names()
+        if evidence is not None:
+            evidence.add("cleanup_complete", owned_labels=owned_labels,
+                         owned_labels_zero=True, mongo_database=scratch.database,
+                         mongo_database_absent=True)
+
+
+@pytest.fixture
+def scale_evidence(request: pytest.FixtureRequest) -> Iterator[Evidence]:
+    profile = (
+        "calibration" if request.node.name == "test_supervised_thousand_event_rebuild_calibration"
+        else "full"
+    )
+    evidence = Evidence.required_from_env(profile=profile, provenance=prior_provenance())
+    try:
+        yield evidence
+    finally:
+        evidence.finish()
 
 
 def _write_event(namespace: str, record_id: str) -> MemoryEvent:
@@ -499,6 +546,114 @@ async def _materialize_other_projectors(engine: Engine, last_seq: int) -> None:
         assert await storage.get_offset(projector.name) == last_seq
 
 
+async def _record_graph_oracle(
+    evidence: Evidence, phase: str, graph: Neo4jGraphStore, expected: dict[str, object]
+) -> dict[str, object]:
+    actual = await _graph_digest(graph)
+    evidence.add("graph_oracle", phase=phase, label=_executor(graph)._fmt["N"],
+                 database=_executor(graph)._database, expected=expected, actual=actual,
+                 equal=actual == expected)
+    return actual
+
+
+async def _record_offsets(evidence: Evidence, phase: str, engine: Engine) -> None:
+    storage = engine._storage
+    assert storage is not None
+    names = sorted({projector.name for projector in engine._projectors})
+    offsets = {name: await storage.get_offset(name) for name in names}
+    evidence.add("projector_offsets", phase=phase, enabled=names, offsets=offsets,
+                 canonical_head=await storage.event_head_seq())
+
+
+async def _record_foreign(
+    evidence: Evidence, phase: str, graph: Neo4jGraphStore
+) -> dict[str, object]:
+    actual = await _graph_digest(graph)
+    evidence.add("foreign_oracle", phase=phase, actual=actual,
+                 label=_executor(graph)._fmt["N"], database=_executor(graph)._database)
+    return actual
+
+
+async def _observed_public_rebuild(
+    engine: Engine, scratch: Any, source_route: Any,
+    evidence: Evidence, monkeypatch: pytest.MonkeyPatch,
+) -> tuple[dict[str, int], list[tuple[str, int, int]]]:
+    source_label = _owned_label(scratch.deployment_id, source_route.generation_id)
+    retired: list[tuple[str, int, int]] = []
+    original_run = DriverExecutor.run
+    original_digest = Neo4jGraphStore.verification_digest
+    route_port = engine._graph_routes
+    assert route_port is not None
+    route_type = type(route_port)
+    original_save = route_type.save_rebuild
+    observed: dict[str, dict[str, object]] = {}
+    target_label: str | None = None
+    started = time.perf_counter()
+    last_reported_cursor = 0
+
+    async def observe_save(port: Any, operation: Any, *, expected_revision: int | None) -> None:
+        nonlocal target_label, last_reported_cursor
+        await original_save(port, operation, expected_revision=expected_revision)
+        target_label = _owned_label(scratch.deployment_id, operation.target_generation_id)
+        evidence.add("journal_state", operation=asdict(operation), expected_revision=expected_revision)
+        if operation.state == "verified":
+            assert set(observed) == {"source", "target"}
+            lost = engine.__dict__.get("_erasure_state")
+            lost_count = 0 if lost is None else len(lost.lost)
+            evidence.add("loss_observation", operation_id=operation.operation_id,
+                         lost_count=lost_count)
+            preimage = proof_preimage(operation, observed["target"], lost_count)
+            computed = proof_sha256(preimage)
+            evidence.add("verified_proof", preimage=preimage, computed_sha256=computed,
+                         persisted_sha256=operation.verification_sha256,
+                         report_id=operation.verification_report_id,
+                         source_digest=observed["source"], target_digest=observed["target"])
+            assert observed["source"] == observed["target"]
+            assert computed == operation.verification_sha256
+        cursor = operation.target_cursor_seq
+        if cursor - last_reported_cursor >= 1000 or (
+            cursor == operation.source_head_seq and cursor != last_reported_cursor
+        ):
+            last_reported_cursor = cursor
+            _diagnostic("replay_cursor_committed", started,
+                        cursor=cursor, head=operation.source_head_seq)
+
+    async def observe_digest(
+        observed_graph: Neo4jGraphStore, *, page_size: int = 500
+    ) -> dict[str, object]:
+        actual = await original_digest(observed_graph, page_size=page_size)
+        label = _executor(observed_graph)._fmt["N"]
+        if label in {source_label, target_label}:
+            role = "source" if label == source_label else "target"
+            assert role not in observed
+            observed[role] = actual
+            evidence.add("production_verification_digest", role=role, label=label,
+                         database=_executor(observed_graph)._database, actual=actual)
+        return actual
+
+    async def observe_retirement(
+        executor: DriverExecutor, op: str, params: Any
+    ) -> list[dict[str, Any]]:
+        rows = await original_run(executor, op, params)
+        if executor._fmt["N"] == source_label and op in {
+            "retired_rel_batch", "retired_node_batch",
+        }:
+            limit, removed = int(params["limit"]), int(rows[0]["c"])
+            retired.append((op, limit, removed))
+            evidence.add("retired_batch", op=op, label=executor._fmt["N"],
+                         database=executor._database, requested_limit=limit,
+                         returned_removed=removed)
+        return rows
+
+    with monkeypatch.context() as patch:
+        patch.setattr(DriverExecutor, "run", observe_retirement)
+        patch.setattr(route_type, "save_rebuild", observe_save)
+        patch.setattr(Neo4jGraphStore, "verification_digest", observe_digest)
+        counts = await engine.rebuild()
+    evidence.add("public_rebuild_return", counts=counts)
+    return counts, retired
+
+
 @pytest.mark.asyncio
 async def test_small_native_projector_matches_batched_seed(scale_scratch: Any) -> None:
     engine: Engine = scale_scratch.engine()
@@ -519,11 +674,13 @@ async def test_small_native_projector_matches_batched_seed(scale_scratch: Any) -
 )
 @pytest.mark.asyncio
 async def test_supervised_thousand_event_rebuild_calibration(
-    scale_scratch: Any, monkeypatch: pytest.MonkeyPatch
+    scale_evidence: Evidence, scale_scratch: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    evidence = scale_evidence
     scratch = scale_scratch
     namespace = f"rm165-calibration/{scratch.database}"
     expected = _expected_calibration_digest(namespace)
+    evidence.add("expected_oracle", digest=expected, namespace=namespace, nodes=249, edges=751)
     engine: Engine = scratch.engine()
     phase = time.perf_counter()
     await engine.start()
@@ -533,6 +690,9 @@ async def test_supervised_thousand_event_rebuild_calibration(
         graph = engine._graph
         assert storage is not None and isinstance(graph, Neo4jGraphStore)
         assert await graph.node_count() == 0 and await graph.edge_count() == 0
+        route_before = await storage.graph_routes().active_route(scratch.deployment_id)
+        assert route_before is not None and route_before.generation_id == "active"
+        evidence.add("source_route", route=asdict(route_before))
         foreign = Neo4jGraphStore(
             DriverExecutor(
                 _executor(graph)._driver,
@@ -554,7 +714,8 @@ async def test_supervised_thousand_event_rebuild_calibration(
                 {"weight": 0.5, "reason": "foreign-control"},
             )
         )
-        foreign_before = await _graph_digest(foreign)
+        foreign_before = await _record_foreign(evidence, "before_rebuild", foreign)
+        assert foreign_before["nodes_count"] == 2 and foreign_before["edges_count"] == 1
         phase = time.perf_counter()
         last: MemoryEvent | None = None
         for i in range(249):
@@ -572,6 +733,8 @@ async def test_supervised_thousand_event_rebuild_calibration(
         )
         assert last is not None
         assert last.seq == 1000
+        evidence.add("canonical_source", appended=1000, source_head=last.seq,
+                     first_kind=EventKind.WRITE.value, last_kind=EventKind.LINK.value)
         await storage.assert_full_event_history()
         assert (await storage.read_events(0, 1))[0].kind is EventKind.WRITE
         assert (await storage.read_events(999, 1))[0].kind is EventKind.LINK
@@ -602,30 +765,15 @@ async def test_supervised_thousand_event_rebuild_calibration(
         await _materialize_other_projectors(engine, 1000)
         _diagnostic("other_projectors", phase, events=1000)
         phase = time.perf_counter()
-        source = await _graph_digest(graph)
+        source = await _record_graph_oracle(evidence, "pre_rebuild", graph, expected)
         assert source == expected
+        await _record_offsets(evidence, "before_rebuild", engine)
         _diagnostic("source_oracle", phase, nodes=249, edges=751)
-        route_before = await storage.graph_routes().active_route(scratch.deployment_id)
-        assert route_before is not None
         source_label = _owned_label(scratch.deployment_id, route_before.generation_id)
-        retired: list[tuple[str, int, int]] = []
-        original_run = DriverExecutor.run
-
-        async def observe_retirement(
-            executor: DriverExecutor, op: str, params: Any
-        ) -> list[dict[str, Any]]:
-            rows = await original_run(executor, op, params)
-            if executor._fmt["N"] == source_label and op in {
-                "retired_rel_batch",
-                "retired_node_batch",
-            }:
-                retired.append((op, int(params["limit"]), int(rows[0]["c"])))
-            return rows
-
         phase = time.perf_counter()
-        with monkeypatch.context() as patch:
-            patch.setattr(DriverExecutor, "run", observe_retirement)
-            counts = await engine.rebuild()
+        counts, retired = await _observed_public_rebuild(
+            engine, scratch, route_before, evidence, monkeypatch
+        )
         _diagnostic("public_rebuild", phase, replayed=counts["graph"])
         assert counts["graph"] == 1000
         target_storage = engine._storage
@@ -642,6 +790,9 @@ async def test_supervised_thousand_event_rebuild_calibration(
         assert max(i for i, row in enumerate(retired) if row[0] == "retired_rel_batch") < min(
             i for i, row in enumerate(retired) if row[0] == "retired_node_batch"
         )
+        evidence.add("retirement_assertions", relationship_batches=len(rel_batches),
+                     node_batches=len(node_batches), relationships_removed=sum(row[2] for row in rel_batches),
+                     nodes_removed=sum(row[2] for row in node_batches), edge_first=True, bound=100)
         _diagnostic(
             "bounded_retirement",
             phase,
@@ -650,7 +801,14 @@ async def test_supervised_thousand_event_rebuild_calibration(
         )
         target_graph = engine._graph
         assert isinstance(target_graph, Neo4jGraphStore)
-        assert await _graph_digest(target_graph) == expected
+        async with _executor(target_graph)._driver.session(database="neo4j") as native:
+            old_nodes = await native.run(f"MATCH (n:`{source_label}`) RETURN count(n) AS c")
+            old_zero = int((await old_nodes.single())["c"])
+            evidence.add("retired_old_zero", label=source_label, database="neo4j", nodes=old_zero)
+            assert old_zero == 0
+        evidence.add("active_route", route=asdict(route_after))
+        assert await _record_graph_oracle(evidence, "post_rebuild", target_graph, expected) == expected
+        await _record_offsets(evidence, "after_rebuild", engine)
         foreign_after = Neo4jGraphStore(
             DriverExecutor(
                 _executor(target_graph)._driver,
@@ -659,7 +817,7 @@ async def test_supervised_thousand_event_rebuild_calibration(
                 rel_type=_owned_rel(f"{scratch.deployment_id}-foreign", "active"),
             )
         )
-        assert await _graph_digest(foreign_after) == foreign_before
+        assert await _record_foreign(evidence, "after_rebuild", foreign_after) == foreign_before
     finally:
         await engine.stop()
 
@@ -670,8 +828,22 @@ async def test_supervised_thousand_event_rebuild_calibration(
         reopened_graph = reopened._graph
         reopened_storage = reopened._storage
         assert isinstance(reopened_graph, Neo4jGraphStore) and reopened_storage is not None
-        assert await _graph_digest(reopened_graph) == expected
+        assert await _record_graph_oracle(evidence, "after_reopen", reopened_graph, expected) == expected
+        await _record_offsets(evidence, "after_reopen", reopened)
+        reopened_route = await reopened_storage.graph_routes().active_route(scratch.deployment_id)
+        evidence.add("reopened_route", route=asdict(reopened_route) if reopened_route else None)
+        assert reopened_route == route_after
+        reopened_foreign = Neo4jGraphStore(
+            DriverExecutor(
+                _executor(reopened_graph)._driver,
+                database="neo4j",
+                node_label=_owned_label(f"{scratch.deployment_id}-foreign", "active"),
+                rel_type=_owned_rel(f"{scratch.deployment_id}-foreign", "active"),
+            )
+        )
+        assert await _record_foreign(evidence, "after_reopen", reopened_foreign) == foreign_before
         tail_text = f"Calibration tail {scratch.database}"
+        before_tail_seq = await reopened_storage.get_offset("graph")
         tail = await reopened.write(tail_text, namespace=namespace)
         await reopened._append_and_project(
             _link_event(
@@ -684,21 +856,31 @@ async def test_supervised_thousand_event_rebuild_calibration(
         )
         assert await reopened_graph.node_count() == 250
         assert await reopened_graph.edge_count() == 752
+        assert await reopened_storage.get_record(tail.record_id) is not None
+        evidence.add("tail_present", record_id=tail.record_id, record_present=True,
+                     nodes=await reopened_graph.node_count(), edges=await reopened_graph.edge_count(),
+                     graph_offset=await reopened_storage.get_offset("graph"))
         await reopened.forget(tail.record_id, namespace=namespace, hard=True)
         assert await reopened_storage.get_record(tail.record_id) is None
-        assert await _graph_digest(reopened_graph) == expected
-        reopened_foreign = Neo4jGraphStore(
-            DriverExecutor(
-                _executor(reopened_graph)._driver,
-                database="neo4j",
-                node_label=_owned_label(f"{scratch.deployment_id}-foreign", "active"),
-                rel_type=_owned_rel(f"{scratch.deployment_id}-foreign", "active"),
-            )
-        )
-        assert await _graph_digest(reopened_foreign) == foreign_before
+        assert await _record_graph_oracle(evidence, "after_tail_erasure", reopened_graph, expected) == expected
+        tail_events = await reopened_storage.read_events(before_tail_seq, 1000)
+        assert any(event.kind is EventKind.FORGET for event in tail_events)
+        assert all(tail_text not in json.dumps(event.payload) for event in tail_events)
+        evidence.add("tail_erased", record_id=tail.record_id, record_absent=True,
+                     event_kinds=[event.kind.value for event in tail_events],
+                     forget_present=True, payload_redacted=True,
+                     before_tail_seq=before_tail_seq,
+                     graph_offset=await reopened_storage.get_offset("graph"))
+        await _record_offsets(evidence, "after_tail_erasure", reopened)
+        assert await _record_foreign(evidence, "after_tail_erasure", reopened_foreign) == foreign_before
+        terminal = await reopened_storage.graph_routes().get_rebuild(route_after.proof_id)
+        assert terminal is not None
+        evidence.add("terminal_journal", operation=asdict(terminal))
+        assert terminal.state == "cleaned"
         _diagnostic("reopen_tail_erasure_sibling", phase, nodes=249, edges=751)
     finally:
         await reopened.stop()
+    evidence.add("test_body_checks_complete", cleanup_pending=True)
 
 
 @pytest.mark.skipif(
@@ -707,11 +889,14 @@ async def test_supervised_thousand_event_rebuild_calibration(
 )
 @pytest.mark.asyncio
 async def test_scale_public_rebuild_from_canonical_source(
-    scale_scratch: Any, monkeypatch: pytest.MonkeyPatch
+    scale_evidence: Evidence, scale_scratch: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    evidence = scale_evidence
     scratch = scale_scratch
     namespace = f"rm165/{scratch.database}"
     expected = _expected_digest(NODES, namespace)
+    evidence.add("expected_oracle", digest=expected, namespace=namespace, nodes=NODES, edges=EDGES)
+
     engine: Engine = scratch.engine()
     await engine.start()
     try:
@@ -720,6 +905,7 @@ async def test_scale_public_rebuild_from_canonical_source(
         assert storage is not None and isinstance(graph, Neo4jGraphStore)
         source_route = await storage.graph_routes().active_route(scratch.deployment_id)
         assert source_route is not None and source_route.generation_id == "active"
+        evidence.add("source_route", route=asdict(source_route))
 
         foreign = Neo4jGraphStore(
             DriverExecutor(
@@ -742,7 +928,7 @@ async def test_scale_public_rebuild_from_canonical_source(
                 {"weight": 0.5, "reason": "foreign-control"},
             )
         )
-        foreign_before = await _graph_digest(foreign)
+        foreign_before = await _record_foreign(evidence, "before_rebuild", foreign)
         assert foreign_before["nodes_count"] == 2 and foreign_before["edges_count"] == 1
 
         # Actual projector equivalence is proven before any bulk source or graph seed.
@@ -784,6 +970,9 @@ async def test_scale_public_rebuild_from_canonical_source(
             )
         )
         assert last is not None and last.seq == NODES + 1 + EDGES + 1
+        evidence.add("canonical_source", appended=appended_count, source_head=last.seq,
+                     sacrificial_record_id=sacrificial,
+                     first_kind=EventKind.WRITE.value, last_kind=EventKind.LINK.value)
         _diagnostic("canonical_append_complete", append_started, appended=appended_count)
         await storage.assert_full_event_history()
         assert (await storage.read_events(0, 1))[0].kind is EventKind.WRITE
@@ -823,51 +1012,21 @@ async def test_scale_public_rebuild_from_canonical_source(
         phase = time.perf_counter()
         await engine.forget(sacrificial, namespace=namespace, hard=True)
         assert await storage.get_record(sacrificial) is None
-        assert await _graph_digest(graph) == expected
+        pre_rebuild = await _record_graph_oracle(evidence, "pre_rebuild_after_erasure", graph, expected)
+        assert pre_rebuild == expected
         assert await storage.get_offset("records") >= last.seq
         assert await storage.get_offset("graph") >= last.seq
+        evidence.add("sacrificial_erasure", record_absent=True,
+                     graph_offset=await storage.get_offset("graph"),
+                     records_offset=await storage.get_offset("records"))
+        await _record_offsets(evidence, "before_rebuild", engine)
         _diagnostic("pre_rebuild_erasure_oracle", phase, nodes=NODES, edges=EDGES)
 
         source_label = _owned_label(scratch.deployment_id, source_route.generation_id)
-        retired: list[tuple[str, int, int]] = []
-        original_run = DriverExecutor.run
-        route_port = engine._graph_routes
-        assert route_port is not None
-        route_type = type(route_port)
-        original_save = route_type.save_rebuild
         replay_started = time.perf_counter()
-        last_reported_cursor = 0
-
-        async def observe_save(port: Any, operation: Any, *, expected_revision: int | None) -> None:
-            nonlocal last_reported_cursor
-            await original_save(port, operation, expected_revision=expected_revision)
-            cursor = operation.target_cursor_seq
-            if cursor - last_reported_cursor >= 1000 or (
-                cursor == operation.source_head_seq and cursor != last_reported_cursor
-            ):
-                last_reported_cursor = cursor
-                _diagnostic(
-                    "replay_cursor_committed",
-                    replay_started,
-                    cursor=cursor,
-                    head=operation.source_head_seq,
-                )
-
-        async def observe_retirement(
-            executor: DriverExecutor, op: str, params: Any
-        ) -> list[dict[str, Any]]:
-            rows = await original_run(executor, op, params)
-            if executor._fmt["N"] == source_label and op in {
-                "retired_rel_batch",
-                "retired_node_batch",
-            }:
-                retired.append((op, int(params["limit"]), int(rows[0]["c"])))
-            return rows
-
-        with monkeypatch.context() as patch:
-            patch.setattr(DriverExecutor, "run", observe_retirement)
-            patch.setattr(route_type, "save_rebuild", observe_save)
-            counts = await engine.rebuild()
+        counts, retired = await _observed_public_rebuild(
+            engine, scratch, source_route, evidence, monkeypatch
+        )
         _diagnostic("public_rebuild", replay_started, replayed=counts["graph"])
         assert counts["graph"] >= NODES + EDGES + 2
         rel_batches = [row for row in retired if row[0] == "retired_rel_batch"]
@@ -879,18 +1038,28 @@ async def test_scale_public_rebuild_from_canonical_source(
         assert max(i for i, row in enumerate(retired) if row[0] == "retired_rel_batch") < min(
             i for i, row in enumerate(retired) if row[0] == "retired_node_batch"
         )
+        evidence.add("retirement_assertions", relationship_batches=len(rel_batches),
+                     node_batches=len(node_batches), relationships_removed=sum(row[2] for row in rel_batches),
+                     nodes_removed=sum(row[2] for row in node_batches), edge_first=True,
+                     bound=100)
         target_graph = engine._graph
         assert isinstance(target_graph, Neo4jGraphStore)
         async with _executor(target_graph)._driver.session(database="neo4j") as native:
             old_nodes = await native.run(f"MATCH (n:`{source_label}`) RETURN count(n) AS c")
-            assert int((await old_nodes.single())["c"]) == 0
+            old_zero = int((await old_nodes.single())["c"])
+            evidence.add("retired_old_zero", label=source_label, database="neo4j", nodes=old_zero)
+            assert old_zero == 0
         target_storage = engine._storage
         assert target_storage is not None
         route = await target_storage.graph_routes().active_route(scratch.deployment_id)
         assert route is not None and route.generation_id != source_route.generation_id
         scratch.generations.add(route.generation_id)
-        assert await _graph_digest(target_graph) == expected
+        evidence.add("active_route", route=asdict(route))
+        target_actual = await _record_graph_oracle(evidence, "post_rebuild", target_graph, expected)
+        assert target_actual == expected
+        await _record_offsets(evidence, "after_rebuild", engine)
         assert await target_storage.get_record(sacrificial) is None
+        evidence.add("sacrificial_after_rebuild", record_absent=True)
         foreign_after = Neo4jGraphStore(
             DriverExecutor(
                 _executor(target_graph)._driver,
@@ -899,7 +1068,8 @@ async def test_scale_public_rebuild_from_canonical_source(
                 rel_type=_owned_rel(f"{scratch.deployment_id}-foreign", "active"),
             )
         )
-        assert await _graph_digest(foreign_after) == foreign_before
+        foreign_after_actual = await _record_foreign(evidence, "after_rebuild", foreign_after)
+        assert foreign_after_actual == foreign_before
         _diagnostic("target_and_sibling_oracle", replay_started, nodes=NODES, edges=EDGES)
     finally:
         await engine.stop()
@@ -911,9 +1081,13 @@ async def test_scale_public_rebuild_from_canonical_source(
         reopened_graph = reopened._graph
         reopened_storage = reopened._storage
         assert isinstance(reopened_graph, Neo4jGraphStore) and reopened_storage is not None
-        assert await _graph_digest(reopened_graph) == expected
+        reopened_actual = await _record_graph_oracle(evidence, "after_reopen", reopened_graph, expected)
+        assert reopened_actual == expected
+        await _record_offsets(evidence, "after_reopen", reopened)
         assert await reopened_storage.get_record(sacrificial) is None
-        assert await reopened_storage.graph_routes().active_route(scratch.deployment_id) == route
+        reopened_route = await reopened_storage.graph_routes().active_route(scratch.deployment_id)
+        evidence.add("reopened_route", route=asdict(reopened_route) if reopened_route else None)
+        assert reopened_route == route
         reopened_foreign = Neo4jGraphStore(
             DriverExecutor(
                 _executor(reopened_graph)._driver,
@@ -922,7 +1096,8 @@ async def test_scale_public_rebuild_from_canonical_source(
                 rel_type=_owned_rel(f"{scratch.deployment_id}-foreign", "active"),
             )
         )
-        assert await _graph_digest(reopened_foreign) == foreign_before
+        reopened_foreign_actual = await _record_foreign(evidence, "after_reopen", reopened_foreign)
+        assert reopened_foreign_actual == foreign_before
         tail_text = f"Post-reopen hard-erasure tail {scratch.database}"
         before_tail_seq = await reopened_storage.get_offset("graph")
         tail = await reopened.write(tail_text, namespace=namespace)
@@ -938,13 +1113,29 @@ async def test_scale_public_rebuild_from_canonical_source(
         assert await reopened_storage.get_record(tail.record_id) is not None
         assert await reopened_graph.node_count() == NODES + 1
         assert await reopened_graph.edge_count() == EDGES + 1
+        evidence.add("tail_present", record_id=tail.record_id, record_present=True,
+                     nodes=await reopened_graph.node_count(), edges=await reopened_graph.edge_count(),
+                     graph_offset=await reopened_storage.get_offset("graph"))
         await reopened.forget(tail.record_id, namespace=namespace, hard=True)
         assert await reopened_storage.get_record(tail.record_id) is None
-        assert await _graph_digest(reopened_graph) == expected
+        tail_erased_actual = await _record_graph_oracle(evidence, "after_tail_erasure", reopened_graph, expected)
+        assert tail_erased_actual == expected
         tail_events = await reopened_storage.read_events(before_tail_seq, 1000)
         assert any(event.kind is EventKind.FORGET for event in tail_events)
         assert all(tail_text not in json.dumps(event.payload) for event in tail_events)
-        assert await _graph_digest(reopened_foreign) == foreign_before
+        evidence.add("tail_erased", record_id=tail.record_id, record_absent=True,
+                     event_kinds=[str(event.kind.value) for event in tail_events],
+                     forget_present=True, payload_redacted=True,
+                     before_tail_seq=before_tail_seq,
+                     graph_offset=await reopened_storage.get_offset("graph"))
+        await _record_offsets(evidence, "after_tail_erasure", reopened)
+        tail_foreign_actual = await _record_foreign(evidence, "after_tail_erasure", reopened_foreign)
+        assert tail_foreign_actual == foreign_before
+        terminal = await reopened_storage.graph_routes().get_rebuild(route.proof_id)
+        assert terminal is not None
+        evidence.add("terminal_journal", operation=asdict(terminal))
+        assert terminal.state == "cleaned"
         _diagnostic("reopen_tail_erasure_sibling", phase, nodes=NODES, edges=EDGES)
     finally:
         await reopened.stop()
+    evidence.add("test_body_checks_complete", cleanup_pending=True)
