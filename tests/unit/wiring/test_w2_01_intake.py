@@ -386,7 +386,7 @@ async def test_facts_ready_only_after_the_window_is_closed_and_derived(
         # the receipt must not
         assert (await gw.status(iid)).readiness.facts == "pending"
         await eng.flush_windows(NS, final=True)
-        intent = await gw.status(iid)
+        intent = await gw.status(iid, timeout=1.0)
         assert intent.readiness.facts == "ready"
         assert intent.status().layers["L1"] == "done"
         # persisted and monotone: a later status call cannot move it back
