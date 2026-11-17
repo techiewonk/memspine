@@ -29,7 +29,7 @@ from memspine.memories.prospective.triggers import _is_goal_relation, fired_watc
 from memspine.observability.logging import EVENT_DECAY_TRANSITION, get_logger
 from memspine.store.events import EventKind, MemoryEvent
 from memspine.store.goal_contracts import ClaimEndpointRef, GoalWatchTrigger
-from memspine.store.records import MemoryRecord, RecordStatus, SourceInfo
+from memspine.store.records import MemoryRecord, RecordFingerprint, RecordStatus, SourceInfo
 
 __all__ = ["ProspectiveMemory", "make_watch_record"]
 
@@ -83,21 +83,23 @@ def make_watch_record(
         raise ConflictError("a watch takes ONE trigger — due_at, watched target, or goal, not both")
     if due_at is not None and due_at.tzinfo is None:
         raise ConflictError("due_at must be timezone-aware (naive datetimes are ambiguous)")
-    return MemoryRecord(
+    watch = MemoryRecord(
         namespace=namespace,
         memory_type="prospective",
         content=content,
         entity=entity,
         attribute=attribute,
-        **(
-            {"fingerprint": {"goal_watch": GoalWatchTrigger(goal=goal)}} if goal is not None else {}
-        ),
         # Bi-temporal reuse (ADR-016): the due time IS the record's
         # valid_from — "becomes relevant at". Target watches are relevant now.
         valid_from=due_at if due_at is not None else recorded_at or datetime.now(UTC),
         recorded_at=recorded_at or datetime.now(UTC),
         source=source or SourceInfo(role="user"),
     )
+    if goal is not None:
+        return watch.model_copy(
+            update={"fingerprint": RecordFingerprint(goal_watch=GoalWatchTrigger(goal=goal))}
+        )
+    return watch
 
 
 class ProspectiveMemory(BaseMemory):

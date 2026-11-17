@@ -15,7 +15,6 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from memspine.derive.write import write_derived
 from memspine.exceptions import ConflictError
 from memspine.schemas.durable.assessment import Assessment, Support
 from memspine.schemas.durable.common import Provenance
@@ -24,7 +23,7 @@ from memspine.schemas.durable.identity import AssertionKey, occurrence_id, write
 from memspine.schemas.durable.semantic import SemanticEnvelope
 from memspine.schemas.durable.temporal import TimeAxes
 from memspine.semantics.lifecycle import LifecycleState
-from memspine.semantics.registry import RoleBindingCheck, load_builtin_registry
+from memspine.semantics.registry import QualifierValue, RoleBindingCheck, load_builtin_registry
 from memspine.store.events import canonical_payload
 from memspine.store.goal_contracts import (
     ClaimEndpointRef,
@@ -94,12 +93,18 @@ def _endpoint(record: MemoryRecord) -> ClaimEndpointRef:
 
 async def _fresh(eng: Any, storage: Any) -> bool:
     """Fail closed when another Engine committed a change not yet projected."""
-    return await storage.get_offset("records") >= await storage.event_head_seq()
+    offset = await storage.get_offset("records")
+    head = await storage.event_head_seq()
+    return isinstance(offset, int) and isinstance(head, int) and offset >= head
 
 
 async def _eligible(eng: Any, storage: Any, record_id: str, ns: str) -> MemoryRecord:
     record = await storage.get_record(record_id)
-    if record is None or record.namespace != ns or record.status is not RecordStatus.ACTIVATED:
+    if (
+        not isinstance(record, MemoryRecord)
+        or record.namespace != ns
+        or record.status is not RecordStatus.ACTIVATED
+    ):
         raise ConflictError(_MISSING)
     if record.quarantined or record.instruction_flag or not visible_id(eng, record_id):
         raise ConflictError(_MISSING)
@@ -169,7 +174,12 @@ def _registry_valid(env: SemanticEnvelope) -> Any:
             amount=typing.amount,
             role_names=[b.role_name for b in env.role_bindings],
             context=getattr(typing, "property_context", None),
-            qualifiers={k: v for k, v in env.qualifiers.items()},
+            qualifiers={
+                key: QualifierValue(
+                    kind=value.kind, text=value.text, amount=value.amount, flag=value.flag
+                )
+                for key, value in env.qualifiers.items()
+            },
         )
         # Role checks are performed by the registry against the typed slot and
         # evidence role; the source walker below checks each pinned citation.
@@ -412,9 +422,10 @@ async def record_fulfilment(
             existing = await storage.get_record(carrier_id)
             if existing is not None or not visible_id(engine, carrier_id):
                 if (
-                    existing is not None
+                    isinstance(existing, MemoryRecord)
                     and await _proof_valid(engine, storage, existing, ns, goal)
-                    and existing.fingerprint.goal_fulfilment.request_digest == request_digest
+                    and (existing_proof := existing.fingerprint.goal_fulfilment) is not None
+                    and existing_proof.request_digest == request_digest
                 ):
                     return existing
                 raise ConflictError("goal fulfilment identity already used or erased")
@@ -426,7 +437,10 @@ async def record_fulfilment(
                 dst=event.occurrence_id,
                 kind="goal_fulfilment",
             )
-            scope = _envelope(g).scope
+            goal_envelope = _envelope(g)
+            if goal_envelope is None:
+                raise ConflictError(_MISSING)
+            scope = goal_envelope.scope
             evidence = [
                 Evidence(
                     role="support",
@@ -491,7 +505,16 @@ async def record_fulfilment(
                 for k, v in proof_material.items()
             }
             proof = GoalFulfilmentProof(
-                **proof_material,
+                kind="explicit_goal_fulfilment",
+                format_version=1,
+                goal=goal,
+                event=event,
+                relationship_support=citations,
+                dependencies=deps,
+                asserted_by=actor,
+                request_digest=request_digest,
+                carrier_record_id=carrier_id,
+                carrier_envelope_sha256=_sha(env_json),
                 proof_digest=_sha({"domain": "memspine.goal_fulfilment.proof.v1", **proof_data}),
             )
             record = MemoryRecord(
@@ -507,19 +530,18 @@ async def record_fulfilment(
                 fingerprint=RecordFingerprint(envelope=env_json, goal_fulfilment=proof),
                 trust=trust,
             )
-            written = await write_derived(
-                engine,
+            written = await engine._write_derived(
                 storage,
                 ns,
                 record,
                 "summary",
                 actor,
                 parents=parent_ids,
-                roles={p: "member" for p in parent_ids},
                 trust_cap=[trust],
                 site="goal_fulfilment",
             )
-            return await storage.get_record(written.record_id) or written
+            stored = await storage.get_record(written.record_id)
+            return stored if isinstance(stored, MemoryRecord) else written
 
 
 async def _proof_valid(
@@ -594,7 +616,8 @@ async def _proof_valid(
             return False
         goal_env = _envelope(g)
         if (
-            env.scope != goal_env.scope
+            goal_env is None
+            or env.scope != goal_env.scope
             or env.write_id != write_id(env.scope, proof.request_digest, 0, _CONTENT)
             or env.occurrence_id != occurrence_id(proof.request_digest, parents, env.assertion_key)
         ):
@@ -654,7 +677,20 @@ async def _goal_state_held(engine: Any, goal_record_id: str, ns: str) -> GoalSta
             valid.append(relation)
     valid.sort(key=lambda r: (r.recorded_at, r.record_id))
     ids = tuple(r.record_id for r in valid)
-    events = tuple(sorted({r.fingerprint.goal_fulfilment.event.record_id for r in valid}))
+    events = tuple(
+        sorted(
+            {
+                proof.event.record_id
+                for relation in valid
+                if (proof := relation.fingerprint.goal_fulfilment) is not None
+            }
+        )
+    )
+    known_times = [
+        env.known_at
+        for relation in valid
+        if (env := _envelope(relation)) is not None and env.known_at is not None
+    ]
     return GoalStateView(
         goal_record_id=goal_record_id,
         goal_occurrence_id=ref.occurrence_id,
@@ -664,7 +700,7 @@ async def _goal_state_held(engine: Any, goal_record_id: str, ns: str) -> GoalSta
         else None,
         fulfilment_record_ids=ids,
         event_record_ids=events,
-        relation_known_at=min((_envelope(r).known_at for r in valid), default=None),
+        relation_known_at=min(known_times, default=None),
         reason="explicit_fulfilment" if valid else "not_achieved",
     )
 

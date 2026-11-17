@@ -30,7 +30,7 @@ NS = "rm60/alice"
 T0 = datetime(2026, 11, 17, 3, tzinfo=UTC)
 
 
-def _engine(path: str = ":memory:", mode: str = "full") -> Engine:
+def _engine(path: str = ":memory:", mode: str = "full", *, lineage: bool = False) -> Engine:
     return Engine(
         template="core",
         dotenv_path=None,
@@ -39,6 +39,7 @@ def _engine(path: str = ":memory:", mode: str = "full") -> Engine:
         event_log={"mode": mode},
         memories={"episodic": {"enabled": True}, "prospective": {"enabled": True}},
         read={"hybrid": False},
+        **({"write": {"lineage_table": True}} if lineage else {}),
     )
 
 
@@ -51,6 +52,55 @@ async def _deposit(engine: Engine, record: MemoryRecord) -> None:
             payload={"record": record.model_dump(mode="json")},
         )
     )
+
+
+@pytest.mark.parametrize("lineage", [False, True])
+async def test_governed_derived_write_preserves_conjunctive_parents(lineage: bool) -> None:
+    engine = _engine(lineage=lineage)
+    await engine.start()
+    try:
+        engine._clock = lambda: T0
+        raw = MemoryRecord(
+            record_id="raw-derived-door",
+            namespace=NS,
+            memory_type="episodic",
+            content="The visit fulfilled the stated goal.",
+            source=SourceInfo(role="user", principal="alice"),
+            trust=0.7,
+        )
+        goal = _claim("goal-derived-door", raw, "has_goal", "planned")
+        event = _claim("event-derived-door", raw, "visited", "asserted")
+        for record in (raw, goal, event):
+            await _deposit(engine, record)
+        relation = await record_fulfilment(
+            engine,
+            namespace=NS,
+            goal=await claim_reference(engine, goal.record_id, namespace=NS),
+            event=await claim_reference(engine, event.record_id, namespace=NS),
+            relationship_support=[
+                RelationshipCitation(
+                    source=await source_reference(engine, raw.record_id, namespace=NS),
+                    start=0,
+                    end=9,
+                )
+            ],
+            actor="host:alice",
+        )
+        parents = {raw.record_id, goal.record_id, event.record_id}
+        assert set(relation.source.parents) == parents
+        assert relation.trust <= raw.trust
+        assert (await goal_state(engine, goal.record_id, namespace=NS)).achieved
+        edges = await engine._require_started().lineage_parents([relation.record_id])
+        if lineage:
+            assert {
+                (edge.parent, edge.role, edge.parent_version) for edge in edges[relation.record_id]
+            } == {(parent, "member", 1) for parent in parents}
+            assert relation.fingerprint.derivation is not None
+        else:
+            assert not edges.get(relation.record_id)
+        assert relation.layer == "L5"
+    finally:
+        await engine.stop()
 
 
 def _claim(rid: str, source: MemoryRecord, predicate: str, modality: str) -> MemoryRecord:
@@ -171,6 +221,7 @@ async def test_explicit_relation_only_and_idempotent_watch() -> None:
         assert source.content not in relation.model_dump_json()
         proof = relation.fingerprint.goal_fulfilment
         assert GoalFulfilmentProof.model_validate_json(proof.model_dump_json()) == proof
+        assert {"kind", "format_version"} <= proof.model_dump(exclude_unset=True).keys()
         assert not await _proof_valid(
             engine,
             engine._require_started(),

@@ -69,6 +69,26 @@ def test_legacy_fingerprint_serialization_has_no_new_nulls() -> None:
     assert source_binding(record).binding_hash == "86c08c147b9bb263"
 
 
+def test_legacy_watch_keeps_fingerprint_unset() -> None:
+    when = datetime(2026, 1, 1, tzinfo=UTC)
+    watch = make_watch_record("tenant", "Remind me", due_at=when, recorded_at=when)
+    assert "fingerprint" not in watch.model_fields_set
+    assert "fingerprint" not in watch.model_dump(mode="json", exclude_unset=True)
+    expected = MemoryRecord(
+        namespace="tenant",
+        memory_type="prospective",
+        content="Remind me",
+        entity=None,
+        attribute=None,
+        valid_from=when,
+        recorded_at=when,
+        source=SourceInfo(role="user"),
+    )
+    assert canonical_payload(watch.model_dump(mode="json", exclude_unset=True)) == (
+        canonical_payload(expected.model_dump(mode="json", exclude_unset=True))
+    )
+
+
 def test_raw_source_ref_round_trips() -> None:
     ref = SourceSnapshotRef(
         namespace="tenant",
