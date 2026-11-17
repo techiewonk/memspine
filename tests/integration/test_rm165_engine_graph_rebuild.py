@@ -7,9 +7,7 @@ database and deployment-derived Neo4j labels; teardown touches those labels only
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import json
-import re
 import uuid
 from collections.abc import Iterator
 from dataclasses import replace
@@ -24,6 +22,13 @@ from rm165_owned_launcher import (
     require_pin,
     require_state,
     select_launcher,
+)
+from rm165_physical_fixture import (
+    cleanup_allowlist,
+    cleanup_scope,
+    open_registered_target,
+    register_generation,
+    register_journal_payload,
 )
 
 from memspine import Engine
@@ -60,6 +65,8 @@ class _Scratch:
         self.mongo_port = mongo_port
         self.data_dir = data_dir
         self.generations = {"active"}
+        self.generation_operations: dict[str, str | None] = {"active": None}
+        self.manual_scopes: set[tuple[str, str]] = set()
         self.operation_ids: set[str] = set()
         self.owned_identity: OwnedIdentity | None = None
         self.records_provider = "mongodb"
@@ -129,23 +136,17 @@ def scratch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[_Scratc
         with MongoClient(target.mongo_url, serverSelectionTimeoutMS=3000) as admin:
             journal = admin[target.database]["graph_rebuilds"].find({}, {"payload": 1})
             for row in journal:
-                payload = row.get("payload")
-                if isinstance(payload, dict) and isinstance(
-                    payload.get("target_generation_id"), str
-                ):
-                    target.generations.add(payload["target_generation_id"])
-            admin.drop_database(target.database)
+                register_journal_payload(target, row.get("payload"))
+            scopes = cleanup_allowlist(target)
         with GraphDatabase.driver(
             f"bolt://127.0.0.1:{neo4j_port}", auth=("neo4j", str(state["password"]))
         ) as driver:
             with driver.session(database="neo4j") as session:
-                for generation in target.generations:
-                    scope = hashlib.sha256(
-                        f"{target.deployment_id}:graph:{generation}".encode()
-                    ).hexdigest()[:24]
-                    label = f"MemNode_{scope}"
-                    assert re.fullmatch(r"MemNode_[0-9a-f]{24}", label)
-                    session.run(f"MATCH (n:`{label}`) DETACH DELETE n").consume()
+                for scope in scopes:
+                    cleanup_scope(session, scope, scopes)
+        cleanup_client: Any = MongoClient(target.mongo_url, serverSelectionTimeoutMS=3000)
+        with cleanup_client:
+            cleanup_client.drop_database(target.database)
 
 
 def _owned_postgres(expected: OwnedIdentity | None = None) -> tuple[int, str, str, str]:
@@ -165,9 +166,8 @@ def backend_scratch(
     original_open_target = graph_rebuild._open_target
 
     async def track_private_target(engine: Engine, operation: Any) -> Any:
-        scratch.generations.add(operation.target_generation_id)
         scratch.operation_ids.add(operation.operation_id)
-        return await original_open_target(engine, operation)
+        return await open_registered_target(scratch, engine, operation, original_open_target)
 
     monkeypatch.setattr(graph_rebuild, "_open_target", track_private_target)
     backend = request.param
@@ -285,7 +285,7 @@ async def test_public_rebuild_replays_canonical_log_into_new_neo4j_generation(
         assert target_storage is not None
         target_route = await target_storage.graph_routes().active_route(scratch.deployment_id)
         assert target_route is not None and target_route.generation_id != source_route.generation_id
-        scratch.generations.add(target_route.generation_id)
+        register_generation(scratch, target_route.generation_id, target_route.proof_id)
         assert await _snapshot(engine, namespace) == before
         assert erased.record_id not in {
             record.record_id for record in await engine.retrieve(namespace)
@@ -406,7 +406,7 @@ async def test_parallel_public_read_finishes_on_old_graph_before_rebuild_teardow
             assert target_storage is not None
             target = await target_storage.graph_routes().active_route(scratch.deployment_id)
             assert target is not None and target.generation_id != source.generation_id
-            scratch.generations.add(target.generation_id)
+            register_generation(scratch, target.generation_id, target.proof_id)
     finally:
         release_children.set()
         for task in (read_task, rebuild_task):
@@ -467,7 +467,7 @@ async def test_hard_forget_waits_for_retained_source_reader(
             await second.start()
             target = second._graph_route
             assert target is not None and target.generation_id != old_route.generation_id
-            scratch.generations.add(target.generation_id)
+            register_generation(scratch, target.generation_id, target.proof_id)
             with pytest.raises(ConfigError, match="live readers|erasure is pending"):
                 await second.forget(secret.record_id, namespace=namespace, hard=True)
             release.set()
@@ -564,7 +564,7 @@ async def test_hard_forget_covers_populated_failed_private_target(
             operation = args[2]
             result = await original_replay(*args)
             target_operations.append(result)
-            scratch.generations.add(operation.target_generation_id)
+            register_generation(scratch, operation.target_generation_id, operation.operation_id)
             target_graph = args[1]._store
             before = await target_graph._run("verification_nodes_page", after=None, limit=500)
             assert any(row["value"].get("id") == secret.record_id for row in before)
@@ -677,7 +677,7 @@ async def test_activation_commit_then_response_error_reopens_active_journal(
         assert recovered is not None
         target = await recovered.graph_routes().active_route(scratch.deployment_id)
         assert target is not None and target.generation_id != source.generation_id
-        scratch.generations.add(target.generation_id)
+        register_generation(scratch, target.generation_id, target.proof_id)
         assert await _snapshot(engine, namespace) == before
         journal = await recovered.graph_routes().get_rebuild(target.proof_id)
         assert journal is not None and journal.state in {"active", "cleaned"}

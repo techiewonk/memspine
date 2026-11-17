@@ -7,6 +7,7 @@ import json
 from dataclasses import asdict, replace
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
@@ -17,7 +18,7 @@ from memspine.services.storage.graph_rebuild_port import (
 from memspine.store.events import EventKind
 
 
-def _module():
+def _module() -> Any:
     path = Path(__file__).resolve().parents[1] / "integration" / "rm165_scale_evidence.py"
     spec = importlib.util.spec_from_file_location("rm165_scale_evidence", path)
     assert spec and spec.loader
@@ -104,15 +105,17 @@ def test_proof_preimage_matches_production_formula() -> None:
     assert module.proof_sha256({**preimage, "lost_count": 0}) != module.proof_sha256(preimage)
 
 
-def _complete_trace(module, profile: str = "full") -> list[dict[str, object]]:
+def _complete_trace(module: Any, profile: str = "full") -> list[dict[str, object]]:
     full = profile == "full"
     nodes, edges = (39_999, 120_000) if full else (249, 751)
     appended, head = (160_001, 160_005) if full else (1000, 1000)
     pre_phase = "pre_rebuild_after_erasure" if full else "pre_rebuild"
     deployment = "owned-scale"
-    source_label = module._owned_label(deployment, "active")
-    target_label = module._owned_label(deployment, "target")
+    source_label = module._route_label(deployment, "active")
+    target_label = module._route_label(deployment, "target")
     foreign_label = module._owned_label(deployment + "-foreign", "active")
+    control_label = module._owned_label(deployment, "control")
+    control_seed_label = module._owned_label(deployment, "control_seed")
     normalized = {"nodes_count": nodes, "nodes_sha256": "a" * 64,
                   "edges_count": edges, "edges_sha256": "b" * 64}
     production = {"nodes_count": nodes, "nodes_sha256": "c" * 64,
@@ -164,8 +167,32 @@ def _complete_trace(module, profile: str = "full") -> list[dict[str, object]]:
         rows.append({"kind": "journal_state", "operation": asdict(operation),
                      "expected_revision": previous})
     for role, label in (("source", source_label), ("target", target_label)):
-        rows.append({"kind": "production_verification_digest", "role": role, "actual": production,
-                     "label": label, "database": "neo4j"})
+        physical = "active" if role == "source" else "graph.primary:target"
+        rows.append(
+            {
+                "kind": "production_verification_digest",
+                "role": role,
+                "actual": production,
+                "label": label,
+                "database": "neo4j",
+                "physical_scope": {
+                    "deployment_id": deployment,
+                    "operation_id": None if role == "source" else "op",
+                    "logical_generation": "active" if role == "source" else "target",
+                    "physical_generation": physical,
+                    "node_label": label,
+                    "relationship_type": label.replace("MemNode_", "MemRel_", 1),
+                    "database": "neo4j",
+                },
+                "bound_scope": {
+                    "deployment_id": deployment,
+                    "physical_generation": physical,
+                    "node_label": label,
+                    "relationship_type": label.replace("MemNode_", "MemRel_", 1),
+                    "database": "neo4j",
+                },
+            }
+        )
     rows += [
         {"kind": "journal_state", "operation": asdict(verified), "expected_revision": 4},
         {"kind": "loss_observation", "operation_id": "op", "lost_count": 1 if full else 0},
@@ -209,35 +236,147 @@ def _complete_trace(module, profile: str = "full") -> list[dict[str, object]]:
                      "actual": {"nodes_count": 2, "edges_count": 1}, "label": foreign_label,
                      "database": "neo4j"})
     rows += [
-        {"kind": "tail_present", "record_id": "tail", "record_present": True,
-         "nodes": nodes + 1, "edges": edges + 1, "graph_offset": head + 2},
-        {"kind": "graph_oracle", "phase": "after_tail_erasure", "expected": normalized,
-         "actual": normalized, "equal": True, "label": target_label, "database": "neo4j"},
-        {"kind": "tail_erased", "record_id": "tail", "record_absent": True,
-         "forget_present": True, "payload_redacted": True,
-         "event_kinds": [EventKind.WRITE.value, EventKind.LINK.value, EventKind.FORGET.value],
-         "before_tail_seq": head, "graph_offset": head + 4},
-        {"kind": "projector_offsets", "phase": "after_tail_erasure", "enabled": ["graph", "records"],
-         "offsets": {"graph": head + 4, "records": head + 4}, "canonical_head": head + 4},
-        {"kind": "foreign_oracle", "phase": "after_tail_erasure",
-         "actual": {"nodes_count": 2, "edges_count": 1}, "label": foreign_label,
-         "database": "neo4j"},
+        {
+            "kind": "tail_present",
+            "record_id": "tail",
+            "record_present": True,
+            "nodes": nodes + 1,
+            "edges": edges + 1,
+            "graph_offset": head + 2,
+        },
+        {
+            "kind": "graph_oracle",
+            "phase": "after_tail_erasure",
+            "expected": normalized,
+            "actual": normalized,
+            "equal": True,
+            "label": target_label,
+            "database": "neo4j",
+        },
+        {
+            "kind": "tail_erased",
+            "record_id": "tail",
+            "record_absent": True,
+            "forget_present": True,
+            "payload_redacted": True,
+            "event_kinds": [EventKind.WRITE.value, EventKind.LINK.value, EventKind.FORGET.value],
+            "before_tail_seq": head,
+            "graph_offset": head + 4,
+        },
+        {
+            "kind": "projector_offsets",
+            "phase": "after_tail_erasure",
+            "enabled": ["graph", "records"],
+            "offsets": {"graph": head + 4, "records": head + 4},
+            "canonical_head": head + 4,
+        },
+        {
+            "kind": "foreign_oracle",
+            "phase": "after_tail_erasure",
+            "actual": {"nodes_count": 2, "edges_count": 1},
+            "label": foreign_label,
+            "database": "neo4j",
+        },
         {"kind": "terminal_journal", "operation": asdict(terminal)},
         {"kind": "test_body_checks_complete", "cleanup_pending": True},
-        {"kind": "cleanup_complete", "owned_labels": [source_label, target_label, foreign_label],
-         "owned_labels_zero": True, "mongo_database_absent": True},
+        {
+            "kind": "cleanup_complete",
+            "owned_labels": [
+                source_label,
+                target_label,
+                foreign_label,
+                control_label,
+                control_seed_label,
+            ],
+            "physical_scopes": [
+                {
+                    "node_label": label,
+                    "relationship_type": label.replace("MemNode_", "MemRel_", 1),
+                    "deployment_id": deployment + "-foreign"
+                    if label == foreign_label
+                    else deployment,
+                    "logical_generation": ("active" if label == source_label else "target")
+                    if label in (source_label, target_label)
+                    else None,
+                    "physical_generation": (
+                        "active"
+                        if label in (source_label, foreign_label)
+                        else "graph.primary:target"
+                        if label == target_label
+                        else "control"
+                        if label == control_label
+                        else "control_seed"
+                    ),
+                    "operation_id": "op" if label == target_label else None,
+                    "provenance": "route_or_journal"
+                    if label in (source_label, target_label)
+                    else "manual",
+                    "database": "neo4j",
+                    "nodes": 0,
+                    "relationships": 0,
+                    "owned_indexes": 0,
+                    "owned_constraints": 0,
+                }
+                for label in (
+                    source_label,
+                    target_label,
+                    foreign_label,
+                    control_label,
+                    control_seed_label,
+                )
+            ],
+            "owned_labels_zero": True,
+            "mongo_database_absent": True,
+        },
     ]
     return rows
 
 
-def _write_trace(module, parent: Path, rows: list[dict[str, object]], profile: str = "full") -> Path:
+def _write_trace(
+    module: Any, parent: Path, rows: list[dict[str, object]], profile: str = "full"
+) -> Path:
     writer = module.Evidence(parent, profile=profile)
     writer._events.write_bytes(b"".join(
         (json.dumps({"schema_version": 1, "sequence": i, **row}) + "\n").encode()
         for i, row in enumerate(rows, 1)
     ))
     writer.finish()
-    return writer.run
+    return cast(Path, writer.run)
+
+
+@pytest.mark.parametrize(
+    "mutation, message",
+    [
+        ("missing_provenance", "provenance"),
+        ("wrong_provenance", "provenance"),
+        ("extra_reported_label", "cleanup"),
+        ("duplicate_reported_label", "cleanup"),
+        ("missing_checked_scope", "cleanup"),
+    ],
+)
+def test_cleanup_physical_ownership_evidence_is_exact(
+    tmp_path: Path,
+    mutation: str,
+    message: str,
+) -> None:
+    module = _module()
+    rows = _complete_trace(module, "calibration")
+    cleanup = cast(dict[str, Any], next(row for row in rows if row["kind"] == "cleanup_complete"))
+    scopes = cleanup["physical_scopes"]
+    labels = cleanup["owned_labels"]
+    if mutation == "missing_provenance":
+        for scope in scopes:
+            scope.pop("provenance")
+    elif mutation == "wrong_provenance":
+        scopes[0]["provenance"] = "manual"
+    elif mutation == "extra_reported_label":
+        labels.append("MemNode_" + "f" * 24)
+    elif mutation == "duplicate_reported_label":
+        labels.append(labels[0])
+    else:
+        scopes.pop()
+    with pytest.raises(ValueError, match=message):
+        module.validate_calibration(_write_trace(module, tmp_path, rows, "calibration"))
 
 
 def test_offline_scale_arithmetic_accepts_complete_trace(tmp_path: Path) -> None:

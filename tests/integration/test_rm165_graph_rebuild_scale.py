@@ -23,6 +23,17 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from rm165_physical_fixture import (
+    DigestObserver,
+    assert_bound_scope,
+    cleanup_allowlist,
+    cleanup_scope,
+    manual_scope,
+    open_registered_target,
+    register_generation,
+    register_journal_payload,
+    route_scope,
+)
 from rm165_scale_evidence import ENV, Evidence, prior_provenance, proof_preimage, proof_sha256
 
 from memspine import Engine
@@ -214,25 +225,6 @@ def _owned_rel(deployment: str, generation: str) -> str:
     return _owned_label(deployment, generation).replace("MemNode_", "MemRel_", 1)
 
 
-def _delete_owned_label(session: Any, label: str) -> None:
-    """Bound each Neo4j transaction even after a failed large scale assertion."""
-    assert re.fullmatch(r"MemNode_[0-9a-f]{24}", label)
-    while True:
-        row = session.run(
-            f"MATCH (n:`{label}`)-[r]-() WITH DISTINCT r LIMIT {PAGE} DELETE r RETURN count(r) AS c"
-        ).single()
-        if row is None or int(row["c"]) == 0:
-            break
-    while True:
-        row = session.run(
-            f"MATCH (n:`{label}`) WITH n LIMIT {PAGE} DELETE n RETURN count(n) AS c"
-        ).single()
-        if row is None or int(row["c"]) == 0:
-            break
-    session.run(f"DROP INDEX {label}_id IF EXISTS").consume()
-    session.run(f"DROP CONSTRAINT {label}_key IF EXISTS").consume()
-
-
 @pytest.fixture
 def scale_scratch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
@@ -262,16 +254,20 @@ def scale_scratch(
     monkeypatch.setenv("MEMSPINE_TEST_NEO4J_PASSWORD", str(state["password"]))
     suffix = uuid.uuid4().hex[:12]
     scratch = helpers._Scratch(f"rm165_scale_{suffix}", f"rm165-scale-{suffix}", owned[2], tmp_path)
-    scratch.generations.add("control")
-    scratch.generations.add("control_seed")
     foreign_deployment = f"{scratch.deployment_id}-foreign"
+    scratch.manual_scopes.update(
+        {
+            (scratch.deployment_id, "control"),
+            (scratch.deployment_id, "control_seed"),
+            (foreign_deployment, "active"),
+        }
+    )
     from memspine.providers import graph_rebuild
 
     original_open_target = graph_rebuild._open_target
 
     async def track_target(engine: Engine, operation: Any) -> Any:
-        scratch.generations.add(operation.target_generation_id)
-        return await original_open_target(engine, operation)
+        return await open_registered_target(scratch, engine, operation, original_open_target)
 
     monkeypatch.setattr(graph_rebuild, "_open_target", track_target)
     try:
@@ -281,36 +277,28 @@ def scale_scratch(
         mongo_client: Any = MongoClient(scratch.mongo_url, serverSelectionTimeoutMS=3000)
         with mongo_client as admin:
             for row in admin[scratch.database]["graph_rebuilds"].find({}, {"payload": 1}):
-                payload = row.get("payload")
-                if isinstance(payload, dict) and isinstance(
-                    payload.get("target_generation_id"), str
-                ):
-                    scratch.generations.add(payload["target_generation_id"])
+                register_journal_payload(scratch, row.get("payload"))
+        scopes = cleanup_allowlist(scratch)
         with GraphDatabase.driver(
             f"bolt://127.0.0.1:{owned[3]}", auth=("neo4j", str(state["password"]))
         ) as driver:
             with driver.session(database="neo4j") as session:
-                owned_labels = [
-                    _owned_label(scratch.deployment_id, generation)
-                    for generation in sorted(scratch.generations)
-                ]
-                owned_labels.append(_owned_label(foreign_deployment, "active"))
-                for generation in sorted(scratch.generations):
-                    _delete_owned_label(session, _owned_label(scratch.deployment_id, generation))
-                _delete_owned_label(session, _owned_label(foreign_deployment, "active"))
-                if evidence is not None:
-                    for label in owned_labels:
-                        row = session.run(f"MATCH (n:`{label}`) RETURN count(n) AS c").single()
-                        assert row is not None and int(row["c"]) == 0
+                checked_scopes = [cleanup_scope(session, scope, scopes) for scope in scopes]
+        owned_labels = [scope.node_label for scope in scopes]
         mongo_client = MongoClient(scratch.mongo_url, serverSelectionTimeoutMS=3000)
         with mongo_client as admin:
             admin.drop_database(scratch.database)
             if evidence is not None:
                 assert scratch.database not in admin.list_database_names()
         if evidence is not None:
-            evidence.add("cleanup_complete", owned_labels=owned_labels,
-                         owned_labels_zero=True, mongo_database=scratch.database,
-                         mongo_database_absent=True)
+            evidence.add(
+                "cleanup_complete",
+                owned_labels=owned_labels,
+                physical_scopes=checked_scopes,
+                owned_labels_zero=True,
+                mongo_database=scratch.database,
+                mongo_database_absent=True,
+            )
 
 
 @pytest.fixture
@@ -493,20 +481,24 @@ async def _seed_edges(
 async def _assert_small_projector_equivalence(graph: Neo4jGraphStore, scratch: Any) -> None:
     namespace = f"rm165-control/{scratch.database}"
     driver = _executor(graph)._driver
+    control_scope = manual_scope(scratch.deployment_id, "control")
+    seeded_scope = manual_scope(scratch.deployment_id, "control_seed")
+    assert control_scope.node_label == _owned_label(scratch.deployment_id, "control")
+    assert seeded_scope.node_label == _owned_label(scratch.deployment_id, "control_seed")
     control = Neo4jGraphStore(
         DriverExecutor(
             driver,
             database="neo4j",
-            node_label=_owned_label(scratch.deployment_id, "control"),
-            rel_type=_owned_rel(scratch.deployment_id, "control"),
+            node_label=control_scope.node_label,
+            rel_type=control_scope.relationship_type,
         )
     )
     seeded = Neo4jGraphStore(
         DriverExecutor(
             driver,
             database="neo4j",
-            node_label=_owned_label(scratch.deployment_id, "control_seed"),
-            rel_type=_owned_rel(scratch.deployment_id, "control_seed"),
+            node_label=seeded_scope.node_label,
+            rel_type=seeded_scope.relationship_type,
         )
     )
     projector = GraphProjector(control)
@@ -578,7 +570,14 @@ async def _observed_public_rebuild(
     engine: Engine, scratch: Any, source_route: Any,
     evidence: Evidence, monkeypatch: pytest.MonkeyPatch,
 ) -> tuple[dict[str, int], list[tuple[str, int, int]]]:
-    source_label = _owned_label(scratch.deployment_id, source_route.generation_id)
+    source_scope = route_scope(
+        scratch.deployment_id,
+        source_route.generation_id,
+        operation_id=None if source_route.generation_id == "active" else source_route.proof_id,
+        provenance="source_route",
+    )
+    source_label = source_scope.node_label
+    assert_bound_scope(engine._graph, source_scope)
     retired: list[tuple[str, int, int]] = []
     original_run = DriverExecutor.run
     original_digest = Neo4jGraphStore.verification_digest
@@ -586,28 +585,41 @@ async def _observed_public_rebuild(
     assert route_port is not None
     route_type = type(route_port)
     original_save = route_type.save_rebuild
-    observed: dict[str, dict[str, object]] = {}
-    target_label: str | None = None
+    digests = DigestObserver(source_scope)
     started = time.perf_counter()
     last_reported_cursor = 0
 
     async def observe_save(port: Any, operation: Any, *, expected_revision: int | None) -> None:
-        nonlocal target_label, last_reported_cursor
+        nonlocal last_reported_cursor
         await original_save(port, operation, expected_revision=expected_revision)
-        target_label = _owned_label(scratch.deployment_id, operation.target_generation_id)
-        evidence.add("journal_state", operation=asdict(operation), expected_revision=expected_revision)
+        target_scope = route_scope(
+            scratch.deployment_id,
+            operation.target_generation_id,
+            operation_id=operation.operation_id,
+            provenance="target_journal",
+        )
+        digests.set_target(target_scope)
+        evidence.add(
+            "journal_state", operation=asdict(operation), expected_revision=expected_revision
+        )
         if operation.state == "verified":
-            assert set(observed) == {"source", "target"}
+            observed = digests.require_complete()
             lost = engine.__dict__.get("_erasure_state")
             lost_count = 0 if lost is None else len(lost.lost)
-            evidence.add("loss_observation", operation_id=operation.operation_id,
-                         lost_count=lost_count)
+            evidence.add(
+                "loss_observation", operation_id=operation.operation_id, lost_count=lost_count
+            )
             preimage = proof_preimage(operation, observed["target"], lost_count)
             computed = proof_sha256(preimage)
-            evidence.add("verified_proof", preimage=preimage, computed_sha256=computed,
-                         persisted_sha256=operation.verification_sha256,
-                         report_id=operation.verification_report_id,
-                         source_digest=observed["source"], target_digest=observed["target"])
+            evidence.add(
+                "verified_proof",
+                preimage=preimage,
+                computed_sha256=computed,
+                persisted_sha256=operation.verification_sha256,
+                report_id=operation.verification_report_id,
+                source_digest=observed["source"],
+                target_digest=observed["target"],
+            )
             assert observed["source"] == observed["target"]
             assert computed == operation.verification_sha256
         cursor = operation.target_cursor_seq
@@ -615,20 +627,26 @@ async def _observed_public_rebuild(
             cursor == operation.source_head_seq and cursor != last_reported_cursor
         ):
             last_reported_cursor = cursor
-            _diagnostic("replay_cursor_committed", started,
-                        cursor=cursor, head=operation.source_head_seq)
+            _diagnostic(
+                "replay_cursor_committed", started, cursor=cursor, head=operation.source_head_seq
+            )
 
     async def observe_digest(
         observed_graph: Neo4jGraphStore, *, page_size: int = 500
     ) -> dict[str, object]:
         actual = await original_digest(observed_graph, page_size=page_size)
-        label = _executor(observed_graph)._fmt["N"]
-        if label in {source_label, target_label}:
-            role = "source" if label == source_label else "target"
-            assert role not in observed
-            observed[role] = actual
-            evidence.add("production_verification_digest", role=role, label=label,
-                         database=_executor(observed_graph)._database, actual=actual)
+        record = digests.record(observed_graph, actual)
+        if record is not None:
+            role, expected_scope, bound = record
+            evidence.add(
+                "production_verification_digest",
+                role=role,
+                label=expected_scope.node_label,
+                database=_executor(observed_graph)._database,
+                actual=actual,
+                physical_scope=expected_scope.public_record(),
+                bound_scope=bound,
+            )
         return actual
 
     async def observe_retirement(
@@ -769,7 +787,11 @@ async def test_supervised_thousand_event_rebuild_calibration(
         assert source == expected
         await _record_offsets(evidence, "before_rebuild", engine)
         _diagnostic("source_oracle", phase, nodes=249, edges=751)
-        source_label = _owned_label(scratch.deployment_id, route_before.generation_id)
+        source_label = route_scope(
+            scratch.deployment_id,
+            route_before.generation_id,
+            operation_id=None if route_before.generation_id == "active" else route_before.proof_id,
+        ).node_label
         phase = time.perf_counter()
         counts, retired = await _observed_public_rebuild(
             engine, scratch, route_before, evidence, monkeypatch
@@ -781,7 +803,7 @@ async def test_supervised_thousand_event_rebuild_calibration(
         route_after = await target_storage.graph_routes().active_route(scratch.deployment_id)
         assert route_after is not None
         assert route_after.generation_id != route_before.generation_id
-        scratch.generations.add(route_after.generation_id)
+        register_generation(scratch, route_after.generation_id, route_after.proof_id)
         rel_batches = [row for row in retired if row[0] == "retired_rel_batch"]
         node_batches = [row for row in retired if row[0] == "retired_node_batch"]
         assert sum(row[2] for row in rel_batches) == 751
@@ -1022,7 +1044,11 @@ async def test_scale_public_rebuild_from_canonical_source(
         await _record_offsets(evidence, "before_rebuild", engine)
         _diagnostic("pre_rebuild_erasure_oracle", phase, nodes=NODES, edges=EDGES)
 
-        source_label = _owned_label(scratch.deployment_id, source_route.generation_id)
+        source_label = route_scope(
+            scratch.deployment_id,
+            source_route.generation_id,
+            operation_id=None if source_route.generation_id == "active" else source_route.proof_id,
+        ).node_label
         replay_started = time.perf_counter()
         counts, retired = await _observed_public_rebuild(
             engine, scratch, source_route, evidence, monkeypatch
@@ -1053,7 +1079,7 @@ async def test_scale_public_rebuild_from_canonical_source(
         assert target_storage is not None
         route = await target_storage.graph_routes().active_route(scratch.deployment_id)
         assert route is not None and route.generation_id != source_route.generation_id
-        scratch.generations.add(route.generation_id)
+        register_generation(scratch, route.generation_id, route.proof_id)
         evidence.add("active_route", route=asdict(route))
         target_actual = await _record_graph_oracle(evidence, "post_rebuild", target_graph, expected)
         assert target_actual == expected

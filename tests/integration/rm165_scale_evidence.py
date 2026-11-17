@@ -12,7 +12,7 @@ import os
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from memspine.store.events import EventKind
 
@@ -178,6 +178,14 @@ def _owned_label(deployment: str, generation: str) -> str:
     return f"MemNode_{scope}"
 
 
+def _route_physical_generation(logical: str) -> str:
+    return "active" if logical == "active" else f"graph.primary:{logical}"
+
+
+def _route_label(deployment: str, logical: str) -> str:
+    return _owned_label(deployment, _route_physical_generation(logical))
+
+
 PROFILES = {
     "full": {"nodes": 39_999, "edges": 120_000, "appended": 160_001,
              "pre_phase": "pre_rebuild_after_erasure", "sacrificial": True},
@@ -301,8 +309,8 @@ def _validate_profile(run: Path, profile: str) -> dict[str, object]:
         raise ValueError("source/target certificate identity differs")
     if target_route != one("reopened_route")["route"]:
         raise ValueError("route changed across reopen")
-    source_label = _owned_label(source_route["deployment_id"], source_route["generation_id"])
-    target_label = _owned_label(target_route["deployment_id"], target_route["generation_id"])
+    source_label = _route_label(source_route["deployment_id"], source_route["generation_id"])
+    target_label = _route_label(target_route["deployment_id"], target_route["generation_id"])
     foreign_label = _owned_label(source_route["deployment_id"] + "-foreign", "active")
     for phase, row in graph.items():
         label = source_label if phase == pre_phase else target_label
@@ -312,12 +320,36 @@ def _validate_profile(run: Path, profile: str) -> dict[str, object]:
             raise ValueError(f"independent graph oracle or physical scope mismatch: {phase}")
     for role, row in zip(("source", "target"), production_rows):
         label = source_label if role == "source" else target_label
+        route = source_route if role == "source" else target_route
+        scope = row.get("physical_scope", {})
+        bound = row.get("bound_scope", {})
+        physical = _route_physical_generation(route["generation_id"])
+        operation_id = None if route["generation_id"] == "active" else route["proof_id"]
         actual = row["actual"]
-        if (row["label"] != label or row["database"] != "neo4j"
-            or actual["nodes_count"] != spec["nodes"] or actual["edges_count"] != spec["edges"]
-            or any(not isinstance(actual[key], str) or len(actual[key]) != 64
-                   or any(char not in "0123456789abcdef" for char in actual[key])
-                   for key in ("nodes_sha256", "edges_sha256"))):
+        if (
+            row["label"] != label
+            or row["database"] != "neo4j"
+            or scope.get("deployment_id") != route["deployment_id"]
+            or scope.get("operation_id") != operation_id
+            or scope.get("logical_generation") != route["generation_id"]
+            or scope.get("physical_generation") != physical
+            or scope.get("node_label") != label
+            or scope.get("relationship_type") != label.replace("MemNode_", "MemRel_", 1)
+            or scope.get("database") != "neo4j"
+            or bound.get("deployment_id") != route["deployment_id"]
+            or bound.get("physical_generation") != physical
+            or bound.get("node_label") != label
+            or bound.get("relationship_type") != label.replace("MemNode_", "MemRel_", 1)
+            or bound.get("database") != "neo4j"
+            or actual["nodes_count"] != spec["nodes"]
+            or actual["edges_count"] != spec["edges"]
+            or any(
+                not isinstance(actual[key], str)
+                or len(actual[key]) != 64
+                or any(char not in "0123456789abcdef" for char in actual[key])
+                for key in ("nodes_sha256", "edges_sha256")
+            )
+        ):
             raise ValueError(f"production graph digest or physical scope mismatch: {role}")
     if production["source"] != production["target"]:
         raise ValueError("production source/target digest differs")
@@ -472,26 +504,108 @@ def _validate_profile(run: Path, profile: str) -> dict[str, object]:
             raise ValueError("sacrificial hard-erasure evidence incomplete")
     tail_present = one("tail_present")
     tail = one("tail_erased")
-    if (tail_present["record_present"] is not True
-        or tail_present["nodes"] != spec["nodes"] + 1
-        or tail_present["edges"] != spec["edges"] + 1
+    if (
+        tail_present["record_present"] is not True
+        or tail_present["nodes"] != cast(int, spec["nodes"]) + 1
+        or tail_present["edges"] != cast(int, spec["edges"]) + 1
         or tail_present["graph_offset"] <= verified["source_head_seq"]
-        or tail["record_absent"] is not True or tail["forget_present"] is not True
+        or tail["record_absent"] is not True
+        or tail["forget_present"] is not True
         or tail["payload_redacted"] is not True
         or EventKind.FORGET.value not in tail["event_kinds"]
-        or any(kind not in {event.value for event in EventKind}
-               for kind in tail["event_kinds"])
+        or any(kind not in {event.value for event in EventKind} for kind in tail["event_kinds"])
         or tail["record_id"] != tail_present["record_id"]
         or tail["before_tail_seq"] != offsets["after_reopen"]["offsets"]["graph"]
         or tail["graph_offset"] != offsets["after_tail_erasure"]["canonical_head"]
-        or tail["graph_offset"] <= tail_present["graph_offset"]):
+        or tail["graph_offset"] <= tail_present["graph_offset"]
+    ):
         raise ValueError("tail hard-erasure evidence incomplete or contradictory")
     body = one("test_body_checks_complete")
     cleanup = one("cleanup_complete")
-    if (body["cleanup_pending"] is not True
+    checked = cleanup.get("physical_scopes")
+    deployment = source_route["deployment_id"]
+    manual_controls = {
+        _owned_label(deployment, "control"): (deployment, "control"),
+        _owned_label(deployment, "control_seed"): (deployment, "control_seed"),
+        foreign_label: (deployment + "-foreign", "active"),
+    }
+    required_scopes = {source_label, target_label, *manual_controls}
+    reported_labels = cleanup.get("owned_labels")
+    if (
+        not isinstance(reported_labels, list)
+        or any(not isinstance(label, str) for label in reported_labels)
+        or len(reported_labels) != len(set(reported_labels))
+    ):
+        raise ValueError("physical cleanup labels are missing or duplicate")
+    checked_labels: set[str] = set()
+    if isinstance(checked, list):
+        for row in checked:
+            if not isinstance(row, dict) or not isinstance(row.get("node_label"), str):
+                raise ValueError("duplicate or malformed physical cleanup record")
+            cleanup_label = row["node_label"]
+            if cleanup_label in checked_labels:
+                raise ValueError("duplicate or malformed physical cleanup record")
+            checked_labels.add(cleanup_label)
+            if cleanup_label == source_label:
+                provenance = "route_or_journal"
+                identity = (
+                    deployment,
+                    source_route["generation_id"],
+                    _route_physical_generation(source_route["generation_id"]),
+                    None if source_route["generation_id"] == "active" else source_route["proof_id"],
+                )
+                if (
+                    row.get("deployment_id"),
+                    row.get("logical_generation"),
+                    row.get("physical_generation"),
+                    row.get("operation_id"),
+                ) != identity:
+                    raise ValueError("source physical cleanup ownership differs")
+            elif cleanup_label == target_label:
+                provenance = "route_or_journal"
+                identity = (
+                    deployment,
+                    target_route["generation_id"],
+                    _route_physical_generation(target_route["generation_id"]),
+                    target_route["proof_id"],
+                )
+                if (
+                    row.get("deployment_id"),
+                    row.get("logical_generation"),
+                    row.get("physical_generation"),
+                    row.get("operation_id"),
+                ) != identity:
+                    raise ValueError("target physical cleanup ownership differs")
+            elif cleanup_label in manual_controls:
+                provenance = "manual"
+                manual_deployment, manual_generation = manual_controls[cleanup_label]
+                if (
+                    row.get("deployment_id"),
+                    row.get("logical_generation"),
+                    row.get("physical_generation"),
+                    row.get("operation_id"),
+                ) != (manual_deployment, None, manual_generation, None):
+                    raise ValueError("manual physical cleanup ownership differs")
+            else:
+                raise ValueError("unreviewed physical cleanup scope")
+            if row.get("provenance") != provenance:
+                raise ValueError("physical cleanup provenance is missing or inconsistent")
+            if (
+                row.get("database") != "neo4j"
+                or row.get("relationship_type") != cleanup_label.replace("MemNode_", "MemRel_", 1)
+                or any(
+                    row.get(key) != 0
+                    for key in ("nodes", "relationships", "owned_indexes", "owned_constraints")
+                )
+            ):
+                raise ValueError("physical cleanup record is incomplete")
+    if (
+        body["cleanup_pending"] is not True
         or cleanup["owned_labels_zero"] is not True
         or cleanup["mongo_database_absent"] is not True
-        or not {source_label, target_label, foreign_label} <= set(cleanup["owned_labels"])):
+        or set(reported_labels) != required_scopes
+        or set(reported_labels) != checked_labels
+    ):
         raise ValueError("post-teardown cleanup evidence missing")
     return {"events": len(rows), "expected": expected, "production": production,
             "proof_sha256": digest, "source_events": source["appended"],
