@@ -198,6 +198,13 @@ def record_assertion(record: MemoryRecord) -> SemanticEnvelope | None:
     """
     if (
         record.memory_type in _SKIP_TYPES
+        # RM60: canonical claims have their own typed source/evidence contract.
+        # The legacy tag and token library has no current-source context, so it
+        # cannot reinterpret a canonical goal/event or a damaged relation as
+        # a lexically resolved intention. Explicit goal_state owns achievement.
+        or record.fingerprint.envelope is not None
+        or record.fingerprint.goal_fulfilment is not None
+        or record.source.channel == "goal_fulfilment"
         or record.status is not RecordStatus.ACTIVATED
         or record.quarantined
         or record.instruction_flag

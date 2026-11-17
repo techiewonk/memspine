@@ -281,6 +281,7 @@ if TYPE_CHECKING:
     from memspine.config.schema.model import GlinerConsumer
     from memspine.schemas.public.receipt import WaitResult
     from memspine.schemas.steps.shared import IntentStatus
+    from memspine.store.goal_contracts import ClaimEndpointRef
 from memspine.schemas.durable import OwnerScope, SemanticEnvelope
 from memspine.schemas.durable.erasure import ErasureManifest, RetentionBoundary
 from memspine.semantics.domains import topic_hook
@@ -5858,6 +5859,8 @@ class Engine:
         attribute: str | None = None,
         actor: str = "user",
         source: SourceInfo | None = None,
+        *,
+        goal: ClaimEndpointRef | None = None,
     ) -> MemoryRecord:
         """Store a prospective watch (M13.8): ``content`` is what to do or
         remember when it fires — at ``due_at`` (bi-temporal reuse: the due
@@ -5869,7 +5872,7 @@ class Engine:
         never fire.
         """
         return await memory_prospective.watch(
-            self, content, namespace, due_at, entity, attribute, actor, source
+            self, content, namespace, due_at, entity, attribute, actor, source, goal=goal
         )
 
     @_graph_read_pinned

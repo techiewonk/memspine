@@ -36,11 +36,23 @@ __all__ = ["due_watches", "fired_watches", "invalidation_watches"]
 _INVALIDATING_ACTIONS = frozenset({"updated", "invalidated"})
 
 
+def _is_goal_relation(record: MemoryRecord) -> bool:
+    return (
+        record.fingerprint.goal_fulfilment is not None
+        or record.source.channel == "goal_fulfilment"
+        or bool(
+            isinstance(record.fingerprint.envelope, dict)
+            and record.fingerprint.envelope.get("kind") == "goal_fulfilment"
+        )
+    )
+
+
 def _live_watch(record: MemoryRecord) -> bool:
     return (
         record.memory_type == "prospective"
         and record.status is RecordStatus.ACTIVATED
         and not record.quarantined
+        and not _is_goal_relation(record)
     )
 
 
@@ -59,7 +71,10 @@ def due_watches(records: Iterable[MemoryRecord], now: datetime) -> list[MemoryRe
         [
             record
             for record in records
-            if _live_watch(record) and record.entity is None and record.valid_from <= now
+            if _live_watch(record)
+            and record.fingerprint.goal_watch is None
+            and record.entity is None
+            and record.valid_from <= now
         ]
     )
 
@@ -94,7 +109,11 @@ def invalidation_watches(
 
     fired: list[MemoryRecord] = []
     for record in records:
-        if not _live_watch(record) or record.entity is None:
+        if (
+            not _live_watch(record)
+            or record.fingerprint.goal_watch is not None
+            or record.entity is None
+        ):
             continue
         for namespace, entity, attribute, ts in invalidated:
             if namespace != record.namespace or entity != record.entity:

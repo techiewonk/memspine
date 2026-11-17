@@ -31,6 +31,7 @@ from memspine.config.constants import REFLECTION_DEPTH_CAP, TRUST_DEFAULT
 from memspine.schemas.durable.entity_mentions import EntityMention
 from memspine.schemas.durable.temporal import TimeBasis, TimePrecision
 from memspine.store.events import fingerprint_payload
+from memspine.store.goal_contracts import GoalFulfilmentProof, GoalWatchTrigger
 from memspine.store.layers import (
     Layer,
     ProvenanceClass,
@@ -216,6 +217,14 @@ class RecordFingerprint(BaseModel):
     #: System-minted RM-22 proof that listed sources independently support the same complete
     #: canonical claim. Stored in this existing fingerprint blob for SQL replay; never model text.
     restatement_support: RestatementSupportProof | None = None
+    # RM60: explicit host-authored relation and typed goal watch. The serializer
+    # omits absent fields so old WRITE payloads and source bindings stay stable.
+    goal_fulfilment: GoalFulfilmentProof | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    goal_watch: GoalWatchTrigger | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     #: PA-119: all GLiNER entity spans are kept as unasserted, source-bound annotations here. This
     #: stays in the existing fingerprint/event blob; it is not a fact key or a new SQL column.
     entity_mentions: tuple[EntityMention, ...] = ()
@@ -350,6 +359,21 @@ class MemoryRecord(BaseModel):
         }
 
     def model_post_init(self, _context: Any) -> None:
+        if self.fingerprint.goal_fulfilment is not None and self.fingerprint.goal_watch is not None:
+            raise ValueError("a record cannot be a goal fulfilment relation and a goal watch")
+        if self.fingerprint.goal_fulfilment is not None and (
+            self.memory_type != "prospective"
+            or not isinstance(self.fingerprint.envelope, dict)
+            or self.fingerprint.envelope.get("kind") != "goal_fulfilment"
+        ):
+            raise ValueError("goal fulfilment proof requires a prospective relation envelope")
+        if self.fingerprint.goal_watch is not None and (
+            self.memory_type != "prospective"
+            or self.fingerprint.envelope is not None
+            or self.entity is not None
+            or self.attribute is not None
+        ):
+            raise ValueError("goal watch requires an unkeyed prospective watch")
         if not self.content_fingerprint:
             self.content_fingerprint = fingerprint_payload({"content": self.content})
         given = self.model_fields_set

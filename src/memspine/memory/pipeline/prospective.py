@@ -10,6 +10,7 @@ from memspine.exceptions import ConflictError, MemspineError
 from memspine.memories.prospective.watches import ProspectiveMemory, make_watch_record
 from memspine.observability.logging import get_logger
 from memspine.store.events import EventLogMode
+from memspine.store.goal_contracts import ClaimEndpointRef
 from memspine.store.records import MemoryRecord, SourceInfo
 from memspine.store.scope import validate_namespace
 
@@ -25,11 +26,14 @@ async def watch(
     attribute: str | None = None,
     actor: str = "user",
     source: SourceInfo | None = None,
+    *,
+    goal: ClaimEndpointRef | None = None,
 ) -> MemoryRecord:
     """Store a prospective watch (M13.8): ``content`` is what to do or
     remember when it fires — at ``due_at`` (bi-temporal reuse: the due
     time rides ``valid_from``) OR when the watched ``entity``/``attribute``
-    fact key is invalidated by the M4 conflict ladder.
+    fact key is invalidated by the M4 conflict ladder, OR when a pinned goal
+    receives an eligible explicit fulfilment relation.
 
     A watch is a write like any other: it enters through the firewall
     gate (E1) — instruction-shaped watch content is quarantined and can
@@ -38,14 +42,8 @@ async def watch(
     storage = eng._require_started()
     eng._require_prospective()  # enablement check — the write rides the normal door
     ns = validate_namespace(namespace)
-    record = make_watch_record(
-        ns,
-        content,
-        due_at=due_at,
-        entity=entity,
-        attribute=attribute,
-        source=source or SourceInfo(role=actor),
-    )
+    if goal is not None and not isinstance(goal, ClaimEndpointRef):
+        raise ConflictError("goal trigger must be a typed claim reference")
     # SF-1/ADR-018: an invalidation (target) watch reads M4 CONFLICT events
     # to fire; in ephemeral mode nothing is persisted to read, so it can
     # never fire. This is documented in ADR-016 but was runtime-silent —
@@ -65,6 +63,21 @@ async def watch(
             "due-time watches are unaffected",
         )
     async with eng._write_locks.setdefault(ns, asyncio.Lock()):
+        if goal is not None:
+            from memspine.memory.goals import _watch_goal_held
+
+            await _watch_goal_held(eng, storage, goal, ns)
+        recorded_at = eng._clock().astimezone(UTC)
+        record = make_watch_record(
+            ns,
+            content,
+            due_at=due_at,
+            entity=entity,
+            attribute=attribute,
+            source=source or SourceInfo(role=actor),
+            goal=goal,
+            recorded_at=recorded_at,
+        )
         return await eng._write_locked(storage, ns, record, "prospective", actor)  # type: ignore[no-any-return]  # CI-GREEN: pre-existing typing debt
 
 
@@ -86,7 +99,7 @@ async def due(
         # rejects naive). Comparing an aware valid_from to a naive `now`
         # raises deep in the trigger — reject it loudly at the boundary.
         raise ConflictError("now must be timezone-aware (naive datetimes are ambiguous)")
-    fired = await prospective.pending(ns, now)
+    fired = await prospective.pending(ns, now, engine=eng)
     return eng._inflate_all(fired, ns)  # type: ignore[no-any-return]  # CI-GREEN: pre-existing typing debt
 
 
