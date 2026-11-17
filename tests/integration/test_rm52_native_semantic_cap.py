@@ -12,7 +12,7 @@ import re
 import uuid
 from collections.abc import Iterator
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -21,6 +21,11 @@ import pytest
 from neo4j import GraphDatabase
 from psycopg import connect, sql
 from pymongo import MongoClient
+from rm52_physical_fixture import (
+    GraphScopeRegistry,
+    cleanup_registered_graphs,
+    prepare_graph_scopes,
+)
 from rm165_owned_launcher import (
     HASH_ENV,
     PATH_ENV,
@@ -30,9 +35,9 @@ from rm165_owned_launcher import (
     require_state,
     select_launcher,
 )
+from rm165_physical_fixture import assert_bound_scope
 from scenario_harness import ScriptedExtractor, candidate, claims, msg, send, settle, support
 from sqlalchemy.engine import URL
-from test_rm165_graph_rebuild_scale import _delete_owned_label, _owned_label, _owned_rel
 
 from memspine import Engine
 from memspine.services.llm.base import LLMRouter
@@ -62,7 +67,8 @@ class _NativeScratch:
     oid: int | None = None
     mongo_marked: bool = False
     graph_deployment_id: str | None = None
-    graph_scopes: list[tuple[str, str, str, str]] = field(default_factory=list)
+    graph_sibling_deployment_id: str | None = None
+    graph_scopes: GraphScopeRegistry | None = None
 
     @property
     def mongo_url(self) -> str:
@@ -251,6 +257,10 @@ def graph_scratch(
     launcher, _pin, state = _owned_stack(scratch)
     neo4j_port = int(launcher.ports_for(state)["NEO4J"])
     scratch.graph_deployment_id = f"rm52-graph-{uuid.uuid4().hex}"
+    scratch.graph_sibling_deployment_id = f"rm52-sibling-{uuid.uuid4().hex}"
+    scratch.graph_scopes = prepare_graph_scopes(
+        scratch.graph_deployment_id, scratch.graph_sibling_deployment_id
+    )
     monkeypatch.setenv("MEMSPINE_TEST_NEO4J_URL", f"bolt://127.0.0.1:{neo4j_port}")
     monkeypatch.setenv("MEMSPINE_TEST_NEO4J_USER", "neo4j")
     monkeypatch.setenv("MEMSPINE_TEST_NEO4J_PASSWORD", str(state["password"]))
@@ -258,39 +268,20 @@ def graph_scratch(
         yield scratch
     finally:
         _owned_stack(scratch)
-        if scratch.graph_scopes:
-            with GraphDatabase.driver(
-                f"bolt://127.0.0.1:{neo4j_port}", auth=("neo4j", str(state["password"]))
-            ) as driver:
-                with driver.session(database="neo4j") as session:
-                    for deployment_id, generation, label, rel in scratch.graph_scopes:
-                        if label != _owned_label(deployment_id, generation) or rel != _owned_rel(
-                            deployment_id, generation
-                        ):
-                            raise RuntimeError(
-                                "RM-52 tracked graph scope differs; refusing cleanup"
-                            )
-                        foreign = session.run(
-                            f"MATCH (n:`{label}`)-[r]-(m) WHERE NOT m:`{label}` "
-                            "RETURN count(DISTINCT r) AS c"
-                        ).single()
-                        if foreign is None or int(foreign["c"]) != 0:
-                            raise RuntimeError(
-                                "RM-52 graph scope has cross-label edges; refusing cleanup"
-                            )
-                        _delete_owned_label(session, label)
-                        nodes = session.run(f"MATCH (n:`{label}`) RETURN count(n) AS c").single()
-                        edges = session.run(
-                            f"MATCH ()-[r:`{rel}`]->() RETURN count(r) AS c"
-                        ).single()
-                        if nodes is None or edges is None or int(nodes["c"]) or int(edges["c"]):
-                            raise RuntimeError(
-                                "RM-52 exact graph scope remains after bounded cleanup"
-                            )
-                        print(
-                            "RM52_GRAPH_SCOPE_REMOVED "
-                            f"deployment={deployment_id} generation={generation} label={label} rel={rel}"
-                        )
+        if scratch.graph_scopes is not None:
+            reports = cleanup_registered_graphs(
+                scratch.graph_scopes,
+                lambda: GraphDatabase.driver(
+                    f"bolt://127.0.0.1:{neo4j_port}", auth=("neo4j", str(state["password"]))
+                ),
+            )
+            for report in reports:
+                print(
+                    "RM52_GRAPH_SCOPE_REMOVED "
+                    f"deployment={report['deployment_id']} "
+                    f"generation={report['logical_generation']} "
+                    f"label={report['node_label']} rel={report['relationship_type']}"
+                )
 
 
 async def _boot(
@@ -383,6 +374,12 @@ async def test_native_graph_cap_removes_only_owned_claim_support(
 ) -> None:
     scratch = graph_scratch
     assert scratch.graph_deployment_id is not None
+    assert scratch.graph_sibling_deployment_id is not None
+    assert scratch.graph_scopes is not None
+    source_scope = scratch.graph_scopes.register_route(scratch.graph_deployment_id, "active")
+    sibling_scope = scratch.graph_scopes.register_route(
+        scratch.graph_sibling_deployment_id, "active"
+    )
     extractor = _extractor()
     engine = await _boot(scratch, monkeypatch, extractor, native_graph=True)
     reopened: Engine | None = None
@@ -394,18 +391,13 @@ async def test_native_graph_cap_removes_only_owned_claim_support(
         route = await route_port.active_route(scratch.graph_deployment_id)
         assert route is not None and route.deployment_id == scratch.graph_deployment_id
         graph.assert_current_physical_scope(route)
-        scope = graph._physical_scope
-        assert scope is not None
-        generation = scope.physical_generation_id
-        label = _owned_label(scratch.graph_deployment_id, generation)
-        rel = _owned_rel(scratch.graph_deployment_id, generation)
-        assert scope.node_label == label and graph._ex._fmt == {"N": label, "R": rel}
+        assert_bound_scope(graph, source_scope)
+        generation = source_scope.physical_generation
+        label = source_scope.node_label
+        rel = source_scope.relationship_type
         assert await route_port.list_rebuilds(scratch.graph_deployment_id, limit=2) == ()
-        scratch.graph_scopes.append((scratch.graph_deployment_id, generation, label, rel))
-        sibling_deployment = f"rm52-sibling-{uuid.uuid4().hex}"
-        sibling_label = _owned_label(sibling_deployment, generation)
-        sibling_rel = _owned_rel(sibling_deployment, generation)
-        scratch.graph_scopes.append((sibling_deployment, generation, sibling_label, sibling_rel))
+        sibling_label = sibling_scope.node_label
+        sibling_rel = sibling_scope.relationship_type
         launcher, _pin, state = _owned_stack(scratch)
         neo4j_port = int(launcher.ports_for(state)["NEO4J"])
         with GraphDatabase.driver(
