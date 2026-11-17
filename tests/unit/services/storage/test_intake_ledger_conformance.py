@@ -543,10 +543,25 @@ async def test_discovery_is_idempotent_and_skips_accepted(ledger: IntakeLedger) 
     await _commit(ledger, accepted, at=NOW + timedelta(seconds=1))
     await _apply(ledger, applied)
     skey = applied.scope_key
+    assert (
+        await intake_store.discovery_offset(ledger, applied.receipt.intent_id, "derivation") is None
+    )
+    assert (
+        await intake_store.discovery_offset(ledger, accepted.receipt.intent_id, "derivation")
+        is None
+    )
     assert await discover_committed_derivations(ledger, scope_key=skey, discovered_at=NOW) == 1
+    assert await intake_store.discovery_offset(ledger, applied.receipt.intent_id, "derivation") == 0
+    assert (
+        await intake_store.discovery_offset(ledger, accepted.receipt.intent_id, "derivation")
+        is None
+    )
     assert await discover_committed_derivations(ledger, scope_key=skey, discovered_at=NOW) == 0
     await _apply(ledger, accepted)
     assert await discover_committed_derivations(ledger, scope_key=skey, discovered_at=NOW) == 1
+    assert (
+        await intake_store.discovery_offset(ledger, accepted.receipt.intent_id, "derivation") == 1
+    )
 
 
 async def test_discovery_can_be_scoped_to_one_intent(ledger: IntakeLedger) -> None:

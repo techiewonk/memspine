@@ -1731,6 +1731,8 @@ class WindowPipeline:
     async def flush(self, namespace: str | None = None, *, final: bool = True) -> dict[str, Any]:
         """Process every closed window now. ``final`` also closes the open ones (and fires the
         session-closed hook for the sessions still open): the end of a stream or a batch."""
+        if final and self._outbox is not None:
+            return await self._flush_final_durable(namespace)
         await self.recover_inline_resolver(namespace)
         if self._outbox is not None:
             await self._await_recovery()
@@ -1770,6 +1772,238 @@ class WindowPipeline:
         elif self._outbox is None:
             await self.recover_inline_resolver(namespace)
         return self.stats()
+
+    async def _flush_final_durable(self, namespace: str | None) -> dict[str, Any]:
+        """Close one finite discovery prefix and its resulting finite window prefix.
+
+        D is captured once after draft/staged acceptance, before any drain lock or
+        worker wait. W is captured once after D's observer and the final close
+        persist their work. Later arrivals remain for a later caller.
+        """
+        outbox = self._outbox
+        assert outbox is not None
+        await self.recover_inline_resolver(namespace)
+        recovery = self._recover_task
+        if recovery is not None and not recovery.done():
+            return {**self.stats(), "frontier_pending": "recovery"}
+        if recovery is not None:
+            recovery.result()
+        self._recovered = True
+        if namespace is not None:
+            await self._restore_draft(namespace)
+        await self._persist_staged(force=True, namespace=namespace)
+        names = (
+            [namespace]
+            if namespace is not None
+            else list(
+                dict.fromkeys(
+                    [
+                        *self._stores,
+                        *(scope.owner for scope in outbox.staged_scopes(WINDOW_STAGE)),
+                        *(scope.owner for scope in outbox.store.item_scopes(DISCOVERY_STAGE)),
+                        *(scope.owner for scope in outbox.store.item_scopes(WINDOW_STAGE)),
+                        *(scope.owner for scope in outbox.store.hole_scopes(DISCOVERY_STAGE)),
+                        *(scope.owner for scope in outbox.store.hole_scopes(WINDOW_STAGE)),
+                        *(scope.owner for scope, _ in outbox.store.live_scopes()),
+                    ]
+                )
+            )
+        )
+        discovery = {ns: outbox.store.last_offset(self._scope(ns), DISCOVERY_STAGE) for ns in names}
+        for ns, through in discovery.items():
+            await outbox.drain_through(self._scope(ns), DISCOVERY_STAGE, through)
+            if not self._frontier_settled(ns, DISCOVERY_STAGE, through):
+                return {**self.stats(), "frontier_pending": "discovery"}
+        for ns in names:
+            store = self._store(ns)
+            for win in store.windows.values():
+                if win.idle is not None:
+                    win.idle.cancel()
+                    win.idle = None
+            for win in list(store.windows.values()):
+                window = win.segmenter.close("flush")
+                if window is not None:
+                    self._enqueue(ns, store, window, win)
+                self._prune(store, win)
+            for session in list(store.open_sessions):
+                self._enqueue_closed(ns, store, session)
+            store.open_sessions.clear()
+            store.last_session = None
+            await self._persist_staged(force=True, namespace=ns)
+            await self._persist_draft(ns, store)
+            await self._flush_marks()
+        window_targets = {
+            ns: outbox.store.last_offset(self._scope(ns), WINDOW_STAGE) for ns in names
+        }
+        for ns, through in window_targets.items():
+            await outbox.drain_through(self._scope(ns), WINDOW_STAGE, through)
+            if not self._frontier_settled(ns, WINDOW_STAGE, through):
+                return {**self.stats(), "frontier_pending": "window"}
+        return self.stats()
+
+    def _frontier_settled(self, namespace: str, stage: str, through: int) -> bool:
+        outbox = self._outbox
+        assert outbox is not None
+        if through < 0:
+            return True
+        progress = outbox.book.progress(self._scope(namespace), stage)
+        return progress.watermark >= through and not any(
+            hole.offset <= through and not hole.waived for hole in progress.holes
+        )
+
+    async def receipt_coverage(
+        self,
+        namespace: str,
+        record_ids: Sequence[str],
+        discovery_offset: int,
+        layers: Sequence[str],
+        policy_revision: str,
+        *,
+        prior: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any] | None:
+        """Bind a receipt's current sources to fixed D/W targets and completed effects.
+
+        Membership alone is not completion: it is published after durable handoff,
+        but a source can still be open, staged, pending, failed, or changed.
+        Historical completed effects survive item pruning and remain valid under
+        their unchanged source fence.
+        """
+        outbox = self._outbox
+        if (
+            outbox is None
+            or not record_ids
+            or len(set(record_ids)) != len(record_ids)
+            or not policy_revision
+        ):
+            return None
+        if type(discovery_offset) is not int or discovery_offset < 0:
+            return None
+        ids = set(record_ids)
+        scope = self._scope(namespace)
+        rows = outbox.source_snapshots(scope, WINDOW_STAGE, list(record_ids))
+        if len(rows) != len(record_ids):
+            return None
+        snapshots: list[tuple[str, str, int, str, int]] = []
+        for record_id, row in zip(record_ids, rows, strict=True):
+            record = await self._get(record_id)
+            if (
+                record is None
+                or record.status is not RecordStatus.ACTIVATED
+                or record.namespace != namespace
+                or row.get("namespace") != namespace
+                or row.get("record_id") != record_id
+                or row.get("source_id") != record_id
+                or row.get("source_version") != record.version
+                or row.get("content_hash") != self._source_of(record)["content_hash"]
+                or type(row.get("erasure_generation")) is not int
+            ):
+                return None
+            snapshots.append(
+                (
+                    record_id,
+                    str(row["source_id"]),
+                    record.version,
+                    str(row["content_hash"]),
+                    row["erasure_generation"],
+                )
+            )
+        store = self._stores.get(namespace)
+        if store is not None and any(turn.record_id in ids for turn in store.segmenter.open_turns):
+            return None
+        if ids & (self._observing | set(self._unmarked) | set(self._marking)):
+            return None
+        if any(
+            staged_ns == namespace and ids.intersection(payload.get("record_ids", ()))
+            for staged_ns, payload in self._staged
+        ):
+            return None
+        if any(
+            ids.intersection(payload.get("record_ids", ()))
+            for _, payload in outbox.staged_items(scope, WINDOW_STAGE)
+        ):
+            return None
+        if any(outbox.store.draft_has_record(scope, WINDOW_STAGE, rid) for rid in ids):
+            return None
+        discovery_pending = [
+            offset
+            for offset, payload in outbox.pending_items(scope, DISCOVERY_STAGE)
+            if isinstance(payload.get("manifest"), dict)
+            and ids.intersection(payload["manifest"].get("source_record_ids", ()))
+        ]
+        window_pending = [
+            offset
+            for offset, payload in outbox.pending_items(scope, WINDOW_STAGE)
+            if ids.intersection(payload.get("record_ids", ()))
+        ]
+        d_progress = outbox.book.progress(scope, DISCOVERY_STAGE).watermark
+        w_progress = outbox.book.progress(scope, WINDOW_STAGE).watermark
+        if discovery_offset > max(outbox.store.last_offset(scope, DISCOVERY_STAGE), d_progress):
+            return None
+        d_target = max([discovery_offset, *discovery_pending])
+        prior_targets = prior.get("targets") if prior is not None else None
+        if prior is not None and not isinstance(prior_targets, Mapping):
+            return None
+        w_base = (
+            prior_targets.get(WINDOW_STAGE, -1)
+            if isinstance(prior_targets, Mapping)
+            else w_progress
+        )
+        w_target = max([w_base, *window_pending])
+        if w_target < 0:
+            return None  # another receipt's empty namespace barrier is not source coverage
+        signature = tuple(snapshots)
+        if prior is not None:
+            if signature != prior.get("snapshots") or policy_revision != prior.get(
+                "accepted_policy_revision"
+            ):
+                return None
+            targets = prior.get("targets")
+            if not isinstance(targets, Mapping):
+                return None
+            if d_target > targets.get(DISCOVERY_STAGE, -1) or w_target > targets.get(
+                WINDOW_STAGE, -1
+            ):
+                return None
+            if not self._frontier_settled(namespace, DISCOVERY_STAGE, targets[DISCOVERY_STAGE]):
+                return None
+            if not self._frontier_settled(namespace, WINDOW_STAGE, targets[WINDOW_STAGE]):
+                return None
+            effects = outbox.effect_status(scope)
+            needed = {"facts": "facts", "graph": "graph_mentions", "summaries": "summaries"}
+            for record_id, source_id, version, content_hash, generation in signature:
+                for capability in layers:
+                    layer = needed.get(capability)
+                    if layer is None:
+                        return None
+                    if not any(
+                        effect.get("stage") == WINDOW_STAGE
+                        and effect.get("state") == "complete"
+                        and effect.get("layer") == layer
+                        and type(effect.get("offset")) is int
+                        and effect["offset"] <= targets[WINDOW_STAGE]
+                        and any(
+                            source.get("namespace") == namespace
+                            and source.get("record_id") == record_id
+                            and source.get("source_id") == source_id
+                            and source.get("source_version") == version
+                            and source.get("content_hash") == content_hash
+                            and source.get("erasure_generation") == generation
+                            for source in effect.get("identity", {}).get("sources", ())
+                            if isinstance(source, dict)
+                        )
+                        for effect in effects
+                    ):
+                        return None
+            return {
+                "targets": dict(targets),
+                "snapshots": signature,
+                "accepted_policy_revision": policy_revision,
+            }
+        return {
+            "targets": {DISCOVERY_STAGE: d_target, WINDOW_STAGE: w_target},
+            "snapshots": signature,
+            "accepted_policy_revision": policy_revision,
+        }
 
     async def close_session(self, namespace: str, session_id: str | None = None) -> dict[str, Any]:
         """The session-closed hook: cut the open window of ``session_id`` (default: the
@@ -1939,6 +2173,8 @@ class WindowPipeline:
         namespace: str,
         capabilities: Sequence[str] = (WINDOW_STAGE,),
         timeout: float = 0.0,  # noqa: ASYNC109 - the barrier budget
+        *,
+        targets: Mapping[str, int] | None = None,
     ) -> Any:
         """Read barrier over the outbox (see ``InlineRunner.wait``); None when it is off."""
         if self._outbox is None:
@@ -1964,6 +2200,8 @@ class WindowPipeline:
             return pending_result()
 
         async def snapshot() -> Any:
+            if targets is not None:
+                return await outbox.wait_targets(self._scope(namespace), targets, 0.0)
             return await outbox.wait(self._scope(namespace), list(requested), 0.0)
 
         if timeout <= 0:
@@ -2023,12 +2261,13 @@ class WindowPipeline:
         if getattr(self, "_stopped", False):
             return _PendingReadinessOutcome(requested)
         try:
-            outcome = await asyncio.wait_for(
-                outbox.wait(
-                    self._scope(namespace), list(requested), max(0.0, deadline - loop.time())
-                ),
-                timeout=max(0.0, deadline - loop.time()),
+            remaining = max(0.0, deadline - loop.time())
+            observe = (
+                outbox.wait_targets(self._scope(namespace), targets, remaining)
+                if targets is not None
+                else outbox.wait(self._scope(namespace), list(requested), remaining)
             )
+            outcome = await asyncio.wait_for(observe, timeout=remaining)
         except Exception:
             return pending_result(observed)
         if WINDOW_STAGE in capabilities and outbox.staged_items(

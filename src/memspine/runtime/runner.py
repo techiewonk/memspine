@@ -667,6 +667,75 @@ class InlineRunner:
             )
         return report
 
+    async def drain_through(self, scope: OwnerScope, stage: str, through: int) -> DrainReport:
+        """Execute one caller-captured (scope, stage) prefix, leaving later work queued.
+
+        The absolute cut is supplied before this method waits for the drain lock. A
+        coalesced job keeps its durable target; a partial claim checkpoints only
+        this prefix and releases its suffix without spending a retry attempt.
+        """
+        if not isinstance(scope, OwnerScope) or stage not in self._handlers:
+            raise ValueError("bounded drain requires a scope and registered stage")
+        if (
+            type(through) is not int
+            or through < -1
+            or through
+            > max(self.store.last_offset(scope, stage), self.book.progress(scope, stage).watermark)
+        ):
+            raise ValueError("bounded drain requires an existing absolute offset")
+        report = DrainReport()
+        progress = self.book.progress(scope, stage)
+        if through == -1 or (
+            progress.watermark >= through
+            and not any(hole.offset <= through and not hole.waived for hole in progress.holes)
+        ):
+            return report
+        try:
+            async with asyncio.timeout(0):
+                await self._drain_lock.acquire()
+        except TimeoutError:
+            return report  # an independently owned drain is never awaited or cancelled
+        try:
+            if self._stopping:
+                report.stopped = True
+                return report
+            await self._reconcile_stage(scope, stage, through=through)
+            if self._retry_holes_next:
+                await self._retry_holes(scope, stage, report, through=through)
+            while not self._stopping and self.book.progress(scope, stage).watermark < through:
+                claim = await self._io(
+                    self.book.claim, self.owner, self.lease_ttl, scope=scope, stage=stage
+                )
+                if claim is None:
+                    break  # another lease, a fence, or backpressure remains observable
+                self._current = claim
+                try:
+                    if self._stopping:
+                        raise _Stop
+                    complete = await self._run_claim(claim, report, through=through)
+                    report.jobs += 1
+                    if not complete:
+                        report.released += await self._release(claim)
+                        break
+                except _Fenced:
+                    report.fenced += 1
+                    report.released += await self._release(claim)
+                    break
+                except _Stop:
+                    report.stopped = True
+                    report.released += await self._release(claim)
+                    break
+                except asyncio.CancelledError:
+                    report.released += await self._release(claim)
+                    raise
+                finally:
+                    self._current = None
+            if self._stopping:
+                report.stopped = True
+        finally:
+            self._drain_lock.release()
+        return report
+
     async def _drain_stage(self, scope: OwnerScope | None, stage: str, report: DrainReport) -> None:
         if self._stopping:
             report.stopped = True
@@ -739,7 +808,9 @@ class InlineRunner:
                 self._current = None
             report.jobs += 1
 
-    async def _reconcile_stage(self, scope: OwnerScope | None, stage: str) -> None:
+    async def _reconcile_stage(
+        self, scope: OwnerScope | None, stage: str, *, through: int | None = None
+    ) -> None:
         """Create missing jobs for atomically discovered durable items.
 
         RM-161: every drain (one per write in a burst) starts here; its store reads run on a
@@ -750,6 +821,8 @@ class InlineRunner:
             out: list[tuple[OwnerScope, int]] = []
             for candidate in scopes:
                 top = self.store.last_offset(candidate, stage)
+                if through is not None:
+                    top = min(top, through)
                 if top > self.book.progress(candidate, stage).watermark:
                     out.append((candidate, top))
             return out
@@ -1161,6 +1234,7 @@ class InlineRunner:
         report: DrainReport,
         *,
         limit: int | None = None,
+        through: int | None = None,
         on_offset: Callable[[int], None] | None = None,
     ) -> bool:
         """Walk the claimed range, checkpointing each offset, then commit the job. With ``limit``
@@ -1172,6 +1246,8 @@ class InlineRunner:
         handler = self._handlers[job.stage]
         start = self.book.progress(job.scope, job.stage).watermark + 1
         for offset in range(start, job.target_offset + 1):
+            if through is not None and offset > through:
+                return False
             if limit is not None and offset - start >= limit:
                 return False
             if self._stopping:
@@ -1224,13 +1300,22 @@ class InlineRunner:
         )
         return True
 
-    async def _retry_holes(self, scope: OwnerScope | None, stage: str, report: DrainReport) -> None:
+    async def _retry_holes(
+        self,
+        scope: OwnerScope | None,
+        stage: str,
+        report: DrainReport,
+        *,
+        through: int | None = None,
+    ) -> None:
         """Retry holes under a fresh durable lease, never as an unfenced callback."""
         handler = self._handlers[stage]
         for sc in self._scopes_with_holes(scope, stage):
             if self._stopping:
                 return
             for hole in self.book.holes_to_retry(sc, stage):
+                if through is not None and hole.offset > through:
+                    continue
                 if self._stopping:
                     return
                 report.hole_retries += 1
@@ -1411,15 +1496,34 @@ class InlineRunner:
         semantics and must remain idempotent if interrupted before checkpointing. Like every
         asyncio deadline this is cooperative: blocking I/O or cancellation cleanup may delay
         return."""
+        targets = {c: self.store.last_offset(scope, c) for c in capabilities}
+        return await self.wait_targets(scope, targets, timeout)
+
+    async def wait_targets(
+        self,
+        scope: OwnerScope,
+        targets: Mapping[str, int],
+        timeout: float | timedelta = 0.0,  # noqa: ASYNC109 - fixed-target barrier budget
+    ) -> BarrierOutcome:
+        """Observe immutable caller-captured stage offsets, draining only their prefixes."""
+        if not isinstance(scope, OwnerScope) or any(
+            not isinstance(stage, str)
+            or type(target) is not int
+            or target < -1
+            or target
+            > max(self.store.last_offset(scope, stage), self.book.progress(scope, stage).watermark)
+            for stage, target in targets.items()
+        ):
+            raise ValueError("fixed wait requires existing scope, stage and absolute offsets")
+        targets = dict(targets)
         limit = max(
             timedelta(0), timeout if isinstance(timeout, timedelta) else timedelta(seconds=timeout)
         )
         started = self.clock()
-        targets = {c: self.store.last_offset(scope, c) for c in capabilities}
         tap.event(
             "runtime.barrier.wait",
             phase="begin",
-            capabilities=sorted(capabilities),
+            capabilities=sorted(targets),
             timeout_s=limit.total_seconds(),
         )
         deadline = asyncio.timeout(max(0.0, limit.total_seconds()))
@@ -1428,7 +1532,9 @@ class InlineRunner:
                 while True:
                     outcome, waiting = self._barrier(scope, targets, limit, started)
                     if waiting and not self._drain_lock.locked() and not self._stopping:
-                        await self.drain(scope)
+                        for cap, target in targets.items():
+                            if cap in self._handlers and target >= 0:
+                                await self.drain_through(scope, cap, target)
                         outcome, waiting = self._barrier(scope, targets, limit, started)
                     if not waiting:
                         break

@@ -692,6 +692,17 @@ class MongoIntakeLedger:
 
         await self._write(body)
 
+    async def discovery_offset(self, intent_id: str, stage: str) -> int | None:
+        row = await self._c("intake_derivation_discovery").find_one(
+            {"_id": _id(intent_id=intent_id, stage=stage)}, {"item_offset": 1}
+        )
+        if row is None:
+            return None
+        value = row.get("item_offset")
+        if type(value) is not int or value < DISCOVERY_NO_WORK_OFFSET:
+            raise ValueError("invalid persisted derivation discovery offset")
+        return value
+
     async def discover_committed(
         self,
         *,

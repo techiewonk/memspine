@@ -265,6 +265,13 @@ class IntakeLedger(Protocol):
     async def forget_intent(self, intent_id: str) -> None: ...
 
     # -- derivation discovery -----------------------------------------------------------------
+    async def discovery_offset(self, intent_id: str, stage: str) -> int | None:
+        """Read the existing immutable intent/stage discovery offset; None means undiscovered.
+
+        -1 is the explicit discovered-with-no-work sentinel, distinct from None.
+        """
+        ...
+
     async def discover_committed(
         self,
         *,

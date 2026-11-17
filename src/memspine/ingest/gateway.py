@@ -111,6 +111,7 @@ from memspine.store.records import (
 from memspine.store.replay import catch_up
 from memspine.store.scope import validate_namespace
 from memspine.trust.visibility import visibility_tag, visible_to
+from memspine.workers.windows import DISCOVERY_STAGE, WINDOW_STAGE
 
 __all__ = [
     "GatewayResult",
@@ -1534,7 +1535,10 @@ class IntakeGateway:
         receipt = Receipt.model_validate_json(row["receipt"])
         applied = row["status"] != "accepted"  # terminal failures are settled, never pending
         if applied:
-            progress = await self._window_progress(row["namespace"], receipt, readiness, timeout)
+            manifest = RequiredDerivation.model_validate_json(row["required_derivation"])
+            progress = await self._window_progress(
+                row["namespace"], receipt, manifest, readiness, timeout, db
+            )
             if progress:
                 readiness = _progress(intent_id, readiness, progress)
                 await store.set_readiness(db, intent_id, readiness)
@@ -1582,8 +1586,10 @@ class IntakeGateway:
         self,
         ns: str,
         receipt: Receipt,
+        manifest: RequiredDerivation,
         readiness: Readiness,
         timeout: float,  # noqa: ASYNC109
+        db: IntakeLedger,
     ) -> dict[str, str]:
         pending = [c for c in ("facts", "graph", "summaries") if readiness.get(c) == "pending"]
         if not pending:
@@ -1591,11 +1597,48 @@ class IntakeGateway:
         pipeline = getattr(self.eng, "_windows", None)
         if pipeline is None or getattr(pipeline, "_outbox", None) is None:
             return {}  # no durable queue: derivation cannot be proved, so it stays pending
-        open_ids = {t.record_id for t in pipeline._store(ns).segmenter.open_turns}
-        if open_ids & set(receipt.record_ids):
-            return {}  # a turn of this write still waits in an open window
-        out = await pipeline.readiness(ns, ("window",), timeout)
-        if out is None or "window" not in out.ready:
+        if (
+            manifest.intent_id != receipt.intent_id
+            or manifest.namespace != ns
+            or manifest.source_version != receipt.source_version
+            or tuple(manifest.source_record_ids) != tuple(receipt.record_ids)
+        ):
+            return {}
+        discovery_offset = await store.discovery_offset(db, receipt.intent_id, DISCOVERY_STAGE)
+        if type(discovery_offset) is not int or discovery_offset < 0:
+            return {}  # absent is undiscovered; -1 is only valid for an empty manifest
+        before = await pipeline.receipt_coverage(
+            ns, receipt.record_ids, discovery_offset, pending, manifest.policy_revision
+        )
+        if before is None:
+            return {}
+        out = await pipeline.readiness(
+            ns, (DISCOVERY_STAGE, WINDOW_STAGE), timeout, targets=before["targets"]
+        )
+        if out is None or not {DISCOVERY_STAGE, WINDOW_STAGE}.issubset(out.ready):
+            return {}
+        if any(out.holes.get(stage) for stage in (DISCOVERY_STAGE, WINDOW_STAGE)):
+            return {}  # a failed durable item is settled, but never successful derivation
+        row_after = (await store.intents_by_id(db, [receipt.intent_id])).get(receipt.intent_id)
+        if (
+            row_after is None
+            or RequiredDerivation.model_validate_json(row_after["required_derivation"]) != manifest
+        ):
+            return {}
+        after_offset = await store.discovery_offset(db, receipt.intent_id, DISCOVERY_STAGE)
+        if after_offset != discovery_offset:
+            return {}  # policy activation requeued this accepted obligation during the wait
+        if (
+            await pipeline.receipt_coverage(
+                ns,
+                receipt.record_ids,
+                discovery_offset,
+                pending,
+                manifest.policy_revision,
+                prior=before,
+            )
+            is None
+        ):
             return {}
         return dict.fromkeys(pending, "ready")
 

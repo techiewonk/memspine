@@ -123,7 +123,11 @@ def temporal_failure(fence: OutboxActivityFenced) -> TemporalFailure:
 
 
 def drain_request(
-    scope: OwnerScope, stage: str, *, max_items: int = _DEFAULT_MAX_ITEMS
+    scope: OwnerScope,
+    stage: str,
+    *,
+    max_items: int = _DEFAULT_MAX_ITEMS,
+    through: int | None = None,
 ) -> dict[str, Any]:
     """The JSON Activity input for one drain step: identifiers only, never payloads or handles."""
     return {
@@ -132,10 +136,11 @@ def drain_request(
         "owner_kind": scope.owner_kind,
         "stage": stage,
         "max_items": max_items,
+        **({"through": through} if through is not None else {}),
     }
 
 
-def _parse(request: object) -> tuple[OwnerScope, str, int]:
+def _parse(request: object) -> tuple[OwnerScope, str, int, int | None]:
     if not isinstance(request, Mapping):
         raise InvalidDrainRequest("outbox drain request must be an object")
     stage = request.get("stage")
@@ -144,6 +149,9 @@ def _parse(request: object) -> tuple[OwnerScope, str, int]:
         raise InvalidDrainRequest("outbox drain request needs a stage")
     if type(max_items) is not int or not 1 <= max_items <= _MAX_ITEMS_CAP:
         raise InvalidDrainRequest(f"max_items must be an integer in [1, {_MAX_ITEMS_CAP}]")
+    through = request.get("through")
+    if through is not None and (type(through) is not int or through < -1):
+        raise InvalidDrainRequest("through must be an absolute offset or -1")
     try:
         scope = OwnerScope.model_validate(
             {
@@ -154,11 +162,15 @@ def _parse(request: object) -> tuple[OwnerScope, str, int]:
         )
     except ValueError as exc:
         raise InvalidDrainRequest("outbox drain request has an invalid scope") from exc
-    return scope, stage, max_items
+    return scope, stage, max_items, through
 
 
 def outbox_workflow_id(
-    deployment_id: str, scope: OwnerScope, stage: str, config_fingerprint: str
+    deployment_id: str,
+    scope: OwnerScope,
+    stage: str,
+    config_fingerprint: str,
+    through: int | None = None,
 ) -> str:
     """One drain workflow per (deployment, backend config, scope, stage).
 
@@ -168,6 +180,7 @@ def outbox_workflow_id(
     digest = hashlib.sha256(
         "\0".join(
             (deployment_id, config_fingerprint, scope.tenant, scope.owner, scope.owner_kind, stage)
+            + ((f"through:{through}",) if through is not None else ())
         ).encode()
     ).hexdigest()[:32]
     return f"memspine-outbox-{digest}"
@@ -225,18 +238,37 @@ class OutboxActivity:
         heartbeat: Callable[[dict[str, Any]], None] | None,
         retry_holes: bool,
     ) -> dict[str, Any]:
-        scope, stage, max_items = _parse(request)
+        scope, stage, max_items, through = _parse(request)
         runner = self.runner
         if stage not in runner.stages:
             raise InvalidDrainRequest(f"this worker has no handler for stage {stage!r}")
+        if through is not None and through > runner.store.last_offset(scope, stage):
+            raise InvalidDrainRequest("through exceeds the existing durable offset")
         lease_owner = (owner or f"{self.owner_prefix}:{runner.owner}")[:512]
         report = DrainReport()
-        await runner._reconcile_stage(scope, stage)
+        progress = runner.book.progress(scope, stage)
+        if through == -1 or (
+            through is not None
+            and progress.watermark >= through
+            and not any(h.offset <= through and not h.waived for h in progress.holes)
+        ):
+            return self._result("idle", None, scope, stage, report, more=False, through=through)
+        await runner._reconcile_stage(scope, stage, through=through)
         if retry_holes:
             try:
-                await runner._retry_holes(scope, stage, report)
+                await runner._retry_holes(scope, stage, report, through=through)
             except _Fenced as fence:  # a hole retry lost its own lease mid-checkpoint
                 raise OutboxActivityFenced(fence.reason) from fence
+        if through is not None and runner.book.progress(scope, stage).watermark >= through:
+            return self._result(
+                "idle",
+                None,
+                scope,
+                stage,
+                report,
+                more=self._pending(scope, stage, through=through),
+                through=through,
+            )
         claim = await runner._io(
             runner.book.claim, lease_owner, runner.lease_ttl, scope=scope, stage=stage
         )
@@ -244,7 +276,15 @@ class OutboxActivity:
             busy = self._busy_for(scope, stage)
             if busy is not None:
                 raise OutboxActivityFenced("busy", retry_after_s=busy)
-            return self._result("idle", None, scope, stage, report, more=False)
+            return self._result(
+                "idle",
+                None,
+                scope,
+                stage,
+                report,
+                more=self._pending(scope, stage, through=through),
+                through=through,
+            )
         job_id, epoch = claim.job.job_id, claim.lease.epoch
         tap.event(
             "runtime.temporal.claim",
@@ -259,7 +299,9 @@ class OutboxActivity:
                 heartbeat({"job_id": job_id, "epoch": epoch, "offset": offset})
 
         try:
-            finished = await runner._run_claim(claim, report, limit=max_items, on_offset=beat)
+            finished = await runner._run_claim(
+                claim, report, limit=max_items, through=through, on_offset=beat
+            )
         except _Fenced as fence:
             # A transient fence: hand the job back when it is still ours (no attempt spent).
             # The fenced offset was not checkpointed: it is retried, never a hole.
@@ -279,12 +321,17 @@ class OutboxActivity:
             raise OutboxActivityFenced("lease")
         report.jobs += 1
         status = "drained" if finished else "partial"
-        more = not finished or self._pending(scope, stage)
-        return self._result(status, job_id, scope, stage, report, more=more)
+        more = self._pending(scope, stage, through=through)
+        return self._result(status, job_id, scope, stage, report, more=more, through=through)
 
-    def _pending(self, scope: OwnerScope, stage: str) -> bool:
+    def _pending(self, scope: OwnerScope, stage: str, *, through: int | None = None) -> bool:
         book = self.runner.book
-        return self.runner.store.last_offset(scope, stage) > book.progress(scope, stage).watermark
+        progress = book.progress(scope, stage)
+        target = self.runner.store.last_offset(scope, stage) if through is None else through
+        return target > progress.watermark or (
+            through is not None
+            and any(h.offset <= through for h in book.holes_to_retry(scope, stage))
+        )
 
     def _busy_for(self, scope: OwnerScope, stage: str) -> float | None:
         """Seconds until work this step could not claim becomes claimable: a live lease held by
@@ -310,9 +357,18 @@ class OutboxActivity:
         report: DrainReport,
         *,
         more: bool,
+        through: int | None,
     ) -> dict[str, Any]:
-        return {
-            "status": status,
+        blocked = (
+            through is not None
+            and not more
+            and any(
+                h.offset <= through and not h.waived
+                for h in self.runner.book.progress(scope, stage).holes
+            )
+        )
+        result = {
+            "status": "blocked" if blocked else status,
             "job_id": job_id,
             "items": report.items,
             "holes": report.holes,
@@ -322,6 +378,9 @@ class OutboxActivity:
             "watermark": self.runner.book.progress(scope, stage).watermark,
             "more": more,
         }
+        if blocked:
+            result["blocked"] = True
+        return result
 
     # ------------------------------------------------------------------ the Temporal adapter
     async def temporal_activity(self, request: dict[str, Any]) -> dict[str, Any]:
@@ -420,11 +479,16 @@ class TemporalOutboxRunner(InlineRunner):
         self._temporal_runner = temporal_runner
 
     def request(
-        self, scope: OwnerScope, stage: str, *, max_items: int = _DEFAULT_MAX_ITEMS
+        self,
+        scope: OwnerScope,
+        stage: str,
+        *,
+        max_items: int = _DEFAULT_MAX_ITEMS,
+        through: int | None = None,
     ) -> dict[str, Any]:
         """The fenced Activity identity for this deployment and configured backend."""
         return {
-            **drain_request(scope, stage, max_items=max_items),
+            **drain_request(scope, stage, max_items=max_items, through=through),
             "deployment_id": self.deployment_id,
             "config_fingerprint": self.config_fingerprint,
         }
@@ -520,6 +584,46 @@ class TemporalOutboxRunner(InlineRunner):
                         break
         return report
 
+    async def drain_through(self, scope: OwnerScope, stage: str, through: int) -> DrainReport:
+        """Ask the authorized Temporal worker for exactly one immutable stage prefix."""
+        if not isinstance(scope, OwnerScope) or stage not in self.stages:
+            raise ValueError("bounded drain requires a scope and registered stage")
+        if (
+            type(through) is not int
+            or through < -1
+            or through > self.store.last_offset(scope, stage)
+        ):
+            raise ValueError("bounded drain requires an existing absolute offset")
+        report = DrainReport()
+        progress = self.book.progress(scope, stage)
+        if through == -1 or (
+            progress.watermark >= through
+            and not any(h.offset <= through and not h.waived for h in progress.holes)
+        ):
+            return report
+        temporal_runner = self._temporal_runner
+        if temporal_runner is None or temporal_runner.client is None:
+            raise RuntimeError("Temporal outbox drain requires a started worker")
+        handle = await kick_outbox_drain(
+            temporal_runner.client,
+            deployment_id=self.deployment_id,
+            config_fingerprint=self.config_fingerprint,
+            task_queue=temporal_runner.task_queue,
+            scope=scope,
+            stage=stage,
+            through=through,
+            activity_timeout_s=self.activity_timeout_s,
+            heartbeat_timeout_s=min(60.0, self.activity_timeout_s / 2),
+            retry_max_attempts=self.retry_max_attempts,
+        )
+        result = await handle.result()
+        if result.get("pending"):
+            raise RuntimeError("bounded Temporal drain is pending an unwaived hole")
+        report.jobs = int(result.get("steps", 0))
+        report.items = int(result.get("items", 0))
+        report.holes = int(result.get("holes", 0))
+        return report
+
 
 async def kick_outbox_drain(
     client: Any,
@@ -530,6 +634,7 @@ async def kick_outbox_drain(
     scope: OwnerScope,
     stage: str,
     max_items: int = _DEFAULT_MAX_ITEMS,
+    through: int | None = None,
     activity_timeout_s: float = 300.0,
     heartbeat_timeout_s: float = 60.0,
     retry_max_attempts: int = 5,
@@ -543,7 +648,7 @@ async def kick_outbox_drain(
     except ImportError as exc:
         raise MissingServiceError("Temporal outbox drain", "temporal") from exc
     request = {
-        **drain_request(scope, stage, max_items=max_items),
+        **drain_request(scope, stage, max_items=max_items, through=through),
         "deployment_id": deployment_id,
         "config_fingerprint": config_fingerprint,
         "activity_timeout_s": float(activity_timeout_s),
@@ -559,7 +664,7 @@ async def kick_outbox_drain(
     return await client.start_workflow(
         OUTBOX_DRAIN_WORKFLOW,
         request,
-        id=outbox_workflow_id(deployment_id, scope, stage, config_fingerprint),
+        id=outbox_workflow_id(deployment_id, scope, stage, config_fingerprint, through),
         task_queue=task_queue,
         id_conflict_policy=WorkflowIDConflictPolicy.USE_EXISTING,
         id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE,

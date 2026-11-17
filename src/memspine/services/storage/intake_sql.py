@@ -678,6 +678,22 @@ class SqlIntakeLedger:
             await conn.execute(delete(intake_intent).where(intake_intent.c.intent_id == intent_id))
 
     # ---------------------------------------------------------------------- derivation discovery
+    async def discovery_offset(self, intent_id: str, stage: str) -> int | None:
+        async with self._engine.connect() as conn:
+            value = (
+                await conn.execute(
+                    select(intake_derivation_discovery.c.item_offset).where(
+                        intake_derivation_discovery.c.intent_id == intent_id,
+                        intake_derivation_discovery.c.stage == stage,
+                    )
+                )
+            ).scalar_one_or_none()
+        if value is None:
+            return None
+        if type(value) is not int or value < DISCOVERY_NO_WORK_OFFSET:
+            raise ValueError("invalid persisted derivation discovery offset")
+        return value
+
     async def discover_committed(
         self,
         *,

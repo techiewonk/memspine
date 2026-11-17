@@ -12,7 +12,9 @@ from typing import Any, cast
 
 import pytest
 
+import memspine.runtime.temporal_outbox as temporal_outbox
 from memspine.clients.sqlite.sync import sqlite_sync_engine
+from memspine.runtime.jobs import RetryBudget
 from memspine.runtime.outbox import SqlJobStore
 from memspine.runtime.temporal_outbox import (
     OUTBOX_DRAIN_ACTIVITY,
@@ -20,6 +22,7 @@ from memspine.runtime.temporal_outbox import (
     TemporalOutboxRunner,
     drain_request,
 )
+from memspine.runtime.transport import TransportRunner
 from memspine.schemas.durable.common import OwnerScope
 
 requires_temporal_sdk = pytest.mark.skipif(
@@ -85,6 +88,254 @@ def _runner(db: Path, *, deployment_id: str = "test-deployment") -> TemporalOutb
         activity_timeout_s=30,
         retry_max_attempts=2,
     )
+
+
+async def test_temporal_runner_fixed_prefix_uses_worker_step_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner = _runner(tmp_path / "bounded.sqlite")
+    scope = OwnerScope(tenant="default", owner="bounded")
+    committed: list[int] = []
+
+    async def prepare(scope: OwnerScope, offset: int, payload: dict[str, Any]) -> Any:
+        return payload
+
+    async def commit(scope: OwnerScope, offset: int, payload: Any) -> None:
+        committed.append(offset)
+
+    runner.register("window", prepare=prepare, commit=commit)
+    worker = _Worker()
+    runner.bind(worker)
+    for n in range(5):
+        await runner.enqueue(scope, "window", {"n": n})
+    requests: list[dict[str, Any]] = []
+
+    async def fake_kick(client: Any, **kwargs: Any) -> _Handle:
+        request = runner.request(kwargs["scope"], kwargs["stage"], through=kwargs["through"])
+        requests.append(request)
+
+        async def run() -> dict[str, Any]:
+            activity = worker.activities[OUTBOX_DRAIN_ACTIVITY].__self__
+            step = await activity.drain(request)
+            return {"steps": 1, "items": step["items"], "holes": step["holes"]}
+
+        return _Handle(run)
+
+    monkeypatch.setattr(temporal_outbox, "kick_outbox_drain", fake_kick)
+    try:
+        report = await runner.drain_through(scope, "window", 0)
+        assert report.items == 1 and committed == [0] and requests[0]["through"] == 0
+        assert runner.book.progress(scope, "window").watermark == 0
+        report = await runner.drain_through(scope, "window", 4)
+        assert report.items == 4 and committed == [0, 1, 2, 3, 4]
+    finally:
+        runner.close()
+
+
+class _RecordingTask:
+    def __init__(self) -> None:
+        self.messages: list[tuple[Any, ...]] = []
+
+    async def kiq(self, *args: Any) -> None:
+        self.messages.append(args)
+
+
+class _RecordingBroker:
+    def __init__(self) -> None:
+        self.task = _RecordingTask()
+
+    def register_task(self, fn: Any, *, task_name: str) -> _RecordingTask:
+        self.fn = fn
+        return self.task
+
+    async def startup(self) -> None:
+        pass
+
+
+async def test_producer_only_transport_never_runs_bounded_work_inline(tmp_path: Path) -> None:
+    broker = _RecordingBroker()
+    runner = TransportRunner(
+        SqlJobStore(sqlite_sync_engine(str(tmp_path / "producer.sqlite"), busy_timeout_s=10.0)),
+        broker=broker,
+        local_drain=False,
+    )
+    scope = OwnerScope(tenant="default", owner="producer")
+    committed: list[int] = []
+
+    async def prepare(scope: OwnerScope, offset: int, payload: dict[str, Any]) -> Any:
+        return payload
+
+    async def commit(scope: OwnerScope, offset: int, payload: Any) -> None:
+        committed.append(offset)
+
+    runner.register("window", prepare=prepare, commit=commit)
+    try:
+        await runner.enqueue(scope, "window", {"n": 0})
+        await runner.enqueue(scope, "window", {"n": 1})
+        report = await runner.drain_through(scope, "window", 0)
+        assert report.items == 0 and committed == []
+        assert runner.book.progress(scope, "window").watermark == -1
+        assert any(len(message) == 2 and message[1] == 0 for message in broker.task.messages)
+        outcome = await runner.wait_targets(scope, {"window": 0}, 0.01)
+        assert outcome.status == "partial" and committed == []
+        [job] = runner.book.live_jobs(scope, "window")
+        handled = await runner.handle(job.job_id, through=0)
+        assert handled["items"] == 1 and committed == [0]
+        assert runner.book.progress(scope, "window").watermark == 0
+    finally:
+        runner.close()
+
+
+async def test_temporal_runner_kicks_bounded_hole_after_watermark(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner = _runner(tmp_path / "hole.sqlite")
+    scope = OwnerScope(tenant="default", owner="hole")
+    attempts: list[int] = []
+
+    async def prepare(scope: OwnerScope, offset: int, payload: dict[str, Any]) -> Any:
+        attempts.append(offset)
+        if len(attempts) == 1:
+            raise RuntimeError("transient")
+        return payload
+
+    async def commit(scope: OwnerScope, offset: int, prepared: Any) -> None:
+        pass
+
+    runner.register("window", prepare=prepare, commit=commit)
+    worker = _Worker()
+    runner.bind(worker)
+    await runner.enqueue(scope, "window", {"n": 0})
+    cuts: list[int] = []
+
+    async def fake_kick(client: Any, **kwargs: Any) -> _Handle:
+        cuts.append(kwargs["through"])
+        request = runner.request(kwargs["scope"], kwargs["stage"], through=kwargs["through"])
+
+        async def run() -> dict[str, Any]:
+            activity = worker.activities[OUTBOX_DRAIN_ACTIVITY].__self__
+            step = await activity.drain(request)
+            return {"steps": 1, "items": step["items"], "holes": step["holes"]}
+
+        return _Handle(run)
+
+    monkeypatch.setattr(temporal_outbox, "kick_outbox_drain", fake_kick)
+    try:
+        first = await runner.drain_through(scope, "window", 0)
+        assert first.holes == 1 and attempts == [0]
+        assert runner.book.progress(scope, "window").watermark == 0
+        second = await runner.drain_through(scope, "window", 0)
+        assert second.items == 0 and attempts == [0, 0]
+        assert not runner.book.progress(scope, "window").holes
+        assert cuts == [0, 0]
+    finally:
+        runner.close()
+
+
+async def test_temporal_runner_does_not_report_exhausted_prefix_ready(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner = _runner(tmp_path / "pending.sqlite")
+    scope = OwnerScope(tenant="default", owner="pending")
+
+    async def prepare(scope: OwnerScope, offset: int, payload: dict[str, Any]) -> Any:
+        return payload
+
+    async def commit(scope: OwnerScope, offset: int, prepared: Any) -> None:
+        pass
+
+    runner.register("window", prepare=prepare, commit=commit)
+    worker = _Worker()
+    runner.bind(worker)
+    await runner.enqueue(scope, "window", {"n": 0})
+
+    async def fake_kick(client: Any, **kwargs: Any) -> _Handle:
+        assert kwargs["through"] == 0
+
+        async def run() -> dict[str, Any]:
+            return {"steps": 1, "items": 0, "holes": 1, "pending": True}
+
+        return _Handle(run)
+
+    monkeypatch.setattr(temporal_outbox, "kick_outbox_drain", fake_kick)
+    try:
+        with pytest.raises(RuntimeError, match="pending an unwaived hole"):
+            await runner.drain_through(scope, "window", 0)
+    finally:
+        runner.close()
+
+
+@pytest.mark.parametrize("future_queued", [False, True])
+async def test_producer_only_transport_kicks_retained_hole_job(
+    tmp_path: Path, future_queued: bool
+) -> None:
+    broker = _RecordingBroker()
+    runner = TransportRunner(
+        SqlJobStore(sqlite_sync_engine(str(tmp_path / "hole.sqlite"), busy_timeout_s=10.0)),
+        broker=broker,
+        local_drain=False,
+    )
+    scope = OwnerScope(tenant="default", owner="hole")
+    attempts: list[int] = []
+    committed: list[int] = []
+
+    async def prepare(scope: OwnerScope, offset: int, payload: dict[str, Any]) -> Any:
+        attempts.append(offset)
+        if offset == 0 and attempts.count(0) == 1:
+            raise RuntimeError("transient")
+        return payload
+
+    async def commit(scope: OwnerScope, offset: int, prepared: Any) -> None:
+        committed.append(offset)
+
+    runner.register("window", prepare=prepare, commit=commit)
+    try:
+        handle = await runner.enqueue(scope, "window", {"n": 0})
+        await runner.handle(handle.job_id, through=0)
+        assert runner.book.progress(scope, "window").watermark == 0
+        wakeup = await runner.enqueue(scope, "window", {"n": 1}) if future_queued else handle
+        before = len(broker.task.messages)
+        await runner.drain_through(scope, "window", 0)
+        assert committed == [] and broker.task.messages[before:] == [(wakeup.job_id, 0)]
+        await runner.handle(wakeup.job_id, through=0)
+        assert attempts == [0, 0] and committed == [0]
+        assert not runner.book.progress(scope, "window").holes
+        before = len(broker.task.messages)
+        await runner.drain_through(scope, "window", 0)
+        assert len(broker.task.messages) == before
+    finally:
+        runner.close()
+
+
+async def test_producer_only_transport_does_not_rekick_exhausted_hole(tmp_path: Path) -> None:
+    broker = _RecordingBroker()
+    runner = TransportRunner(
+        SqlJobStore(sqlite_sync_engine(str(tmp_path / "exhausted.sqlite"), busy_timeout_s=10.0)),
+        broker=broker,
+        local_drain=False,
+        budget=RetryBudget(max_hole_attempts=1),
+    )
+    scope = OwnerScope(tenant="default", owner="exhausted")
+
+    async def prepare(scope: OwnerScope, offset: int, payload: dict[str, Any]) -> Any:
+        raise RuntimeError("persistent controlled failure")
+
+    async def commit(scope: OwnerScope, offset: int, prepared: Any) -> None:
+        raise AssertionError("failed item must not commit")
+
+    runner.register("window", prepare=prepare, commit=commit)
+    try:
+        handle = await runner.enqueue(scope, "window", {"n": 0})
+        await runner.handle(handle.job_id, through=0)
+        progress = runner.book.progress(scope, "window")
+        assert progress.watermark == 0 and len(progress.open_holes) == 1
+        assert not runner.book.holes_to_retry(scope, "window")
+        before = len(broker.task.messages)
+        await runner.drain_through(scope, "window", 0)
+        assert len(broker.task.messages) == before
+        assert not progress.open_holes[0].waived
+    finally:
+        runner.close()
 
 
 @requires_temporal_sdk

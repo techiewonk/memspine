@@ -2,7 +2,8 @@
 
 Owner note: "outbox = truth, taskiq = transport".
 
-A taskiq message carries ONE thing: an outbox ``job_id``. The row, its items, its lease and its
+A taskiq message carries an outbox ``job_id`` and, for fixed-prefix drains, an optional absolute
+``through`` offset. The row, its items, its lease and its
 watermark stay in the outbox (``runtime.outbox``); the message only wakes a drainer. So a lost,
 duplicated or reordered message cannot lose or repeat work: the handler looks the job up, and the
 lease epoch and the contiguous watermark (``runtime.jobs``) are what make a commit happen once.
@@ -39,6 +40,7 @@ from memspine.observability.logging import get_logger
 from memspine.runtime.jobs import Clock, RetryBudget
 from memspine.runtime.outbox_port import OutboxStore
 from memspine.runtime.runner import DrainReport, InlineRunner, NamespaceLock, Sleeper, utc_now
+from memspine.schemas.durable.common import OwnerScope
 
 __all__ = [
     "DEFAULT_QUEUE",
@@ -141,16 +143,20 @@ class TransportRunner(InlineRunner):
     def _make_handler(self) -> Callable[[str], Awaitable[dict[str, Any]]]:
         runner = self
 
-        async def drain_outbox_job(job_id: str) -> dict[str, Any]:
-            return await runner.handle(job_id)
+        async def drain_outbox_job(job_id: str, through: int | None = None) -> dict[str, Any]:
+            return await runner.handle(job_id, through=through)
 
         return drain_outbox_job
 
-    async def handle(self, job_id: str) -> dict[str, Any]:
+    async def handle(self, job_id: str, *, through: int | None = None) -> dict[str, Any]:
         """What a received message does: look the row up and drain its scope. A job that is gone,
         finished, coalesced away or leased to someone else is skipped (the row is the truth)."""
         job = self.store.get_job(job_id)
-        if job is None or job.state != "queued":
+        retry_hole = False
+        if job is not None and through is not None and job.state == "succeeded":
+            progress = self.book.progress(job.scope, job.stage)
+            retry_hole = any(h.offset <= through and not h.waived for h in progress.holes)
+        if job is None or (job.state != "queued" and not retry_hole):
             tap.event(
                 "runtime.transport.skip",
                 job_id=job_id,
@@ -158,7 +164,11 @@ class TransportRunner(InlineRunner):
             )
             return {"job_id": job_id, "drained": False}
         tap.event("runtime.transport.receive", job_id=job_id, stage=job.stage, epoch=job.epoch)
-        report = await InlineRunner.drain(self, job.scope)
+        report = (
+            await InlineRunner.drain(self, job.scope)
+            if through is None
+            else await InlineRunner.drain_through(self, job.scope, job.stage, through)
+        )
         return {"job_id": job_id, "drained": True, "items": report.items, "jobs": report.jobs}
 
     # ------------------------------------------------------------------ sending
@@ -166,11 +176,14 @@ class TransportRunner(InlineRunner):
         """Client-side startup of the broker (idempotent; once per shared broker)."""
         await start_broker(self.broker)
 
-    async def kick(self, job_id: str) -> bool:
+    async def kick(self, job_id: str, *, through: int | None = None) -> bool:
         """Send one job id. Returns False (never raises) when the broker refused it."""
         try:
             await self.start_broker()
-            await self._task.kiq(job_id)
+            if through is None:
+                await self._task.kiq(job_id)
+            else:
+                await self._task.kiq(job_id, through)
         except Exception as exc:  # broker down: the row is durable, the next start re-sends
             self._kick_failures += 1
             tap.event("runtime.transport.kick_failed", job_id=job_id, error=type(exc).__name__)
@@ -214,6 +227,47 @@ class TransportRunner(InlineRunner):
         if not self.local_drain:
             return DrainReport()
         return await InlineRunner.drain(self, scope)
+
+    async def drain_through(self, scope: Any, stage: str, through: int) -> DrainReport:
+        """Preserve producer-only worker ownership for a caller-captured prefix."""
+        if self.local_drain:
+            return await InlineRunner.drain_through(self, scope, stage, through)
+        if not isinstance(scope, OwnerScope) or stage not in self.stages:
+            raise ValueError("bounded drain requires a scope and registered stage")
+        if (
+            type(through) is not int
+            or through < -1
+            or through > self.store.last_offset(scope, stage)
+        ):
+            raise ValueError("bounded drain requires an existing absolute offset")
+        report = DrainReport()
+        progress = self.book.progress(scope, stage)
+        holes = [h for h in self.book.holes_to_retry(scope, stage) if h.offset <= through]
+        if through == -1 or (progress.watermark >= through and not holes):
+            return report
+        if progress.watermark >= through and holes:
+            for job in self.book.live_jobs(scope, stage):
+                if job.state == "queued":
+                    await self.kick(job.job_id, through=through)
+                    return report
+            # Finished jobs covering open holes are retained by the store. Their
+            # opaque IDs wake the worker without exposing scope names on the broker.
+            for job in reversed(self.store.jobs()):
+                if (
+                    job.state == "succeeded"
+                    and job.scope == scope
+                    and job.stage == stage
+                    and job.target_offset >= min(h.offset for h in holes)
+                ):
+                    await self.kick(job.job_id, through=through)
+                    return report
+            raise RuntimeError("bounded hole has no retained worker trigger")
+        await self._reconcile_stage(scope, stage, through=through)
+        for job in self.book.live_jobs(scope, stage):
+            if job.state == "queued":
+                await self.kick(job.job_id, through=through)
+                break
+        return report
 
     async def stop(self, deadline_s: float = 5.0) -> DrainReport:
         report = await super().stop(deadline_s)

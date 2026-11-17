@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -50,7 +50,7 @@ def _has_temporalio() -> bool:
 
 
 @pytest.fixture(autouse=True)
-def _tap_off():
+def _tap_off() -> Iterator[None]:
     tap.shutdown()
     yield
     tap.shutdown()
@@ -128,6 +128,140 @@ async def _drain_all(activity: OutboxActivity, max_items: int = 2) -> list[dict[
         if not result["more"]:
             return steps
     raise AssertionError("drain did not converge")
+
+
+async def test_activity_fixed_prefix_retries_only_open_holes_inside_cut(db: Path) -> None:
+    runner = InlineRunner(SqlJobStore(sqlite_sync_engine(str(db), busy_timeout_s=10.0)))
+    attempts: list[int] = []
+    committed: list[int] = []
+
+    async def prepare(scope: OwnerScope, offset: int, payload: dict[str, Any]) -> Any:
+        attempts.append(offset)
+        if offset == 0 and attempts.count(0) == 1:
+            raise RuntimeError("transient")
+        return payload
+
+    async def commit(scope: OwnerScope, offset: int, prepared: Any) -> None:
+        committed.append(offset)
+
+    runner.register(STAGE, prepare=prepare, commit=commit)
+    try:
+        await runner.enqueue(SCOPE, STAGE, {"n": 0})
+        await runner.enqueue(SCOPE, STAGE, {"n": 1})
+        activity = OutboxActivity(runner)
+        request = drain_request(SCOPE, STAGE, through=0)
+        first = await activity.drain(request)
+        assert first["watermark"] == 0 and first["more"]
+        assert [h.offset for h in runner.book.progress(SCOPE, STAGE).holes] == [0]
+        second = await activity.drain(request)
+        assert second["hole_retries"] == 1 and second["hole_filled"] == 1
+        assert second["watermark"] == 0 and not second["more"]
+        assert not runner.book.progress(SCOPE, STAGE).holes
+        assert attempts == [0, 0] and committed == [0]
+        assert (await activity.drain(request))["hole_retries"] == 0
+    finally:
+        runner.close()
+
+
+async def test_activity_fixed_prefix_treats_waived_hole_as_terminal(db: Path) -> None:
+    runner = InlineRunner(SqlJobStore(sqlite_sync_engine(str(db), busy_timeout_s=10.0)))
+
+    async def prepare(scope: OwnerScope, offset: int, payload: dict[str, Any]) -> Any:
+        raise RuntimeError("record hole")
+
+    async def commit(scope: OwnerScope, offset: int, prepared: Any) -> None:
+        pass
+
+    runner.register(STAGE, prepare=prepare, commit=commit)
+    try:
+        await runner.enqueue(SCOPE, STAGE, {"n": 0})
+        activity = OutboxActivity(runner)
+        request = drain_request(SCOPE, STAGE, through=0)
+        await activity.drain(request)
+        runner.book.waive_hole(SCOPE, STAGE, 0)
+        result = await activity.drain(request)
+        assert result["status"] == "idle" and result["hole_retries"] == 0
+        assert not result["more"]
+    finally:
+        runner.close()
+
+
+async def test_activity_fixed_prefix_exhausted_hole_is_pending_without_future_work(
+    db: Path,
+) -> None:
+    runner = InlineRunner(
+        SqlJobStore(sqlite_sync_engine(str(db), busy_timeout_s=10.0)),
+        budget=RetryBudget(max_hole_attempts=3),
+    )
+    attempts: list[int] = []
+
+    async def prepare(scope: OwnerScope, offset: int, payload: dict[str, Any]) -> Any:
+        attempts.append(offset)
+        raise RuntimeError("persistent controlled failure")
+
+    async def commit(scope: OwnerScope, offset: int, prepared: Any) -> None:
+        raise AssertionError("failed item must not commit")
+
+    runner.register(STAGE, prepare=prepare, commit=commit)
+    try:
+        await runner.enqueue(SCOPE, STAGE, {"n": 0})
+        await runner.enqueue(SCOPE, STAGE, {"n": 1})
+        activity = OutboxActivity(runner)
+        request = drain_request(SCOPE, STAGE, through=0)
+        results = [await activity.drain(request)]
+        for _ in range(8):
+            if not runner.book.holes_to_retry(SCOPE, STAGE):
+                break
+            results.append(await activity.drain(request))
+        else:
+            pytest.fail("fixed prefix did not exhaust the bounded hole retry budget")
+        last = results[-1]
+        progress = runner.book.progress(SCOPE, STAGE)
+        assert last["status"] == "blocked" and last["blocked"] is True
+        assert last["more"] is False and progress.watermark == 0
+        assert len(progress.open_holes) == 1 and progress.open_holes[0].attempts == 3
+        assert not progress.open_holes[0].waived
+        assert attempts == [0, 0, 0]
+        assert await activity.drain(request) == {
+            **last,
+            "hole_retries": 0,
+        }
+    finally:
+        runner.close()
+
+
+async def test_activity_fixed_through_releases_coalesced_suffix(db: Path) -> None:
+    clock, facts = ManualClock(T0), FactStore()
+    runner = _runner(db, clock, facts, "bounded-temporal")
+    await _seed(runner, 5)
+    activity = OutboxActivity(runner)
+    try:
+        first = await activity.drain(drain_request(SCOPE, STAGE, through=0))
+        assert first["items"] == 1 and first["watermark"] == 0 and not first["more"]
+        assert facts.commits == Counter({0: 1})
+        [job] = runner.book.live_jobs(SCOPE, STAGE)
+        assert job.state == "queued" and job.target_offset == 4 and job.attempts == 0
+        second = await activity.drain(drain_request(SCOPE, STAGE, through=4))
+        assert second["items"] == 4 and second["watermark"] == 4 and not second["more"]
+        assert facts.commits == Counter({0: 1, 1: 1, 2: 1, 3: 1, 4: 1})
+    finally:
+        runner.close()
+
+
+async def test_activity_rejects_invalid_fixed_through_without_work(db: Path) -> None:
+    clock, facts = ManualClock(T0), FactStore()
+    runner = _runner(db, clock, facts, "bounded-temporal")
+    await _seed(runner, 1)
+    try:
+        for through in (True, -2, 2):
+            request = drain_request(SCOPE, STAGE)
+            request["through"] = through
+            with pytest.raises(InvalidDrainRequest):
+                await OutboxActivity(runner).drain(request)
+        assert facts.commits == Counter()
+        assert runner.book.progress(SCOPE, STAGE).watermark == -1
+    finally:
+        runner.close()
 
 
 def _complete_effects(runner: InlineRunner) -> list[dict[str, Any]]:
@@ -473,6 +607,11 @@ def test_workflow_id_is_stable_bounded_and_opaque() -> None:
     assert one != outbox_workflow_id("dep", SCOPE, "other", fingerprint)
     assert one != outbox_workflow_id("dep2", SCOPE, STAGE, fingerprint)
     assert one != outbox_workflow_id("dep", SCOPE, STAGE, "b" * 64)
+    assert one == outbox_workflow_id("dep", SCOPE, STAGE, fingerprint, None)
+    assert one != outbox_workflow_id("dep", SCOPE, STAGE, fingerprint, 0)
+    assert outbox_workflow_id("dep", SCOPE, STAGE, fingerprint, 0) != outbox_workflow_id(
+        "dep", SCOPE, STAGE, fingerprint, 1
+    )
     digest = one.removeprefix("memspine-outbox-")
     assert len(digest) == 32 and set(digest) <= set("0123456789abcdef")  # no scope text
 

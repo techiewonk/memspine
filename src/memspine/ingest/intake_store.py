@@ -375,6 +375,11 @@ async def set_readiness(ledger: IntakeLedger, intent_id: str, readiness: Readine
     await ledger.set_readiness(intent_id, readiness)
 
 
+async def discovery_offset(ledger: IntakeLedger, intent_id: str, stage: str) -> int | None:
+    """Read the accepted intent's existing discovery cut without rescanning or writing."""
+    return await ledger.discovery_offset(intent_id, stage)
+
+
 async def forget_intent(
     ledger: IntakeLedger, intent_id: str
 ) -> None:  # pragma: no cover - ops hook

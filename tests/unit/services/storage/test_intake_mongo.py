@@ -403,6 +403,7 @@ async def test_synthetic_discovery_is_atomic_and_reconciles_no_work(
             "activated_at": now.isoformat(),
         }
     ledger = MongoIntakeLedger(store)  # type: ignore[arg-type]
+    assert await ledger.discovery_offset("intent-1", "derivation") is None
     if has_records:
         with pytest.raises(RuntimeError, match="after insert"):
             await ledger.discover_committed(
@@ -422,12 +423,16 @@ async def test_synthetic_discovery_is_atomic_and_reconciles_no_work(
     )
     discovered = next(iter(store.rows["intake_derivation_discovery"].values()))
     assert discovered["item_offset"] == (0 if has_records else DISCOVERY_NO_WORK_OFFSET)
+    assert await ledger.discovery_offset("intent-1", "derivation") == discovered["item_offset"]
     assert len(store.rows["outbox"]) == int(has_records)
     if has_records:
         queued = json.loads(next(iter(store.rows["outbox"].values()))["payload"])
         assert queued["manifest"]["policy_revision"] == (
             "policy:two" if active_policy else "policy:one"
         )
+    discovered["item_offset"] = True
+    with pytest.raises(ValueError, match="invalid persisted"):
+        await ledger.discovery_offset("intent-1", "derivation")
 
 
 # Reuse the existing cross-provider semantic cases in fresh, individually owned databases.

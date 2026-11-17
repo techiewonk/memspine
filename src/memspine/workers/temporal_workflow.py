@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import Any, TypedDict, cast
+from typing import Any, NotRequired, TypedDict, cast
 
 from temporalio import workflow
 from temporalio.common import RetryPolicy
@@ -57,6 +57,7 @@ class OutboxDrainRequest(TypedDict):
     heartbeat_timeout_s: float
     retry_max_attempts: int
     max_steps: int
+    through: NotRequired[int]
 
 
 class OutboxDrainTotals(TypedDict):
@@ -66,6 +67,8 @@ class OutboxDrainTotals(TypedDict):
     items: int
     holes: int
     watermark: int | None
+    stalled_steps: NotRequired[int]
+    pending: NotRequired[bool]
 
 
 @workflow.defn(name="memspine.outbox.drain")
@@ -83,12 +86,16 @@ class OutboxDrainWorkflow:
     async def run(
         self, request: OutboxDrainRequest, carried_totals: OutboxDrainTotals | None = None
     ) -> OutboxDrainTotals:
+        through = request.get("through")
+        if through is not None and (type(through) is not int or through < -1):
+            raise ValueError("outbox drain through must be an absolute offset or -1")
         totals: OutboxDrainTotals = (
             {"steps": 0, "items": 0, "holes": 0, "watermark": None}
             if carried_totals is None
             else carried_totals.copy()
         )
         for _ in range(max(1, request["max_steps"])):
+            previous_watermark = totals["watermark"]
             result = await workflow.execute_activity(
                 "memspine.outbox.drain_step",
                 request,
@@ -104,7 +111,35 @@ class OutboxDrainWorkflow:
             watermark = result.get("watermark")
             if watermark is not None:
                 totals["watermark"] = int(watermark)
-            if not result.get("more"):
+            # A fixed prefix never expands to work appended during a continuation.
+            more = (
+                bool(result.get("more"))
+                if through is None
+                else bool(result.get("more"))
+                or totals["watermark"] is None
+                or totals["watermark"] < through
+            )
+            if through is not None:
+                if result.get("blocked"):
+                    totals.pop("stalled_steps", None)
+                    totals["pending"] = True
+                    return totals
+                if (
+                    more
+                    and totals["watermark"] == previous_watermark
+                    and not result.get("items")
+                    and not result.get("hole_filled")
+                ):
+                    stalled = totals.get("stalled_steps", 0) + 1
+                    if stalled >= max(1, request["retry_max_attempts"]):
+                        totals.pop("stalled_steps", None)
+                        totals["pending"] = True
+                        return totals
+                    totals["stalled_steps"] = stalled
+                else:
+                    totals.pop("stalled_steps", None)
+            if not more:
+                totals.pop("stalled_steps", None)
                 return totals
         workflow.continue_as_new(args=[request, totals])
         raise AssertionError("continue_as_new does not return")

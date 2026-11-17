@@ -125,3 +125,85 @@ async def test_first_empty_batch_returns_one_step_and_its_watermark(
         "watermark": -1,
     }
     assert len(calls) == 1 and calls[0][1] is request
+
+
+async def test_fixed_through_survives_continuation_and_stops_at_original_cut(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    instance, calls = _workflow(
+        monkeypatch,
+        [
+            {"items": 1, "holes": 0, "watermark": 0, "more": False},
+            {"items": 3, "holes": 0, "watermark": 3, "more": False},
+        ],
+    )
+    request = _request(max_steps=1)
+    request["through"] = 3
+    with pytest.raises(_ContinueAsNew) as continued:
+        await instance.run(request)
+    assert continued.value.args[0] is request
+    assert request["through"] == 3
+    totals = await instance.run(*continued.value.args)
+    assert totals == {"steps": 2, "items": 4, "holes": 0, "watermark": 3}
+    assert len(calls) == 2 and all(call[1] is request for call in calls)
+
+
+async def test_fixed_through_waits_for_open_hole_at_reached_watermark(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    instance, calls = _workflow(
+        monkeypatch,
+        [
+            {"items": 0, "holes": 1, "watermark": 0, "more": True},
+            {"items": 0, "holes": 0, "watermark": 0, "more": False},
+        ],
+    )
+    request = _request(max_steps=1)
+    request["through"] = 0
+    with pytest.raises(_ContinueAsNew) as continued:
+        await instance.run(request)
+    assert continued.value.args[0] is request
+    totals = await instance.run(*continued.value.args)
+    assert totals == {"steps": 2, "items": 0, "holes": 1, "watermark": 0}
+    assert len(calls) == 2 and all(call[1] is request for call in calls)
+
+
+async def test_fixed_through_stops_pending_after_finite_no_progress_generations(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    instance, calls = _workflow(
+        monkeypatch,
+        [{"items": 0, "holes": 1, "watermark": 0, "more": True}] * 6,
+    )
+    request = _request(max_steps=1)
+    request["through"] = 0
+    args: tuple[object, ...] = (request,)
+    continuations = 0
+    for _ in range(6):
+        try:
+            totals = await instance.run(*args)
+        except _ContinueAsNew as continued:
+            continuations += 1
+            assert continued.args[0] is request
+            args = continued.args
+        else:
+            break
+    else:
+        pytest.fail("fixed-cut workflow continued without progress past its finite budget")
+    assert continuations == 3
+    assert totals["pending"] is True and totals["watermark"] == 0
+    assert totals["steps"] == 4 and all(call[1] is request for call in calls)
+
+
+async def test_fixed_through_propagates_activity_blocked_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    instance, calls = _workflow(
+        monkeypatch,
+        [{"items": 0, "holes": 1, "watermark": 0, "more": False, "blocked": True}],
+    )
+    request = _request(max_steps=1)
+    request["through"] = 0
+    totals = await instance.run(request)
+    assert totals["pending"] is True and totals["steps"] == 1
+    assert calls[0][1] is request
