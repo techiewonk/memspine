@@ -36,12 +36,16 @@ from memspine.config.constants import (
     INTAKE_DISCOVERY_RETRY_S,
     OUTBOX_CANCELLED_KEY,
 )
+from memspine.exceptions import ConfigError
 from memspine.schemas.durable.common import OwnerScope
 from memspine.schemas.durable.ingestion import RequiredDerivation
 from memspine.schemas.public.receipt import Readiness, Receipt
 from memspine.services.storage.intake_port import (
     IntakeSlice,
     MessageClaim,
+    PinnedIntakeApplied,
+    PinnedIntakeSettlement,
+    PinnedIntakeSettlementHandler,
     UnresolvedReplay,
     derivation_payload,
     derivation_queue_scope,
@@ -63,6 +67,8 @@ from memspine.services.storage.outbox_tables import (
     outbox_progress,
     outbox_source_membership,
 )
+from memspine.store.entity_pin import PinPreconditionError
+from memspine.store.records import MemoryRecord
 
 __all__ = ["SqlIntakeLedger"]
 
@@ -87,8 +93,174 @@ _BACKFILL_FIELDS = (
 class SqlIntakeLedger:
     """The intake ledger over the records database's async engine (borrowed, never opened)."""
 
-    def __init__(self, engine: AsyncEngine) -> None:
+    def __init__(
+        self,
+        engine: AsyncEngine,
+        *,
+        pinned_settlement: PinnedIntakeSettlementHandler | None = None,
+    ) -> None:
         self._engine = engine
+        self._pinned_settlement = pinned_settlement
+
+    async def apply_pinned_intent(self, settlement: PinnedIntakeSettlement) -> PinnedIntakeApplied:
+        if self._pinned_settlement is None:
+            raise ConfigError("pinned intake settlement requires its native records owner")
+        return await self._pinned_settlement(settlement)
+
+    async def apply_pinned_intent_on(
+        self,
+        conn: AsyncConnection,
+        settlement: PinnedIntakeSettlement,
+        verified_records: Mapping[str, MemoryRecord],
+    ) -> PinnedIntakeApplied:
+        """Settle under the owner's already-guarded transaction and connection."""
+        mappings = dict(settlement.real_ids)
+        if set(verified_records) != set(mappings):
+            raise PinPreconditionError("pinned settlement source set differs")
+        proposed_receipt = Receipt.model_validate_json(settlement.receipt_json)
+        proposed_readiness = Readiness.model_validate_json(settlement.readiness_json)
+        proposed_manifest = RequiredDerivation.model_validate_json(
+            settlement.required_derivation_json
+        )
+        row = (
+            (
+                await conn.execute(
+                    select(intake_intent)
+                    .where(intake_intent.c.intent_id == settlement.intent_id)
+                    .with_for_update()
+                )
+            )
+            .mappings()
+            .one_or_none()
+        )
+        if (
+            row is None
+            or row["scope_key"] != settlement.scope_key
+            or row["source_id"] != settlement.source_id
+            or row["namespace"] not in {p.namespace for _, p in settlement.sources}
+            or proposed_receipt.intent_id != settlement.intent_id
+            or proposed_manifest.intent_id != settlement.intent_id
+        ):
+            raise PinPreconditionError("pinned settlement intent identity differs")
+        durable_receipt = Receipt.model_validate_json(row["receipt"])
+        durable_manifest = RequiredDerivation.model_validate_json(row["required_derivation"])
+        if (
+            len(mappings) != 1
+            or proposed_receipt.source_id != settlement.source_id
+            or proposed_receipt.event_ids != durable_receipt.event_ids
+            or proposed_receipt.source_version != durable_receipt.source_version
+            or proposed_receipt.durability != durable_receipt.durability
+            or proposed_manifest.model_copy(
+                update={"source_record_ids": durable_manifest.source_record_ids}
+            )
+            != durable_manifest
+        ):
+            raise PinPreconditionError("pinned settlement immutable receipt differs")
+        write_rows = (
+            (
+                await conn.execute(
+                    select(intake_write).where(
+                        intake_write.c.scope_key == settlement.scope_key,
+                        intake_write.c.write_id.in_(tuple(mappings)),
+                    )
+                )
+            )
+            .mappings()
+            .all()
+        )
+        if len(write_rows) != len(mappings) or any(
+            item["source_id"] != settlement.source_id
+            or item["record_id"] not in (None, mappings[item["write_id"]])
+            for item in write_rows
+        ):
+            raise PinPreconditionError("pinned settlement write identity differs")
+        ordered = [event.removeprefix("evt-") for event in proposed_receipt.event_ids]
+        if (
+            len(ordered) != len(mappings)
+            or set(ordered) != set(mappings)
+            or set(proposed_manifest.source_write_ids) != set(mappings)
+            or proposed_receipt.record_ids != [mappings[wid] for wid in ordered]
+            or tuple(proposed_manifest.source_record_ids)
+            != tuple(mappings[wid] for wid in proposed_manifest.source_write_ids)
+        ):
+            raise PinPreconditionError("pinned settlement receipt identity differs")
+        if row["status"] == "applied":
+            if durable_receipt.record_ids != proposed_receipt.record_ids:
+                raise PinPreconditionError("applied pinned intent identity differs")
+            return PinnedIntakeApplied(
+                durable_receipt.model_copy(
+                    update={"readiness": Readiness.model_validate_json(row["readiness"])}
+                ),
+                tuple((wid, verified_records[wid]) for wid in ordered),
+                False,
+            )
+        if row["status"] != "accepted" or row["apply"] is None:
+            raise PinPreconditionError("pinned intent is no longer accepted")
+        accepted = json.loads(row["apply"])
+        if (
+            accepted.get("adapter") != "write"
+            or accepted.get("namespace") != row["namespace"]
+            or accepted.get("source_id") != settlement.source_id
+            or {f["wid"] for f in accepted.get("fresh", ())} != set(mappings)
+            or len(mappings) != 1
+            or accepted.get("args", {}).get("record_id") != next(iter(mappings.values()))
+        ):
+            raise PinPreconditionError("pinned settlement differs from accepted apply")
+        for wid, rid in mappings.items():
+            await conn.execute(
+                update(intake_write)
+                .where(
+                    intake_write.c.scope_key == settlement.scope_key, intake_write.c.write_id == wid
+                )
+                .values(record_id=rid)
+            )
+            await conn.execute(
+                update(message_identity)
+                .where(
+                    message_identity.c.intent_id == settlement.intent_id,
+                    message_identity.c.write_id == wid,
+                )
+                .values(record_id=rid)
+            )
+        source = (
+            await conn.execute(
+                select(intake_source.c.state).where(
+                    intake_source.c.scope_key == settlement.scope_key,
+                    intake_source.c.source_id == settlement.source_id,
+                )
+            )
+        ).first()
+        if source is None:
+            raise PinPreconditionError("pinned intake source is missing")
+        await conn.execute(
+            update(intake_source)
+            .where(
+                intake_source.c.scope_key == settlement.scope_key,
+                intake_source.c.source_id == settlement.source_id,
+            )
+            .values(state=settlement.relink_state(source.state))
+        )
+        result = await conn.execute(
+            update(intake_intent)
+            .where(
+                intake_intent.c.intent_id == settlement.intent_id,
+                intake_intent.c.status == "accepted",
+            )
+            .values(
+                status="applied",
+                apply=None,
+                receipt=proposed_receipt.model_dump_json(),
+                readiness=proposed_readiness.model_dump_json(),
+                required_derivation=proposed_manifest.model_dump_json(),
+            )
+        )
+        if result.rowcount != 1:
+            raise PinPreconditionError("pinned intake changed before settlement")
+        return PinnedIntakeApplied(
+            proposed_receipt,
+            tuple((wid, verified_records[wid]) for wid in ordered),
+            True,
+        )
 
     @property
     def engine(self) -> AsyncEngine:

@@ -9,11 +9,8 @@ discovery rows that feed the outbox. Ingestion talks to that ledger only through
 through ``SqlStorage.intake_ledger()``.
 
 A records store offers the ledger by declaring the ``intake_ledger`` capability on its
-descriptor and implementing ``intake_ledger()``. MongoDB does neither today: the discovery
-half writes into the SQL outbox job book, which MongoDB does not have either, so a
-configuration that needs background derivation on MongoDB is refused at boot
-(:mod:`memspine.providers.records_features`) and the intake calls themselves fail with a
-:class:`~memspine.exceptions.ConfigError` naming the capability.
+descriptor and implementing ``intake_ledger()``. SQLite, PostgreSQL, and MongoDB own
+their respective ledger and discovery operations in the records database.
 
 Atomicity contract (each implementation must keep it):
 
@@ -37,7 +34,7 @@ implementation calls inside its transaction.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol, runtime_checkable
@@ -45,12 +42,17 @@ from typing import Any, Protocol, runtime_checkable
 from memspine.schemas.durable.common import OwnerScope
 from memspine.schemas.durable.ingestion import RequiredDerivation
 from memspine.schemas.public.receipt import Readiness, Receipt
+from memspine.store.pin_intake import PinnedSourcePrecondition
+from memspine.store.records import MemoryRecord
 
 __all__ = [
     "INTAKE_LEDGER_CAPABILITY",
     "IntakeLedger",
     "IntakeSlice",
     "MessageClaim",
+    "PinnedIntakeApplied",
+    "PinnedIntakeSettlement",
+    "PinnedIntakeSettlementHandler",
     "UnresolvedReplay",
     "derivation_payload",
     "derivation_queue_scope",
@@ -99,6 +101,42 @@ class UnresolvedReplay:
     window_key: str | None
     session: str | None
     conversation_id: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class PinnedIntakeSettlement:
+    intent_id: str
+    scope_key: str
+    source_id: str
+    real_ids: tuple[tuple[str, str], ...]
+    sources: tuple[tuple[str, PinnedSourcePrecondition], ...]
+    relink_state: Callable[[str], str]
+    receipt_json: str
+    readiness_json: str
+    required_derivation_json: str
+
+    def __post_init__(self) -> None:
+        mappings = dict(self.real_ids)
+        source_ids = dict(self.sources)
+        if (
+            not self.sources
+            or len(mappings) != len(self.real_ids)
+            or len(source_ids) != len(self.sources)
+            or set(mappings) != set(source_ids)
+            or any(mappings[wid] != proof.record_id for wid, proof in self.sources)
+        ):
+            raise ValueError("pinned settlement requires unique exact source mappings")
+
+
+@dataclass(frozen=True, slots=True)
+class PinnedIntakeApplied:
+    receipt: Receipt
+    records: tuple[tuple[str, MemoryRecord], ...]
+    first_transition: bool
+
+
+class PinnedIntakeSettlementHandler(Protocol):
+    def __call__(self, settlement: PinnedIntakeSettlement) -> Awaitable[PinnedIntakeApplied]: ...
 
 
 def derivation_payload(manifest: RequiredDerivation) -> dict[str, object]:
@@ -195,6 +233,10 @@ class IntakeLedger(Protocol):
         """The apply finished: one transaction. ``relink_state`` rewrites the stored source
         state with the real ids; it is called only when the state exists and ``real_ids`` is
         not empty."""
+        ...
+
+    async def apply_pinned_intent(self, settlement: PinnedIntakeSettlement) -> PinnedIntakeApplied:
+        """Validate current accepted sources and settle in one native transaction."""
         ...
 
     async def fail_intent(

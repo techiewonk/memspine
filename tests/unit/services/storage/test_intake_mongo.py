@@ -11,7 +11,8 @@ from collections.abc import AsyncIterator
 from copy import deepcopy
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 from unittest.mock import AsyncMock
 
 import pytest
@@ -20,13 +21,61 @@ from memspine.clients.mongodb.driver import OperationFailure
 from memspine.config.constants import DISCOVERY_NO_WORK_OFFSET
 from memspine.schemas.durable.common import OwnerScope
 from memspine.schemas.durable.ingestion import RequiredDerivation
+from memspine.services.storage.entity_index_tables import EntityIndexRow
 from memspine.services.storage.intake_mongo import MongoIntakeLedger, _id, _outbox_key
 from memspine.services.storage.intake_port import IntakeLedger
+from memspine.services.storage.mongodb import MongoEntityIndexStore, MongoRecordsStore
 from memspine.services.storage.records_port import OutboxItem
 from memspine.store.events import EventKind, MemoryEvent
 
 MONGO_URL = os.environ.get("MEMSPINE_TEST_MONGO_URL")
 NATIVE = bool(MONGO_URL and os.environ.get("MEMSPINE_TEST_MONGO_OWNED") == "1")
+
+
+async def test_pinned_mongo_ledger_dispatches_to_owning_store() -> None:
+    committed = object()
+    owner = SimpleNamespace(_apply_pinned_intake=AsyncMock(return_value=committed))
+    ledger = MongoIntakeLedger(cast(Any, owner))
+    request = object()
+    assert await ledger.apply_pinned_intent(request) is committed  # type: ignore[arg-type]
+    owner._apply_pinned_intake.assert_awaited_once_with(request)
+
+
+async def test_mongo_entity_adapter_uses_owned_mutation_handlers() -> None:
+    put, delete, clear = AsyncMock(), AsyncMock(), AsyncMock()
+    adapter = MongoEntityIndexStore(
+        cast(Any, None),
+        owned_put=put,
+        owned_delete=delete,
+        owned_clear=clear,
+    )
+    await adapter.put(())
+    await adapter.delete("a", "link", key="record-1")
+    await adapter.clear()
+    put.assert_awaited_once_with(())
+    delete.assert_awaited_once_with("a", "link", key="record-1", entity_id=None, ref=None)
+    clear.assert_awaited_once_with()
+
+
+async def test_bare_mongo_entity_adapter_keeps_direct_fixture_contract() -> None:
+    collection = SimpleNamespace(replace_one=AsyncMock(), delete_many=AsyncMock())
+    adapter = MongoEntityIndexStore(cast(Any, collection))
+    row = EntityIndexRow("bare", "name", "mel", "entity-1", "", "Mel", {}, 1)
+    await adapter.put((row,))
+    await adapter.delete("bare", "name", key="mel")
+    await adapter.clear()
+    collection.replace_one.assert_awaited_once()
+    assert collection.delete_many.await_count == 2
+
+
+def test_mongo_production_entity_adapter_is_bound_to_owner_handlers() -> None:
+    owner = object.__new__(MongoRecordsStore)
+    collection = SimpleNamespace()
+    owner._c = lambda _name: cast(Any, collection)  # type: ignore[method-assign]
+    adapter = owner.entity_index_store()
+    assert adapter._owned_put is not None and adapter._owned_put.__self__ is owner
+    assert adapter._owned_delete is not None and adapter._owned_delete.__self__ is owner
+    assert adapter._owned_clear is not None and adapter._owned_clear.__self__ is owner
 
 
 def _launcher() -> Any:

@@ -24,7 +24,7 @@ keyset cursor, one bounded page at a time (the KNOWN refresh's incremental read)
 from __future__ import annotations
 
 import weakref
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
@@ -154,6 +154,18 @@ class EntityIndexStore(Protocol):
         ...
 
 
+class EntityIndexDeleteHandler(Protocol):
+    def __call__(
+        self,
+        namespace: str,
+        kind: str,
+        *,
+        key: str | None = None,
+        entity_id: str | None = None,
+        ref: str | None = None,
+    ) -> Awaitable[None]: ...
+
+
 def _matches(row: EntityIndexRow, wanted: dict[str, str | None]) -> bool:
     return all(v is None or getattr(row, k) == v for k, v in wanted.items())
 
@@ -245,8 +257,18 @@ class MemoryEntityIndexStore:
 class SqlEntityIndexStore:
     """The ``entity_index`` table on the records database (SQLite / Postgres)."""
 
-    def __init__(self, engine: AsyncEngine) -> None:
+    def __init__(
+        self,
+        engine: AsyncEngine,
+        *,
+        owned_put: Callable[[Sequence[EntityIndexRow]], Awaitable[None]] | None = None,
+        owned_delete: EntityIndexDeleteHandler | None = None,
+        owned_clear: Callable[[], Awaitable[None]] | None = None,
+    ) -> None:
         self._engine = engine
+        self._owned_put = owned_put
+        self._owned_delete = owned_delete
+        self._owned_clear = owned_clear
 
     def _insert(self) -> Any:
         if self._engine.dialect.name == "postgresql":
@@ -259,6 +281,9 @@ class SqlEntityIndexStore:
 
     async def put(self, rows: Sequence[EntityIndexRow]) -> None:
         if not rows:
+            return
+        if self._owned_put is not None:
+            await self._owned_put(rows)
             return
         async with self._engine.begin() as conn:
             if self._engine.dialect.name == "sqlite":
@@ -388,6 +413,9 @@ class SqlEntityIndexStore:
         entity_id: str | None = None,
         ref: str | None = None,
     ) -> None:
+        if self._owned_delete is not None:
+            await self._owned_delete(namespace, kind, key=key, entity_id=entity_id, ref=ref)
+            return
         stmt = delete(entity_index_table).where(
             self._where(namespace, kind, key=key, entity_id=entity_id, ref=ref)
         )
@@ -411,8 +439,14 @@ class SqlEntityIndexStore:
         )
 
     async def clear(self) -> None:
+        if self._owned_clear is not None:
+            await self._owned_clear()
+            return
         async with self._engine.begin() as conn:
-            await conn.execute(delete(entity_index_table))
+            await self.clear_on(conn)
+
+    async def clear_on(self, conn: AsyncConnection) -> None:
+        await conn.execute(delete(entity_index_table))
 
     async def select_after(
         self, namespace: str, kind: str, *, after: RowCursor | None, limit: int

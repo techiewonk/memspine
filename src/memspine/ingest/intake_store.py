@@ -21,7 +21,7 @@ This module owns the state codec and the message-identity extraction; the port o
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict
 from typing import Any
 
@@ -34,11 +34,18 @@ from memspine.ingest.intake import (
 )
 from memspine.schemas.durable.ingestion import RequiredDerivation
 from memspine.schemas.public.receipt import Readiness, Receipt
-from memspine.services.storage.intake_port import IntakeLedger, MessageClaim
+from memspine.services.storage.intake_port import (
+    IntakeLedger,
+    MessageClaim,
+    PinnedIntakeApplied,
+    PinnedIntakeSettlement,
+)
+from memspine.store.pin_intake import PinnedSourcePrecondition
 
 __all__ = [
     "Overlay",
     "applied_intent",
+    "applied_pinned_intent",
     "applied_scope_keys",
     "commit",
     "ensure_schema",
@@ -258,6 +265,19 @@ async def applied_intent(
     """The apply finished: real record ids into the write rows, the live state, the receipt; the
     apply payload (source text) is dropped. One transaction."""
 
+    await ledger.apply_intent(
+        intent_id=intent_id,
+        scope_key=skey,
+        source_id=source_id,
+        real_ids=real_ids,
+        relink_state=_applied_relink_state(real_ids),
+        receipt=receipt,
+        readiness=readiness,
+        required_derivation=required_derivation,
+    )
+
+
+def _applied_relink_state(real_ids: Mapping[str, str]) -> Callable[[str], str]:
     def relink_state(stored: str) -> str:
         state = _state_from_json(stored)
         live = tuple(
@@ -276,15 +296,34 @@ async def applied_intent(
             SourceState(state.source_id, state.kind, state.latest_version, state.versions, live)
         )
 
-    await ledger.apply_intent(
-        intent_id=intent_id,
-        scope_key=skey,
-        source_id=source_id,
-        real_ids=real_ids,
-        relink_state=relink_state,
-        receipt=receipt,
-        readiness=readiness,
-        required_derivation=required_derivation,
+    return relink_state
+
+
+async def applied_pinned_intent(
+    ledger: IntakeLedger,
+    *,
+    intent_id: str,
+    skey: str,
+    source_id: str,
+    real_ids: Mapping[str, str],
+    sources: Mapping[str, PinnedSourcePrecondition],
+    receipt: Receipt,
+    readiness: Readiness,
+    required_derivation: RequiredDerivation,
+) -> PinnedIntakeApplied:
+    """Forward immutable accepted evidence; native storage owns every final read."""
+    return await ledger.apply_pinned_intent(
+        PinnedIntakeSettlement(
+            intent_id=intent_id,
+            scope_key=skey,
+            source_id=source_id,
+            real_ids=tuple(sorted(real_ids.items())),
+            sources=tuple(sorted(sources.items())),
+            relink_state=_applied_relink_state(real_ids),
+            receipt_json=receipt.model_dump_json(),
+            readiness_json=readiness.model_dump_json(),
+            required_derivation_json=required_derivation.model_dump_json(),
+        )
     )
 
 

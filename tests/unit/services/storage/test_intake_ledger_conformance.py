@@ -20,6 +20,7 @@ from pathlib import Path
 
 import pytest
 
+from memspine.exceptions import ConfigError
 from memspine.ingest import intake_store
 from memspine.ingest.discovery import activate_derivation_policy, discover_committed_derivations
 from memspine.ingest.intake import IntakeBook, IntakeChange
@@ -29,13 +30,77 @@ from memspine.schemas.steps.shared import Scope, Segment, SourceEnvelope
 from memspine.services.storage.intake_port import (
     INTAKE_LEDGER_CAPABILITY,
     IntakeLedger,
+    PinnedIntakeSettlement,
     intake_ledger_of,
 )
 from memspine.services.storage.intake_sql import SqlIntakeLedger
+from memspine.store.events import EventLogMode
+from memspine.store.pin_intake import PinnedSourceLink, PinnedSourcePrecondition
 
 PG_URL = os.environ.get("MEMSPINE_TEST_PG_URL")
 NOW = datetime(2026, 11, 1, 12, tzinfo=UTC)
 NS = "tenant/user"
+
+
+def test_pinned_settlement_requires_exact_unique_source_mapping() -> None:
+    link = PinnedSourceLink(NS, "link", "record-1", "entity-1", "fingerprint", "", 1, "{}")
+    proof = PinnedSourcePrecondition(
+        NS,
+        "record-1",
+        "event-1",
+        "entity-1",
+        "fingerprint",
+        None,
+        EventLogMode.FULL,
+        1,
+        "digest",
+        None,
+        False,
+        "retained",
+        "new",
+        1,
+        None,
+        0,
+        0,
+        1,
+        link,
+    )
+
+    def settlement(
+        real_ids: tuple[tuple[str, str], ...],
+        sources: tuple[tuple[str, PinnedSourcePrecondition], ...],
+    ) -> PinnedIntakeSettlement:
+        return PinnedIntakeSettlement(
+            intent_id="intent-1",
+            scope_key="scope-1",
+            source_id="source-1",
+            real_ids=real_ids,
+            sources=sources,
+            relink_state=lambda value: value,
+            receipt_json="{}",
+            readiness_json="{}",
+            required_derivation_json="{}",
+        )
+
+    with pytest.raises(ValueError, match="unique exact source"):
+        settlement(
+            (("wid-1", "record-1"),),
+            (("wid-1", proof), ("wid-1", proof)),
+        )
+    with pytest.raises(ValueError, match="unique exact source"):
+        settlement((("wid-1", "other-record"),), (("wid-1", proof),))
+
+
+async def test_bare_sql_ledger_refuses_pinned_settlement() -> None:
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    try:
+        bare = SqlIntakeLedger(engine)
+        with pytest.raises(ConfigError, match="native records owner"):
+            await bare.apply_pinned_intent(None)  # type: ignore[arg-type]
+    finally:
+        await engine.dispose()
 
 
 # ------------------------------------------------------------------------------- providers

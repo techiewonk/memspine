@@ -33,7 +33,7 @@ import json
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import asdict
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 import orjson
 import zstandard
@@ -61,7 +61,11 @@ from memspine.services.storage.graph_rebuild_port import (
     GraphRoutePort,
     initial_graph_route,
 )
-from memspine.services.storage.intake_port import IntakeLedger
+from memspine.services.storage.intake_port import (
+    IntakeLedger,
+    PinnedIntakeApplied,
+    PinnedIntakeSettlement,
+)
 from memspine.services.storage.records_port import (
     EntityIndexAdvance,
     EntityIndexApplyBatch,
@@ -87,6 +91,12 @@ from memspine.store.entity_pin import (
 from memspine.store.entity_resolution import IncompleteEntityDecision, match_index
 from memspine.store.events import EventKind, EventLogMode, MemoryEvent, canonical_payload
 from memspine.store.leases import NamespaceLease
+from memspine.store.pin_intake import (
+    PinnedSourceLink,
+    check_pinned_links,
+    check_pinned_record,
+    check_retained_acceptance,
+)
 from memspine.store.record_event_ids import affected_record_ids, validate_record_event_shape
 from memspine.store.records import MemoryRecord
 from memspine.store.semantic_cap import (
@@ -407,16 +417,41 @@ class MongoLeaseTable:
         """Nothing to release: the connector owns the sync client."""
 
 
+class MongoEntityDeleteHandler(Protocol):
+    def __call__(
+        self,
+        namespace: str,
+        kind: str,
+        *,
+        key: str | None = None,
+        entity_id: str | None = None,
+        ref: str | None = None,
+    ) -> Awaitable[None]: ...
+
+
 class MongoEntityIndexStore:
     """RM-130: the entity name index (:mod:`~memspine.services.storage.entity_index_tables`) as one
     MongoDB collection, one document per row keyed by the row's primary key."""
 
     _COLS = ("namespace", "kind", "key", "entity_id", "ref")
 
-    def __init__(self, rows: AsyncCollection[Doc]) -> None:
+    def __init__(
+        self,
+        rows: AsyncCollection[Doc],
+        *,
+        owned_put: Callable[[Sequence[EntityIndexRow]], Awaitable[None]] | None = None,
+        owned_delete: MongoEntityDeleteHandler | None = None,
+        owned_clear: Callable[[], Awaitable[None]] | None = None,
+    ) -> None:
         self._rows = rows
+        self._owned_put = owned_put
+        self._owned_delete = owned_delete
+        self._owned_clear = owned_clear
 
-    async def put(self, rows: Sequence[Any]) -> None:
+    async def put(self, rows: Sequence[EntityIndexRow]) -> None:
+        if self._owned_put is not None:
+            await self._owned_put(rows)
+            return
         for row in rows:
             doc: Doc = {c: getattr(row, c) for c in self._COLS}
             if row.kind == "merge":
@@ -430,6 +465,17 @@ class MongoEntityIndexStore:
 
     async def _put_merge(self, row: Any, doc: Doc) -> None:
         """Normalize all link candidates for one absorbed entity in one transaction."""
+        async with self._rows.database.client.start_session() as session:
+            await session.with_transaction(
+                lambda active: self._put_merge_on(row, doc, active),
+                read_concern=ReadConcern("snapshot"),
+                write_concern=WriteConcern("majority"),
+                read_preference=ReadPreference.PRIMARY,
+            )
+
+    async def _put_merge_on(
+        self, row: EntityIndexRow, doc: Doc, session: AsyncClientSession
+    ) -> None:
         guard: Doc = {
             "namespace": row.namespace,
             "kind": "merge_guard",
@@ -438,59 +484,76 @@ class MongoEntityIndexStore:
             "ref": "",
         }
         guard_id = dict(guard)
-        with contextlib.suppress(DuplicateKeyError):
-            await self._rows.update_one(
-                {"_id": guard_id},
-                {"$setOnInsert": {**guard, "match": "", "data": {}, "seq": 0, "version": 0}},
+        await self._rows.update_one(
+            {"_id": guard_id},
+            {"$setOnInsert": {**guard, "match": "", "data": {}, "seq": 0, "version": 0}},
+            upsert=True,
+            session=session,
+        )
+        await self._rows.update_one({"_id": guard_id}, {"$inc": {"version": 1}}, session=session)
+        key = {"_id": dict(doc)}
+        if row.data.get("link"):
+            try:
+                await self._rows.update_one(
+                    key,
+                    {
+                        "$min": {"seq": int(row.seq)},
+                        "$setOnInsert": {**doc, "match": row.match, "data": dict(row.data)},
+                    },
+                    upsert=True,
+                    session=session,
+                )
+            except DuplicateKeyError:
+                await self._rows.update_one(key, {"$min": {"seq": int(row.seq)}}, session=session)
+        else:
+            await self._rows.replace_one(
+                key,
+                {**doc, "match": row.match, "data": dict(row.data), "seq": int(row.seq)},
                 upsert=True,
+                session=session,
             )
+        related = [
+            item
+            async for item in self._rows.find(
+                {"namespace": row.namespace, "kind": "merge", "ref": row.ref},
+                session=session,
+            )
+        ]
+        earliest = min(related, key=lambda item: (int(item["seq"]), str(item["key"])))
+        for item in related:
+            if item.get("data", {}).get("link") and item["_id"] != earliest["_id"]:
+                await self._rows.delete_one({"_id": item["_id"]}, session=session)
 
-        async def body(session: AsyncClientSession) -> None:
-            await self._rows.update_one(
-                {"_id": guard_id}, {"$inc": {"version": 1}}, session=session
-            )
-            key = {"_id": dict(doc)}
-            if row.data.get("link"):
-                try:
-                    await self._rows.update_one(
-                        key,
-                        {
-                            "$min": {"seq": int(row.seq)},
-                            "$setOnInsert": {**doc, "match": row.match, "data": dict(row.data)},
-                        },
-                        upsert=True,
-                        session=session,
-                    )
-                except DuplicateKeyError:
-                    await self._rows.update_one(
-                        key, {"$min": {"seq": int(row.seq)}}, session=session
-                    )
+    async def put_on(self, session: AsyncClientSession, rows: Sequence[EntityIndexRow]) -> None:
+        for row in rows:
+            doc: Doc = {c: getattr(row, c) for c in self._COLS}
+            if row.kind == "merge":
+                await self._put_merge_on(row, doc, session)
             else:
                 await self._rows.replace_one(
-                    key,
+                    {"_id": dict(doc)},
                     {**doc, "match": row.match, "data": dict(row.data), "seq": int(row.seq)},
                     upsert=True,
                     session=session,
                 )
-            related = [
-                item
-                async for item in self._rows.find(
-                    {"namespace": row.namespace, "kind": "merge", "ref": row.ref},
-                    session=session,
-                )
-            ]
-            earliest = min(related, key=lambda item: (int(item["seq"]), str(item["key"])))
-            for item in related:
-                if item.get("data", {}).get("link") and item["_id"] != earliest["_id"]:
-                    await self._rows.delete_one({"_id": item["_id"]}, session=session)
 
-        async with self._rows.database.client.start_session() as session:
-            await session.with_transaction(
-                body,
-                read_concern=ReadConcern("snapshot"),
-                write_concern=WriteConcern("majority"),
-                read_preference=ReadPreference.PRIMARY,
-            )
+    async def delete_on(
+        self,
+        session: AsyncClientSession,
+        namespace: str,
+        kind: str,
+        *,
+        key: str | None = None,
+        entity_id: str | None = None,
+        ref: str | None = None,
+    ) -> None:
+        await self._rows.delete_many(
+            self._filter(namespace, kind, key=key, entity_id=entity_id, ref=ref),
+            session=session,
+        )
+
+    async def clear_on(self, session: AsyncClientSession) -> None:
+        await self._rows.delete_many({}, session=session)
 
     @staticmethod
     def _filter(namespace: str, kind: str, **cols: str | None) -> Doc:
@@ -537,11 +600,17 @@ class MongoEntityIndexStore:
         entity_id: str | None = None,
         ref: str | None = None,
     ) -> None:
+        if self._owned_delete is not None:
+            await self._owned_delete(namespace, kind, key=key, entity_id=entity_id, ref=ref)
+            return
         await self._rows.delete_many(
             self._filter(namespace, kind, key=key, entity_id=entity_id, ref=ref)
         )
 
     async def clear(self) -> None:
+        if self._owned_clear is not None:
+            await self._owned_clear()
+            return
         await self._rows.delete_many({})
 
     async def select_after(
@@ -1308,6 +1377,100 @@ class MongoRecordsStore(ServiceAdapter):
             ledger = self.__dict__["_intake_ledger"] = MongoIntakeLedger(self)
         return ledger
 
+    async def _apply_pinned_intake(self, settlement: PinnedIntakeSettlement) -> PinnedIntakeApplied:
+        """Recheck own-source predicates and settle intake in one majority session."""
+        from memspine.services.storage.intake_mongo import MongoIntakeLedger
+
+        ledger = self.intake_ledger()
+        assert isinstance(ledger, MongoIntakeLedger)
+        namespaces = sorted({proof.namespace for _, proof in settlement.sources})
+
+        async def body(session: AsyncClientSession) -> PinnedIntakeApplied:
+            await self._graph_source_guard(session)
+            touched = await self._c("counters").update_one(
+                {"_id": "events"}, {"$inc": {"registry_guard": 1}}, session=session
+            )
+            if touched.matched_count != 1:
+                raise StorageError("event counter is not initialized")
+            revisions: dict[str, tuple[int, int, int]] = {}
+            for namespace in namespaces:
+                epoch, _scan, cursor, revision = await self._entity_index_guard(session, namespace)
+                revisions[namespace] = (epoch, cursor, revision)
+            _reset, records_cursor = await self._records_guard(session)
+            head_doc = await self._c("events").find_one(
+                {}, {"_id": 1}, sort=[("_id", DESCENDING)], session=session
+            )
+            head = int(head_doc["_id"]) if head_doc is not None else 0
+            verified: dict[str, MemoryRecord] = {}
+            for wid, proof in settlement.sources:
+                if proof.mode is not self._mode or proof.proof_kind != "retained":
+                    raise PinPreconditionError("pinned source event mode changed")
+                epoch, cursor, revision = revisions[proof.namespace]
+                if (
+                    epoch != proof.reset_epoch
+                    or revision != proof.namespace_revision
+                    or cursor < int(proof.certified_cursor or 0)
+                    or cursor < head
+                    or records_cursor < head
+                ):
+                    raise PinProjectionLag("pinned source projection changed before settlement")
+                event_doc = await self._c("events").find_one(
+                    {"event_id": proof.write_event_id}, session=session
+                )
+                if event_doc is None:
+                    raise PinPreconditionError("accepted pinned source event is unavailable")
+                accepted_source = check_retained_acceptance(self._doc_to_event(event_doc), proof)
+                document = await self._c("records").find_one(
+                    {"_id": proof.record_id}, session=session
+                )
+                record = check_pinned_record(
+                    self._doc_to_record(document) if document is not None else None, proof
+                )
+                if record.model_dump(
+                    mode="json", exclude={"fingerprint"}
+                ) != accepted_source.model_dump(mode="json", exclude={"fingerprint"}):
+                    raise PinPreconditionError("accepted pinned source has changed")
+                if proof.record_id in await self._hidden_or_erased_ids(
+                    session, proof.namespace, [proof.record_id]
+                ):
+                    raise PinPreconditionError("accepted pinned source is hidden or erased")
+                owner = await self._c("records_append_identity").find_one(
+                    {"_id": proof.record_id}, {"namespace": 1}, session=session
+                )
+                if owner is None or owner.get("namespace") != proof.namespace:
+                    raise PinPreconditionError("accepted pinned source identity is unavailable")
+                links = [
+                    doc
+                    async for doc in self._c("entity_index").find(
+                        {
+                            "namespace": proof.namespace,
+                            "kind": "link",
+                            "key": proof.record_id,
+                        },
+                        session=session,
+                    )
+                ]
+                check_pinned_links(
+                    tuple(
+                        PinnedSourceLink.from_fields(
+                            namespace=str(link["namespace"]),
+                            kind=str(link["kind"]),
+                            key=str(link["key"]),
+                            entity_id=str(link["entity_id"]),
+                            ref=str(link["ref"]),
+                            match=str(link.get("match", "")),
+                            seq=int(link.get("seq", 0)),
+                            data=dict(link.get("data") or {}),
+                        )
+                        for link in links
+                    ),
+                    proof,
+                )
+                verified[wid] = record
+            return await ledger.apply_pinned_intent_on(session, settlement, verified)
+
+        return await ledger._write(body)
+
     def failure_ledger(self) -> FailureLedgerPort:
         """A worker-owned writer for the records database's durable dead-letter list."""
         from memspine.services.storage.failure_ledger_mongo import MongoFailureLedger
@@ -1324,9 +1487,51 @@ class MongoRecordsStore(ServiceAdapter):
         store = self.__dict__.get("_entity_index_store")
         if store is None:
             store = self.__dict__["_entity_index_store"] = MongoEntityIndexStore(
-                self._c("entity_index")
+                self._c("entity_index"),
+                owned_put=self._owned_entity_index_put,
+                owned_delete=self._owned_entity_index_delete,
+                owned_clear=self._owned_entity_index_clear,
             )
         return store
+
+    async def _owned_entity_index_put(self, rows: Sequence[EntityIndexRow]) -> None:
+        namespaces = sorted({row.namespace for row in rows})
+
+        async def body(session: AsyncClientSession) -> None:
+            await self._graph_source_guard(session)
+            for namespace in namespaces:
+                await self._entity_index_guard(session, namespace)
+            await self.entity_index_store().put_on(session, rows)
+            for namespace in namespaces:
+                await self._c("entity_index_state").update_one(
+                    {"_id": f"ns:{namespace}"}, {"$inc": {"revision": 1}}, session=session
+                )
+
+        await self._transaction(body)
+
+    async def _owned_entity_index_delete(
+        self,
+        namespace: str,
+        kind: str,
+        *,
+        key: str | None = None,
+        entity_id: str | None = None,
+        ref: str | None = None,
+    ) -> None:
+        async def body(session: AsyncClientSession) -> None:
+            await self._graph_source_guard(session)
+            await self._entity_index_guard(session, namespace)
+            await self.entity_index_store().delete_on(
+                session, namespace, kind, key=key, entity_id=entity_id, ref=ref
+            )
+            await self._c("entity_index_state").update_one(
+                {"_id": f"ns:{namespace}"}, {"$inc": {"revision": 1}}, session=session
+            )
+
+        await self._transaction(body)
+
+    async def _owned_entity_index_clear(self) -> None:
+        await self.reset_entity_index()
 
     async def initialize_entity_index(self) -> None:
         """Pin rolling history when the entity projector is enabled, before its first read."""
@@ -3315,13 +3520,18 @@ class MongoRecordsStore(ServiceAdapter):
             event_seq = int(candidate["_id"])
 
             async def body(session: AsyncClientSession, event_seq: int = event_seq) -> bool:
+                await self._graph_source_guard(session)
+                touched = await self._c("counters").update_one(
+                    {"_id": "events"}, {"$inc": {"registry_guard": 1}}, session=session
+                )
+                if touched.matched_count != 1:
+                    raise StorageError("event counter is not initialized")
                 doc = await events.find_one({"_id": event_seq}, session=session)
                 if doc is None:
                     return False
                 payload = self._decode_payload(doc)
                 if not change(payload):
                     return False
-                await self._graph_source_guard(session)
                 payload["redacted"] = True
                 encoded = canonical_payload(payload)
                 if doc["compressed"]:
