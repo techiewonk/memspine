@@ -157,6 +157,7 @@ class EntityRegistry:
         alias: str,
         *,
         context: str = "",
+        type: str = "",
         source_refs: Iterable[tuple[str, int]] = (),
         namespace: str | None = None,
     ) -> bool:
@@ -167,7 +168,7 @@ class EntityRegistry:
         new_alias = alias != ent.name and alias not in ent.aliases
         merged_ctx = _join_context(ent.context, context)
         refs = list(source_refs)
-        if not new_alias and merged_ctx == ent.context and not refs:
+        if not new_alias and merged_ctx == ent.context and not refs and not type:
             return False
         self._do(
             {
@@ -177,6 +178,7 @@ class EntityRegistry:
                 "alias": alias if new_alias else "",
                 "context": context if refs else merged_ctx,
                 "surface": alias if refs else "",
+                "type": type,
                 "source_ids": [rid for rid, _ in refs],
                 "source_versions": [version for _, version in refs],
             },
@@ -273,7 +275,9 @@ class EntityRegistry:
             ents[eid] = Entity(
                 entity_id=eid,
                 name=str(payload["name"]),
-                type=str(payload.get("type", "")),
+                type=str(payload.get("type", ""))
+                if valid_source_refs(payload) and payload.get("name")
+                else "",
                 context=str(payload.get("context", "")),
                 lang=payload.get("lang"),
                 pending_with=[str(p) for p in payload.get("pending_with", ())],
@@ -285,6 +289,8 @@ class EntityRegistry:
             if ent is not None:
                 if payload.get("source_ids"):
                     ent.contributions.append(dict(payload))
+                    if valid_source_refs(payload) and payload.get("type") and not ent.type:
+                        ent.type = str(payload["type"])
                 alias = str(payload.get("alias", ""))
                 surface = str(payload.get("surface", ""))
                 if not ent.name and surface:
@@ -364,7 +370,7 @@ class EntityRegistry:
             if payload.get("marker") in {"entity.create", "entity.alias"} and not valid_source_refs(
                 payload
             ):
-                for field_name in ("name", "alias", "surface", "context"):
+                for field_name in ("name", "alias", "surface", "context", "type"):
                     if field_name in payload:
                         payload[field_name] = ""
         self._rebuild_from_history()

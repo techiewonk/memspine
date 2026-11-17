@@ -812,6 +812,28 @@ class EntityIndexProjector(Projector):
         record = MemoryRecord.model_validate(raw)
         ns, seq = record.namespace, int(event.seq or 0)
         store = self.store
+        envelope = record.fingerprint.envelope
+        registry = envelope.get("registry") if isinstance(envelope, dict) else None
+        evidence = envelope.get("evidence") if isinstance(envelope, dict) else None
+        type_refs = (
+            sorted(
+                {
+                    (turn["source_id"], turn["source_version"])
+                    for item in evidence
+                    if isinstance(item, dict)
+                    and isinstance((turn := item.get("turn")), dict)
+                    and isinstance(turn.get("source_id"), str)
+                    and isinstance(turn.get("source_version"), int)
+                }
+            )
+            if isinstance(registry, dict) and isinstance(evidence, list)
+            else []
+        )
+        type_sources: list[list[str | int | None]] = []
+        for source_id, version in type_refs:
+            current = await store.select(ns, _SOURCE_KIND, key=source_id)
+            content_hash = current[0].data.get("content_hash") if current else None
+            type_sources.append([source_id, version, content_hash])
         previous = {r.entity_id for r in await store.select(ns, "link", key=record.record_id)}
         await store.delete(ns, "link", key=record.record_id)
         raw_links = event.payload.get(LINKS_KEY)
@@ -864,6 +886,8 @@ class EntityIndexProjector(Projector):
                     str(link.get("name_fp", "")),
                     data={
                         "name": name,
+                        "type": etype,
+                        "type_sources": type_sources if etype is not None else [],
                         "basis": link.get("basis"),
                         "status": link.get("status"),
                         "candidates": list(link.get("candidates") or []),
@@ -874,7 +898,34 @@ class EntityIndexProjector(Projector):
             linked.add(entity_id)
         await store.put(rows)
         await self._names_removed(ns, await self._drop_orphans(ns, previous - linked), seq)
+        await self._refresh_entity_types(ns, previous | linked)
         self._changed(ns)
+
+    async def _refresh_entity_types(self, ns: str, entity_ids: Iterable[str]) -> None:
+        """Derive a node's type from its live record links after every replacement/erase."""
+        for entity_id in sorted(set(entity_ids)):
+            entity = await _entity_row(self.store, ns, entity_id)
+            if entity is None:
+                continue
+            types = {
+                row.data.get("type")
+                for row in await self.store.select(ns, "link", entity_id=entity_id)
+                if row.data.get("type")
+            }
+            etype = next(iter(types)) if len(types) == 1 else None
+            if entity.data.get("type") != etype:
+                await self.store.put(
+                    [
+                        EntityIndexRow(
+                            ns,
+                            "entity",
+                            entity_id,
+                            entity_id,
+                            data={**entity.data, "type": etype},
+                            seq=entity.seq,
+                        )
+                    ]
+                )
 
     async def _drop_orphans(self, ns: str, entity_ids: Iterable[str]) -> list[str]:
         """Remove each entity no record links to any more (with its names and merges); returns
@@ -926,6 +977,7 @@ class EntityIndexProjector(Projector):
                     await self._contest(ns, [alias.entity_id])
                 await store.delete(ns, "cite", entity_id=cite.entity_id, ref="alias")
         removed.update(await self._drop_orphans(ns, previous))
+        await self._refresh_entity_types(ns, previous)
         await self._names_removed(ns, removed, seq)
         self._changed(ns)
 
@@ -1175,9 +1227,17 @@ class _EntityIndexReducer(EntityIndexProjector):
         status: str = "",
         quarantined: bool = False,
         gone: bool = False,
+        version: int | None = None,
+        content_hash: str | None = None,
     ) -> None:
         if not record_id:
             return
+        prior = await self._view.select(namespace, _SOURCE_KIND, key=record_id)
+        if prior:
+            if version is None:
+                version = prior[0].data.get("version")
+            if content_hash is None:
+                content_hash = prior[0].data.get("content_hash")
         await self._view.put(
             [
                 EntityIndexRow(
@@ -1190,6 +1250,8 @@ class _EntityIndexReducer(EntityIndexProjector):
                         "status": status,
                         "quarantined": quarantined,
                         "gone": gone,
+                        "version": version,
+                        "content_hash": content_hash,
                     },
                     seq=seq,
                 )
@@ -1228,6 +1290,7 @@ class _EntityIndexReducer(EntityIndexProjector):
                         status=status,
                         quarantined=quarantined,
                     )
+                    await self._withdraw_invalid_type_sources(event.namespace, record_id)
             return
         if event.kind is EventKind.REGISTRY_ERASURE_FENCE:
             raw = event.payload.get("source_ids")
@@ -1263,8 +1326,11 @@ class _EntityIndexReducer(EntityIndexProjector):
             int(event.seq or 0),
             status=str(raw.get("status", "")),
             quarantined=bool(raw.get("quarantined", False)),
+            version=int(raw.get("version", 0)),
+            content_hash=str(raw.get("content_fingerprint", "")),
         )
         await super()._write(event)
+        await self._withdraw_invalid_type_sources(event.namespace, record_id)
 
     async def _forget(
         self, ns: str, record_id: str, *, hard: bool = False, seq: int | None = None
@@ -1293,6 +1359,54 @@ class _EntityIndexReducer(EntityIndexProjector):
             if not await self._view.select(ns, _BARRIER_CITE_KIND, entity_id=cite.entity_id):
                 await self._view.delete(ns, _BARRIER_KIND, key=cite.entity_id)
         await super()._forget(ns, record_id, hard=hard, seq=seq)
+        await self._withdraw_invalid_type_sources(ns, record_id)
+
+    async def _withdraw_invalid_type_sources(self, namespace: str, changed_id: str) -> None:
+        """A source's erased or replaced version cannot keep a claim link typed."""
+        changed: set[str] = set()
+        for link in await self._view.select(namespace, "link"):
+            refs = link.data.get("type_sources")
+            if not link.data.get("type") or not isinstance(refs, list) or not refs:
+                continue
+            if changed_id != link.key and not any(
+                isinstance(ref, list | tuple) and len(ref) == 3 and ref[0] == changed_id
+                for ref in refs
+            ):
+                continue
+            valid = True
+            for ref in refs:
+                if not isinstance(ref, list | tuple) or len(ref) != 3:
+                    valid = False
+                    break
+                rows = await self._view.select(namespace, _SOURCE_KIND, key=str(ref[0]))
+                if (
+                    not rows
+                    or not rows[0].data.get("live")
+                    or rows[0].data.get("version") != ref[1]
+                    or rows[0].data.get("content_hash") != ref[2]
+                ):
+                    valid = False
+                    break
+            if valid:
+                continue
+            await self._view.put(
+                [
+                    EntityIndexRow(
+                        namespace,
+                        "link",
+                        link.key,
+                        link.entity_id,
+                        link.ref,
+                        link.match,
+                        data={**link.data, "type": None},
+                        seq=link.seq,
+                    )
+                ]
+            )
+            changed.add(link.entity_id)
+        if changed:
+            await self._refresh_entity_types(namespace, changed)
+            self._did_change = True
 
     async def _clear_pending_seq(self, namespace: str, key: str) -> None:
         if await self._view.select(namespace, _PENDING_KIND, key=key):

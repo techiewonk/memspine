@@ -919,7 +919,14 @@ class OnlineResolver:
         sig = hashlib.sha256(
             "|".join(sorted(_salient(m.context, {t[:5] for t in p.stripped}))).encode("utf-8")
         ).hexdigest()[:12]
-        key = (scope.tenant, scope.owner, m.type.casefold().strip(), p.primary, sig)
+        # A prior name decision is reusable only against the same candidate state.
+        # New homonyms or newly typed support must invalidate an old unique hit.
+        candidate_sig = hashlib.sha256(
+            repr(
+                sorted((c.entity_id, c.type, c.name, c.context, c.aliases) for c in in_scope)
+            ).encode("utf-8")
+        ).hexdigest()[:12]
+        key = (scope.tenant, scope.owner, m.type.casefold().strip(), p.primary, sig, candidate_sig)
         hit = self._cache.get(key)
         if hit is not None and hit in by_id:
             self._cache.move_to_end(key)

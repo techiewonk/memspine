@@ -144,6 +144,10 @@ class EventLogPort(Protocol):
         """Append a registry marker; atomically validate pinned sources for copied text."""
         ...
 
+    async def append_registry_projection(self, event: MemoryEvent) -> MemoryEvent:
+        """Append or recover a finalized resolver marker under claim/source guards."""
+        ...
+
     async def registry_erasure_fences(self, after_seq: int = 0) -> list[tuple[int, str, list[str]]]:
         """Return newer canonical source-erasure fences for warm registry invalidation."""
         ...

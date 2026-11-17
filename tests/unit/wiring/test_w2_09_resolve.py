@@ -35,6 +35,7 @@ from memspine.ingest.windows import _envelope_stages
 from memspine.observability import tap
 from memspine.schemas.durable import OwnerScope
 from memspine.schemas.durable.evidence import Evidence, TurnRef
+from memspine.schemas.durable.semantic import PredicateTyping
 from memspine.schemas.reserved import reserved_hits
 from memspine.services.embedding.hash import HashEmbedding
 from memspine.services.llm.base import LLMRouter
@@ -142,7 +143,7 @@ async def _run(
 
 
 # --- config and wiring ---------------------------------------------------------------------------
-def test_flag_is_off_by_default_and_stage_registered_only_when_on() -> None:
+def test_flag_is_off_by_default_and_resolver_never_mutates_during_prepare() -> None:
     cfg = MemspineConfig(
         runtime={
             "provider_services": {
@@ -174,8 +175,9 @@ def test_flag_is_off_by_default_and_stage_registered_only_when_on() -> None:
         },
         write={"window_extract": "facts", "resolver": True},
     )
-    (stage,) = _envelope_stages(Eng(), on)
-    assert stage.name == "resolve" and stage.order == 300
+    # Enabled resolution projects from accepted canonical write receipts. The
+    # predeposit envelope stages must contain no mutating resolver.
+    assert _envelope_stages(Eng(), on) == ()
 
 
 # --- rules: aliases merge, homonyms stay apart -----------------------------------------------------
@@ -204,6 +206,115 @@ async def test_a_later_alias_matches_through_the_alias_table() -> None:
         ("TOM BRANDT", None, "TOM BRANDT keeps bees in Utrecht."),
     )
     assert len({e.subject.entity_id for e in out}) == 1
+
+
+async def test_canonical_types_separate_same_name_and_type_entity_objects() -> None:
+    st = _stage(embed=None)
+    raw = _envs(
+        SCOPE_A,
+        ("Mercury", "Atlas", "Mercury references Atlas."),
+        ("Mercury", "Atlas", "Mercury references Atlas."),
+    )
+    typed = [
+        env.model_copy(
+            update={
+                "registry": PredicateTyping(
+                    predicate="references",
+                    predicate_version=1,
+                    registry_digest="a" * 64,
+                    subject_type=subject_type,
+                    object_kind="entity",
+                    object_entity_type=object_type,
+                    cardinality="unknown",
+                )
+            }
+        )
+        for env, subject_type, object_type in zip(
+            raw, ("software", "person"), ("document", "concept"), strict=True
+        )
+    ]
+    out = await st.run(typed, _ctx(envs=typed))
+    assert out[0].subject.entity_id != out[1].subject.entity_id
+    assert out[0].object.entity_id != out[1].object.entity_id
+    assert {e.type for e in st.registry.active(KEY_A)} == {
+        "software",
+        "person",
+        "document",
+        "concept",
+    }
+
+
+async def test_resolver_cache_rechecks_new_type_conflict() -> None:
+    st = _stage(embed=None)
+    raw = _envs(
+        SCOPE_A,
+        ("Mercury", None, "Mercury is named here."),
+        ("Mercury", None, "Mercury is named here."),
+        ("Mercury", None, "Mercury is named here."),
+    )
+    typed = [
+        env.model_copy(
+            update={
+                "registry": PredicateTyping(
+                    predicate="mentioned",
+                    predicate_version=1,
+                    registry_digest="a" * 64,
+                    subject_type=kind,
+                    object_kind="text",
+                    cardinality="unknown",
+                )
+            }
+        )
+        for env, kind in zip(raw, ("software", "person", "software"), strict=True)
+    ]
+    out = await st.run(typed, _ctx(envs=typed))
+    assert out[0].subject.entity_id != out[1].subject.entity_id
+    assert out[2].subject.entity_id == out[0].subject.entity_id
+    assert len(st.registry.active(KEY_A)) == 2
+
+
+async def test_text_object_never_acquires_entity_type() -> None:
+    st = _stage(embed=None)
+    (env,) = _envs(SCOPE_A, ("Atlas", "manual", "Atlas has manual."))
+    env = env.model_copy(
+        update={
+            "registry": PredicateTyping(
+                predicate="has_manual",
+                predicate_version=1,
+                registry_digest="a" * 64,
+                subject_type="software",
+                object_kind="text",
+                cardinality="unknown",
+            )
+        }
+    )
+    (out,) = await st.run([env], _ctx(envs=[env]))
+    assert out.subject.entity_id is not None
+    assert out.object.entity_id is not None
+    assert {e.type for e in st.registry.active(KEY_A)} == {"software", ""}
+
+
+def test_type_support_withdraws_per_source_without_erasing_untyped_name() -> None:
+    registry = EntityRegistry()
+    registry.create(KEY_A, "mercury", "Mercury", source_refs=(("bare", 1),))
+    registry.add_alias(KEY_A, "mercury", "Mercury", type="software", source_refs=(("typed-a", 1),))
+    registry.add_alias(KEY_A, "mercury", "Mercury", type="software", source_refs=(("typed-b", 1),))
+    assert registry.get(KEY_A, "mercury").type == "software"
+    registry.forget_sources(["typed-a"])
+    assert registry.get(KEY_A, "mercury").type == "software"
+    registry.forget_sources(["typed-b"])
+    entity = registry.get(KEY_A, "mercury")
+    assert entity.name == "Mercury" and entity.type == ""
+    assert EntityRegistry.replay(registry._history).snapshot() == registry.snapshot()
+
+    # A typed create can disappear while a later, independently cited bare
+    # restatement keeps the name. Rebuild must not retain the create's type.
+    registry = EntityRegistry()
+    registry.create(KEY_A, "atlas", "Atlas", type="document", source_refs=(("typed", 1),))
+    registry.add_alias(KEY_A, "atlas", "Atlas", source_refs=(("bare", 1),))
+    registry.forget_sources(["typed"])
+    entity = registry.get(KEY_A, "atlas")
+    assert entity.name == "Atlas" and entity.type == ""
 
 
 async def test_homonyms_with_different_places_stay_two_entities() -> None:
@@ -739,6 +850,18 @@ async def test_end_to_end_window_resolves_and_logs(
 
 async def test_resolver_registry_markers_cite_the_source_record() -> None:
     env = _envs(SCOPE_A, ("Ilse Brandt", None, "Ilse Brandt lives in Leiden."))[0]
+    env = env.model_copy(
+        update={
+            "registry": PredicateTyping(
+                predicate="lives_in",
+                predicate_version=1,
+                registry_digest="a" * 64,
+                subject_type="person",
+                object_kind="text",
+                cardinality="unknown",
+            )
+        }
+    )
     source_id = env.evidence[0].turn.source_id  # type: ignore[union-attr]
 
     class CaptureStorage:
@@ -769,6 +892,7 @@ async def test_resolver_registry_markers_cite_the_source_record() -> None:
     await stage.run([env], _ctx("t/ilse", [env]))
     markers = [event.payload for event in storage.events]
     assert markers and all(source_id in marker.get("source_ids", []) for marker in markers)
+    assert markers[0]["type"] == "person"
 
 
 async def test_resolver_context_citation_is_conjunctive_for_erasure() -> None:
@@ -831,10 +955,16 @@ async def test_durable_flush_discards_source_free_direct_registry_text() -> None
     with pytest.raises(ValueError, match="raw source citations"):
         await stage.resolve_surface("Amber Novik", scope=SCOPE_A, key=KEY_A)
     stage.registry.create(
-        KEY_A, "unattributed", "Amber Novik", context="violet journal", namespace="t/ilse"
+        KEY_A,
+        "unattributed",
+        "Amber Novik",
+        type="software",
+        context="violet journal",
+        namespace="t/ilse",
     )
     await stage.flush("t/ilse")
     assert "Amber Novik" not in json.dumps([e.payload for e in storage.events])
+    assert "software" not in json.dumps([e.payload for e in storage.events])
     assert not stage.registry.active(KEY_A)
 
 
@@ -866,6 +996,7 @@ def test_hard_erase_blanks_unattributed_legacy_registry_marker() -> None:
         "scope": ["t", "ilse"],
         "entity": "opaque-id",
         "name": "Amber Novik",
+        "type": "software",
         "context": "violet journal",
     }
     alias = {
@@ -873,11 +1004,14 @@ def test_hard_erase_blanks_unattributed_legacy_registry_marker() -> None:
         "scope": ["t", "ilse"],
         "entity": "opaque-id",
         "alias": "Amber",
+        "type": "software",
         "context": "violet journal",
     }
     for payload in (create, alias):
         assert scrub_registry_marker(payload, {"erased-turn"})
-        assert not any(payload.get(field) for field in ("name", "alias", "surface", "context"))
+        assert not any(
+            payload.get(field) for field in ("name", "alias", "surface", "context", "type")
+        )
     for malformed in (None, "erased-turn"):
         payload = {"marker": "entity.create", "name": "Violet Novik", "source_ids": malformed}
         assert scrub_registry_marker(payload, {"erased-turn"})
@@ -896,12 +1030,22 @@ async def test_stale_queued_source_keeps_earlier_committed_registry_marker(tmp_p
         await storage.upsert_record(record)
         stage = EntityResolveStage(storage=lambda: storage)
         stage.registry.create(
-            KEY_A, "opaque", "Ilse Brandt", source_refs=(("t1", 1),), namespace="t/ilse"
+            KEY_A,
+            "opaque",
+            "Ilse Brandt",
+            type="person",
+            source_refs=(("t1", 1),),
+            namespace="t/ilse",
         )
         await stage.flush("t/ilse")
         await storage.upsert_record(record.model_copy(update={"version": 2}))
         stage.registry.add_alias(
-            KEY_A, "opaque", "Amber Novik", source_refs=(("t1", 1),), namespace="t/ilse"
+            KEY_A,
+            "opaque",
+            "Amber Novik",
+            type="software",
+            source_refs=(("t1", 1),),
+            namespace="t/ilse",
         )
         await stage.flush("t/ilse")
         events = await storage.read_events(after_seq=0, limit=1000)
@@ -911,7 +1055,8 @@ async def test_stale_queued_source_keeps_earlier_committed_registry_marker(tmp_p
             if e.payload.get("marker") in {"entity.create", "entity.alias"}
         ]
         assert markers[0]["name"] == "Ilse Brandt"
-        assert not markers[1]["alias"] and not markers[1]["surface"]
+        assert markers[0]["type"] == "person"
+        assert not markers[1]["alias"] and not markers[1]["surface"] and not markers[1]["type"]
         assert stage.registry.snapshot() == EntityRegistry.replay(markers).snapshot()
     finally:
         await client.close()
@@ -1022,6 +1167,7 @@ async def test_registry_native_append_rejects_any_invalid_pinned_source(
                 "scope": ["t", "ilse"],
                 "entity": "opaque",
                 "name": "Ilse Brandt",
+                "type": "person",
                 "context": "private context",
                 "source_ids": ["t1", "t2"],
                 "source_versions": [1, 1],
@@ -1031,6 +1177,7 @@ async def test_registry_native_append_rejects_any_invalid_pinned_source(
             await storage.append_registry_marker(event)
         events = await storage.read_events(after_seq=0, limit=1000)
         assert not any(e.payload.get("name") == "Ilse Brandt" for e in events)
+        assert not any(e.payload.get("type") == "person" for e in events)
     finally:
         await client.close()
 
@@ -1072,6 +1219,7 @@ async def test_direct_resolver_rejects_invalid_source_before_warm_mutation(
         with pytest.raises(ValueError, match="source unavailable or erased"):
             await stage.resolve_surface(
                 "Private Name",
+                type="software",
                 scope=SCOPE_A,
                 key=KEY_A,
                 text="Private context",
@@ -1081,6 +1229,7 @@ async def test_direct_resolver_rejects_invalid_source_before_warm_mutation(
         assert not stage.registry.active(KEY_A)
         assert not stage.registry.queued()
         assert "Private Name" not in repr(stage.registry.snapshot())
+        assert "software" not in repr(stage.registry.snapshot())
     finally:
         await client.close()
 
@@ -1100,6 +1249,7 @@ async def test_direct_resolver_accepts_visible_pinned_sources(tmp_path: Path) ->
         stage = EntityResolveStage(storage=lambda: storage)
         result = await stage.resolve_surface(
             "Ilse Brandt",
+            type="person",
             scope=SCOPE_A,
             key=KEY_A,
             source_refs=(("good", 1), ("context", 1)),
@@ -1109,6 +1259,7 @@ async def test_direct_resolver_accepts_visible_pinned_sources(tmp_path: Path) ->
         assert await stage.flush("t/ilse") == 1
         events = await storage.read_events(after_seq=0, limit=1000)
         assert events[0].payload["source_ids"] == ["good", "context"]
+        assert events[0].payload["type"] == "person"
     finally:
         await client.close()
 
@@ -1769,7 +1920,8 @@ async def test_end_to_end_flag_off_writes_no_entities(
             eng, "t/ilse", "s1", _msgs("Noor: I live in Utrecht.", "Noor: I teach chemistry.")
         )
         await eng.flush_windows()
-        assert "_entity_resolve_stage" not in eng.__dict__
+        # A stage object can recover previously accepted inline contracts after
+        # the flag turns off; this run must create no new entity contributions.
         events = await eng._require_started().read_events(after_seq=0, limit=1000)
         assert not [e for e in events if str(e.payload.get("marker", "")).startswith("entity.")]
     finally:

@@ -147,6 +147,42 @@ def _source_fence_key(source: dict[str, Any]) -> tuple[str, str, str, int, str, 
     )
 
 
+def _completed_effect_receipt(
+    rows: Sequence[dict[str, Any]], sources: Sequence[dict[str, Any]]
+) -> list[dict[str, Any]] | None:
+    """Select one persisted, wholly complete item result for the current raw snapshot."""
+    try:
+        expected = sorted(_source_fence_key(source) for source in sources)
+        complete = [
+            row
+            for row in rows
+            if row["state"] == "complete"
+            and sorted(_source_fence_key(source) for source in row["identity"]["sources"])
+            == expected
+        ]
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not complete:
+        return None
+    winner = max(
+        (str(row["committed_at"]), str(row["job_id"]), int(row["epoch"])) for row in complete
+    )
+    group = [
+        row
+        for row in rows
+        if (str(row["committed_at"]), str(row["job_id"]), int(row["epoch"])) == winner
+    ]
+    if any(row not in complete for row in group):
+        return None
+    if (
+        not group
+        or any(row["state"] != "complete" for row in group)
+        or len({str(row["layer"]) for row in group}) != len(group)
+    ):
+        return None
+    return sorted(group, key=lambda row: str(row["layer"]))
+
+
 def _window_context_value(context: Any) -> dict[str, Any] | None:
     """Validate and whitelist the non-content window context held by an effect artifact."""
     required = {"window_key", "reason", "session", "conversation_id"}
@@ -2104,6 +2140,42 @@ class SqlJobStore:
             }
             for row in rows
         ]
+
+    def completed_effects_for_item(
+        self,
+        scope: OwnerScope,
+        stage: str,
+        offset: int,
+        sources: Sequence[dict[str, Any]],
+    ) -> list[dict[str, Any]] | None:
+        """Read the historical COMPLETE result under the current source membership fence."""
+        with self._fenced_tx() as c:
+            if not self._sources_current(c, scope, stage, sources):
+                return None
+            rows = c.execute(
+                select(outbox_effect).where(
+                    *_scope_where(outbox_effect, scope),
+                    outbox_effect.c.stage == stage,
+                    outbox_effect.c.item_offset == offset,
+                )
+            ).all()
+            values = [
+                {
+                    "effect_id": row.effect_id,
+                    "job_id": row.job_id,
+                    "epoch": int(row.epoch),
+                    "stage": row.stage,
+                    "offset": row.item_offset,
+                    "layer": row.layer,
+                    "state": row.state,
+                    "count": row.result_count,
+                    "artifact": None if row.artifact is None else json.loads(row.artifact),
+                    "identity": json.loads(row.identity),
+                    "committed_at": row.committed_at,
+                }
+                for row in rows
+            ]
+        return _completed_effect_receipt(values, sources)
 
     def item_created_at(self, scope: OwnerScope, stage: str, offset: int) -> datetime | None:
         """When item ``offset`` was queued (RT-02: the start of its time-to-searchable)."""

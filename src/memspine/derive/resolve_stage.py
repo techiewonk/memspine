@@ -37,7 +37,7 @@ import re
 from collections import Counter, OrderedDict
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from memspine.derive.entity_registry import ENTITY_MARKERS, Entity, EntityRegistry, ScopeKey
 from memspine.derive.envelope_stages import EnvelopeStage, EnvelopeStageContext
@@ -52,8 +52,21 @@ from memspine.derive.resolve import (
 from memspine.observability import tap
 from memspine.schemas.durable.common import OwnerScope
 from memspine.schemas.durable.semantic import Mention, SemanticEnvelope
-from memspine.store.events import EventKind, MemoryEvent
-from memspine.store.registry_evidence import scrub_registry_marker, valid_source_refs
+from memspine.store.events import EventKind, MemoryEvent, fingerprint_payload
+from memspine.store.registry_evidence import (
+    registry_marker_has_text,
+    scrub_registry_marker,
+    valid_source_refs,
+)
+from memspine.store.resolver_projection import (
+    ResolverClaimReceipt,
+    ResolverProjectionManifest,
+    ResolverProjectionProof,
+    inline_authorization_key,
+    parse_inline_source_rows,
+    projection_event_id,
+    projection_input_digest,
+)
 
 __all__ = ["RESOLVE_ORDER", "EntityResolveStage", "ResolveSettings", "build_resolve_stage"]
 
@@ -139,9 +152,16 @@ class EntityResolveStage:
         self._retry_pending: list[tuple[str | None, dict[str, Any]]] = []
         self._fence_seq = 0
         self._fenced_sources: dict[str, set[str]] = {}
+        self._projection_events: set[str] = set()
 
     def as_stage(self) -> EnvelopeStage:
         return EnvelopeStage("resolve", RESOLVE_ORDER, self.run)
+
+    @property
+    def volatile_projection(self) -> bool:
+        """An ephemeral event log keeps resolver names only for this process."""
+        storage = self._storage() if self._storage else None
+        return getattr(getattr(storage, "mode", None), "value", None) == "ephemeral"
 
     async def forget_names(
         self, forget_vector: Callable[[str], Awaitable[None]] | None = None
@@ -163,7 +183,7 @@ class EntityResolveStage:
         """Drop erased contributions from the live registry and pending marker queue."""
         async with self._lock:
             storage = self._storage() if self._storage else None
-            if storage is None:
+            if storage is None or self.volatile_projection:
                 self.registry.forget_sources(source_ids)
             else:
                 # The log was namespace-scoped and sanitized by the caller. Replaying its
@@ -177,6 +197,7 @@ class EntityResolveStage:
                 ]
                 self.registry.drain()
                 fresh = EntityRegistry()
+                projection_events: set[str] = set()
                 after = 0
                 erased = set(source_ids)
                 for _, payload in pending:
@@ -192,6 +213,8 @@ class EntityResolveStage:
                                 and event.payload.get("marker") in ENTITY_MARKERS
                             ):
                                 fresh.apply(event.payload, namespace=event.namespace)
+                                if event.actor == "resolver_projection":
+                                    projection_events.add(event.event_id)
                         after = max(event.seq for event in events if event.seq is not None)
                 except BaseException:
                     self.registry = EntityRegistry()
@@ -204,6 +227,7 @@ class EntityResolveStage:
                 for pending_namespace, payload in pending:
                     fresh._do(payload, namespace=pending_namespace)
                 self.registry = fresh
+                self._projection_events = projection_events
                 self._fence_seq = 0
                 self._fenced_sources = {}
                 await self._refresh_fences_locked(storage)
@@ -217,11 +241,68 @@ class EntityResolveStage:
                 self.registry.forget_sources(ids, namespace=namespace)
                 self._fenced_sources.setdefault(namespace, set()).update(ids)
                 self._fence_seq = max(self._fence_seq, seq)
+            if self.volatile_projection:
+                # No durable event log can repair process-local names after a raw
+                # version/status change. Revalidate their cited support on every
+                # later resolver use, including a later alias or type decision.
+                histories = [
+                    payload
+                    for payload in self.registry._history
+                    if payload.get("source_ids")
+                    and payload.get("_event_namespace")
+                    and registry_marker_has_text(payload)
+                ]
+                source_ids = {
+                    rid
+                    for payload in histories
+                    for rid in payload.get("source_ids", ())
+                    if isinstance(rid, str)
+                }
+                current = await storage.get_records(sorted(source_ids)) if source_ids else {}
+                stale_by_namespace: dict[str, set[str]] = {}
+                for payload in histories:
+                    namespace = str(payload["_event_namespace"])
+                    ids = payload.get("source_ids", ())
+                    versions = payload.get("source_versions", ())
+                    hashes = payload.get("source_hashes")
+                    if (
+                        not isinstance(ids, list)
+                        or not isinstance(versions, list)
+                        or len(ids) != len(versions)
+                    ):
+                        stale_by_namespace.setdefault(namespace, set()).update(
+                            rid for rid in ids if isinstance(rid, str)
+                        )
+                        continue
+                    for index, (rid, version) in enumerate(zip(ids, versions, strict=True)):
+                        record = current.get(rid)
+                        if (
+                            record is None
+                            or record.namespace != namespace
+                            or record.memory_type not in {"episodic", "resource"}
+                            or record.version != version
+                            or record.quarantined
+                            or record.status.value not in {"activated", "archived"}
+                            or (self._source_visible is not None and not self._source_visible(rid))
+                            or (
+                                isinstance(hashes, list)
+                                and (
+                                    len(hashes) != len(ids)
+                                    or record.content_fingerprint != hashes[index]
+                                )
+                            )
+                        ):
+                            stale_by_namespace.setdefault(namespace, set()).add(rid)
+                for namespace, ids in stale_by_namespace.items():
+                    self.registry.forget_sources(ids, namespace=namespace)
+                if stale_by_namespace:
+                    self._rules.clear()
         except BaseException:
             self.registry = EntityRegistry()
             self._loaded = False
             self._fence_seq = 0
             self._fenced_sources = {}
+            self._projection_events = set()
             self._rules.clear()
             if self._vec is not None:
                 self._vec.drain()
@@ -237,6 +318,7 @@ class EntityResolveStage:
             after = 0
             self._fence_seq = 0
             self._fenced_sources = {}
+            self._projection_events = set()
             while storage is not None:
                 events = await storage.read_events(after_seq=after, limit=1000)
                 if not events:
@@ -244,6 +326,8 @@ class EntityResolveStage:
                 for ev in events:
                     if ev.kind is EventKind.MARKER and ev.payload.get("marker") in ENTITY_MARKERS:
                         self.registry.apply(ev.payload, namespace=ev.namespace)
+                        if ev.actor == "resolver_projection":
+                            self._projection_events.add(ev.event_id)
                 after = max(e.seq for e in events if e.seq is not None)
             for pending_namespace, payload in self._retry_pending:
                 self.registry._do(payload, namespace=pending_namespace)
@@ -317,6 +401,323 @@ class EntityResolveStage:
         return len(payloads)
 
     # --- stage -----------------------------------------------------------------------------------
+    async def project_inline_claim(self, namespace: str, record: Any) -> int:
+        """Recover an accepted canonical WRITE's distinct inline resolver intent."""
+        envelope = record.fingerprint.envelope
+        if not isinstance(envelope, dict):
+            return 0
+        extras = envelope.get("extras")
+        intent = extras.get("resolver_projection_inline") if isinstance(extras, dict) else None
+        if not isinstance(intent, dict):
+            return 0
+        if intent.get("schema_version") != 1 or intent.get("resolver_revision") != "rm51-v1":
+            raise ValueError("unsupported inline resolver intent")
+        claim = ResolverClaimReceipt.model_validate(
+            {
+                "record_id": record.record_id,
+                "version": record.version,
+                "envelope_digest": fingerprint_payload(envelope),
+                "raw_sources": parse_inline_source_rows(intent.get("raw_sources")),
+            }
+        )
+        storage = self._storage() if self._storage else None
+        if storage is None:
+            raise ValueError("inline resolver recovery requires durable records storage")
+        # An old accepted claim may survive a raw erasure when the caller chose
+        # cascade=False. Its intent is historical but has no current type support;
+        # rescan must not make every later startup fail on that withdrawn source.
+        for source in claim.raw_sources:
+            current = await storage.get_record(source.record_id)
+            if (
+                current is None
+                or current.namespace != namespace
+                or current.version != source.version
+                or current.content_fingerprint != source.content_hash
+                or current.status.value not in {"activated", "archived"}
+                or current.quarantined
+                or (self._source_visible is not None and not self._source_visible(source.record_id))
+            ):
+                return 0
+        return await self._project_receipted_claims(
+            namespace,
+            (claim,),
+            mode="inline",
+            authorization_key=inline_authorization_key(claim),
+        )
+
+    async def project_volatile_claim(
+        self, namespace: str, record: Any, raw_sources: Sequence[dict[str, Any]]
+    ) -> int:
+        """Warm an ephemeral registry only after an accepted canonical WRITE."""
+        if not self.volatile_projection:
+            raise ValueError("volatile resolver projection requires an ephemeral event log")
+        envelope = record.fingerprint.envelope
+        if not isinstance(envelope, dict):
+            raise ValueError("volatile resolver claim has no canonical envelope")
+        claim = ResolverClaimReceipt.model_validate(
+            {
+                "record_id": record.record_id,
+                "version": record.version,
+                "envelope_digest": fingerprint_payload(envelope),
+                "raw_sources": raw_sources,
+            }
+        )
+        return await self._project_volatile_claims(
+            namespace, (claim,), authorization_key=inline_authorization_key(claim)
+        )
+
+    async def _project_volatile_claims(
+        self,
+        namespace: str,
+        claims: Sequence[ResolverClaimReceipt],
+        *,
+        authorization_key: str,
+    ) -> int:
+        """Apply source-bound contributions without claiming durable replay."""
+        await self._load()
+        storage = self._storage() if self._storage else None
+        if storage is None or not self.volatile_projection:
+            raise ValueError("volatile resolver projection requires ephemeral records storage")
+        count = 0
+        lock = self._namespace_lock(namespace) if self._namespace_lock else asyncio.Lock()
+        async with lock, self._lock:
+            await self._refresh_fences_locked(storage)
+            for claim in claims:
+                record = await storage.get_record(claim.record_id)
+                if (
+                    record is None
+                    or record.namespace != namespace
+                    or record.memory_type != "semantic"
+                    or record.version != claim.version
+                    or record.quarantined
+                    or record.status.value not in {"activated", "archived"}
+                    or not isinstance(record.fingerprint.envelope, dict)
+                    or fingerprint_payload(record.fingerprint.envelope) != claim.envelope_digest
+                    or (
+                        self._source_visible is not None
+                        and not self._source_visible(claim.record_id)
+                    )
+                ):
+                    raise ValueError("volatile resolver canonical claim changed")
+                env = SemanticEnvelope.model_validate(record.fingerprint.envelope)
+                if env.status == "hidden":
+                    continue
+                source_refs = tuple((s.record_id, s.version) for s in claim.raw_sources)
+                cited = sorted(
+                    (item.turn.source_id, item.turn.source_version)
+                    for item in env.evidence
+                    if item.turn is not None
+                )
+                if not cited or cited != sorted(source_refs):
+                    raise ValueError("volatile resolver raw citations differ from canonical claim")
+                if any(
+                    s.namespace != namespace for s in claim.raw_sources
+                ) or not await self._pinned_sources_visible_locked(storage, source_refs, namespace):
+                    raise ValueError("volatile resolver raw source changed")
+                source_records = await storage.get_records([rid for rid, _ in source_refs])
+                if any(
+                    source_records.get(source.record_id) is None
+                    or source_records[source.record_id].content_fingerprint != source.content_hash
+                    for source in claim.raw_sources
+                ):
+                    raise ValueError("volatile resolver raw source content changed")
+                working = EntityRegistry.replay(self.registry._history)
+                pending: list[tuple[str, dict[str, Any]]] = []
+                for selector in ("subject", "object"):
+                    event_id = projection_event_id(authorization_key, claim.record_id, selector)
+                    if event_id in self._projection_events:
+                        continue
+                    mention = getattr(env, selector)
+                    entity_type = (
+                        env.registry.subject_type
+                        if selector == "subject" and env.registry is not None
+                        else env.registry.object_entity_type
+                        if selector == "object"
+                        and env.registry is not None
+                        and env.registry.object_kind == "entity"
+                        else None
+                    )
+                    if mention is None or (
+                        selector == "object"
+                        and env.registry is not None
+                        and env.registry.object_kind != "entity"
+                    ):
+                        continue
+                    planner = EntityResolveStage(
+                        self.settings,
+                        registry=EntityRegistry.replay(working._history),
+                        embed=self._vec._embed if self._vec is not None else None,
+                    )
+                    await planner._resolve_surface_locked(
+                        mention.surface,
+                        type=entity_type,
+                        scope=env.scope,
+                        key=(env.scope.tenant, env.scope.owner),
+                        text=env.text,
+                        speaker=env.speaker,
+                        source_refs=source_refs,
+                        namespace=namespace,
+                        sources_checked=True,
+                    )
+                    (payload,) = planner.registry.drain(namespace)
+                    surface = (
+                        payload.get("name")
+                        if payload.get("marker") == "entity.create"
+                        else payload.get("surface")
+                        if payload.get("marker") == "entity.alias"
+                        else None
+                    )
+                    if (
+                        surface != mention.surface
+                        or payload.get("type") != (entity_type or "")
+                        or payload.get("scope") != [env.scope.tenant, env.scope.owner]
+                        or sorted(
+                            zip(
+                                payload.get("source_ids", ()),
+                                payload.get("source_versions", ()),
+                                strict=True,
+                            )
+                        )
+                        != cited
+                    ):
+                        raise ValueError("volatile resolver mention differs from canonical claim")
+                    hashes = {source.record_id: source.content_hash for source in claim.raw_sources}
+                    payload["source_hashes"] = [hashes[rid] for rid in payload["source_ids"]]
+                    working.apply(payload, namespace=namespace)
+                    pending.append((event_id, payload))
+                for event_id, payload in pending:
+                    self.registry.apply(payload, namespace=namespace)
+                    self._projection_events.add(event_id)
+                    self._rules.clear()
+                    count += 1
+        return count
+
+    async def project_finalized_receipt(
+        self, namespace: str, effect: dict[str, Any], *, offset: int
+    ) -> int:
+        """Project canonical claims only from the persisted COMPLETE facts effect."""
+        if effect.get("state") != "complete" or effect.get("layer") != "facts":
+            raise ValueError("resolver projection requires a complete facts effect")
+        artifact = effect.get("artifact")
+        manifest = artifact.get("resolver_projection") if isinstance(artifact, dict) else None
+        if manifest is None:
+            return 0  # historical facts written with the resolver flag off
+        parsed = ResolverProjectionManifest.model_validate(manifest)
+        identity = effect.get("identity")
+        if not isinstance(identity, dict) or identity.get("output_key") != "facts":
+            raise ValueError("resolver facts effect identity is malformed")
+        if effect.get("offset") != offset:
+            raise ValueError("resolver facts effect offset differs")
+        if self.volatile_projection:
+            return await self._project_volatile_claims(
+                namespace, parsed.claims, authorization_key=str(effect["effect_id"])
+            )
+        return await self._project_receipted_claims(
+            namespace,
+            parsed.claims,
+            mode="outbox",
+            authorization_key=str(effect["effect_id"]),
+        )
+
+    async def _project_receipted_claims(
+        self,
+        namespace: str,
+        claims: Sequence[ResolverClaimReceipt],
+        *,
+        mode: Literal["outbox", "inline"],
+        authorization_key: str,
+    ) -> int:
+        """Append one idempotent, claim-guarded marker per explicitly typed mention."""
+        await self._load()
+        storage = self._storage() if self._storage else None
+        if storage is None:
+            raise ValueError("receipt projection requires durable records storage")
+        count = 0
+        lock = self._namespace_lock(namespace) if self._namespace_lock else asyncio.Lock()
+        async with lock, self._lock:
+            await self._refresh_fences_locked(storage)
+            for claim in claims:
+                record = await storage.get_record(claim.record_id)
+                if (
+                    record is None
+                    or record.namespace != namespace
+                    or record.memory_type != "semantic"
+                    or record.version != claim.version
+                    or record.quarantined
+                    or record.status.value not in {"activated", "archived"}
+                    or not isinstance(record.fingerprint.envelope, dict)
+                    or fingerprint_payload(record.fingerprint.envelope) != claim.envelope_digest
+                    or (
+                        self._source_visible is not None
+                        and not self._source_visible(claim.record_id)
+                    )
+                ):
+                    raise ValueError("resolver canonical claim changed before projection")
+                env = SemanticEnvelope.model_validate(record.fingerprint.envelope)
+                if env.status == "hidden":
+                    continue
+                source_refs = tuple((s.record_id, s.version) for s in claim.raw_sources)
+                if not await self._pinned_sources_visible_locked(storage, source_refs, namespace):
+                    raise ValueError("resolver raw source changed before projection")
+                for selector in ("subject", "object"):
+                    mention = getattr(env, selector)
+                    entity_type = (
+                        env.registry.subject_type
+                        if selector == "subject" and env.registry is not None
+                        else env.registry.object_entity_type
+                        if selector == "object"
+                        and env.registry is not None
+                        and env.registry.object_kind == "entity"
+                        else None
+                    )
+                    if mention is None or (
+                        selector == "object"
+                        and env.registry is not None
+                        and env.registry.object_kind != "entity"
+                    ):
+                        continue
+                    # Plan on a disposable copy: no warm state changes until the native
+                    # append returns the original committed resolution for this key.
+                    planner = EntityResolveStage(
+                        self.settings,
+                        registry=EntityRegistry.replay(self.registry._history),
+                        embed=self._vec._embed if self._vec is not None else None,
+                    )
+                    await planner._resolve_surface_locked(
+                        mention.surface,
+                        type=entity_type,
+                        scope=env.scope,
+                        key=(env.scope.tenant, env.scope.owner),
+                        text=env.text,
+                        speaker=env.speaker,
+                        source_refs=source_refs,
+                        namespace=namespace,
+                        sources_checked=True,
+                    )
+                    (payload,) = planner.registry.drain(namespace)
+                    proof = ResolverProjectionProof(
+                        mode=mode,
+                        authorization_key=authorization_key,
+                        claim=claim,
+                        selector=selector,
+                        input_digest=projection_input_digest(authorization_key, claim, selector),
+                    )
+                    payload["projection"] = proof.model_dump(mode="json")
+                    event = MemoryEvent(
+                        event_id=projection_event_id(authorization_key, claim.record_id, selector),
+                        kind=EventKind.MARKER,
+                        namespace=namespace,
+                        actor="resolver_projection",
+                        payload=payload,
+                    )
+                    committed = await storage.append_registry_projection(event)
+                    if committed.event_id not in self._projection_events:
+                        self.registry.apply(committed.payload, namespace=namespace)
+                        self._projection_events.add(committed.event_id)
+                        self._rules.clear()
+                    count += 1
+        return count
+
     async def run(
         self, envelopes: list[SemanticEnvelope], ctx: EnvelopeStageContext
     ) -> list[SemanticEnvelope]:
@@ -382,6 +783,15 @@ class EntityResolveStage:
                 continue
             res = await self._resolve_surface_locked(
                 mention.surface,
+                type=(
+                    env.registry.subject_type
+                    if which == "subject" and env.registry is not None
+                    else env.registry.object_entity_type
+                    if which == "object"
+                    and env.registry is not None
+                    and env.registry.object_kind == "entity"
+                    else None
+                ),
                 scope=env.scope,
                 key=key,
                 text=env.text,
@@ -402,6 +812,7 @@ class EntityResolveStage:
         self,
         surface: str,
         *,
+        type: str | None = None,
         scope: OwnerScope,
         key: ScopeKey,
         text: str = "",
@@ -426,6 +837,7 @@ class EntityResolveStage:
                 await self._refresh_fences_locked(storage)
             return await self._resolve_surface_locked(
                 surface,
+                type=type,
                 scope=scope,
                 key=key,
                 text=text,
@@ -440,6 +852,7 @@ class EntityResolveStage:
         self,
         surface: str,
         *,
+        type: str | None = None,
         scope: OwnerScope,
         key: ScopeKey,
         text: str = "",
@@ -460,7 +873,7 @@ class EntityResolveStage:
                 raise ValueError("registry source unavailable or erased")
         notes = notes if notes is not None else Counter()
         text = _FIRST_PERSON.sub("", text)  # a capitalised "I" would count as a shared anchor
-        view = MentionView(surface=surface, context=text, speaker=speaker)
+        view = MentionView(surface=surface, type=type or "", context=text, speaker=speaker)
         live = self.registry.active(key)
         pool = await self._prefilter(live, surface)
         cands = [
@@ -489,7 +902,13 @@ class EntityResolveStage:
 
         if verdict == "existing":
             self.registry.add_alias(
-                key, entity, surface, context=text, source_refs=source_refs, namespace=namespace
+                key,
+                entity,
+                surface,
+                context=text,
+                type=type or "",
+                source_refs=source_refs,
+                namespace=namespace,
             )
             notes["resolve_existing"] += 1
         else:
@@ -498,6 +917,7 @@ class EntityResolveStage:
                 key,
                 eid,
                 surface,
+                type=type or "",
                 context=text,
                 pending_with=pending if verdict != "new" else (),
                 source_refs=source_refs,

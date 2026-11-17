@@ -58,6 +58,7 @@ async def boot(
     resource: bool = False,
     read: Mapping[str, Any] | None = None,
     lineage_table: bool = False,
+    resolver: bool = False,
 ) -> Engine:
     """The default rules-only profile on ``path``; ``extractor`` replaces the built-in rules
     behind the configured non-generative extractor hook (the family fixtures, DS-18)."""
@@ -84,6 +85,7 @@ async def boot(
             "window_async": False,
             "window_idle_s": 0.0,
             "window_max_turns": max_turns,
+            "resolver": resolver,
             **({"lineage_table": True} if lineage_table else {}),
         },
         **({"read": dict(read)} if read is not None else {}),

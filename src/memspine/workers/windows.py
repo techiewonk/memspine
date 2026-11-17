@@ -703,6 +703,8 @@ class _Prepared:
     #: RM-22 / RM-54: rule envelope write id -> the prior claim it supersedes or closes
     rule_targets: Mapping[str, Any] = field(default_factory=dict)
     window_context: dict[str, Any] | None = None
+    #: Actual canonical claim records deposited during authorized commit (quote-free receipt).
+    rule_deposits: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -826,10 +828,18 @@ class WindowPipeline:
         non_generative_extractor: Any = None,
         remove_derived: RemoveDerivedFn | None = None,
         list_claims: Callable[[str], Awaitable[list[MemoryRecord]]] | None = None,
+        resolver: Any = None,
+        resolver_enabled: bool = False,
+        list_resolver_claims: Callable[[str], Awaitable[list[MemoryRecord]]] | None = None,
+        list_namespaces: Callable[[], Awaitable[list[str]]] | None = None,
     ) -> None:
         #: RM-22 / RM-54: the live (visible, active) canonical claims of a namespace, the
         #: targets a correction or cancellation of the rules path resolves against
         self._list_claims = list_claims
+        self._resolver = resolver
+        self._resolver_enabled = resolver_enabled
+        self._list_resolver_claims = list_resolver_claims
+        self._list_namespaces = list_namespaces
         #: W2-06b (the base prompt layout): one call per window or batch, NEW / CONTEXT / KNOWN.
         self._ctx = context_builder
         self._role_policy = role_policy  # W2-03: write.role_policy
@@ -934,6 +944,12 @@ class WindowPipeline:
                 commit=self._outbox_commit,
                 effect_results=self._outbox_effect_results,
                 compensate=self._outbox_compensate,
+                finalization_artifacts=(
+                    self._outbox_finalization_artifacts if resolver is not None else None
+                ),
+                project_finalized=(
+                    self._outbox_project_finalized if resolver is not None else None
+                ),
             )
         #: (namespace, session) -> what the session-closed hook returned (the last 100).
         self.closed_results: dict[tuple[str, str], object] = {}
@@ -1687,9 +1703,33 @@ class WindowPipeline:
                 totals[key] += report[key]
         return totals
 
+    async def recover_inline_resolver(self, namespace: str | None = None) -> int:
+        """Reconcile accepted inline canonical WRITE intents without re-extracting text.
+
+        Called from an awaited startup hook before serving, and from explicit
+        flush. The canonical claim is the durable pending-work queue in this mode.
+        """
+        # Persisted inline intents remain inline obligations after a config
+        # change enables the outbox. The current worker mode cannot erase them.
+        if self._resolver is None or self._list_resolver_claims is None:
+            return 0
+        namespaces = (
+            [namespace]
+            if namespace is not None
+            else await self._list_namespaces()
+            if self._list_namespaces is not None
+            else []
+        )
+        total = 0
+        for ns in namespaces:
+            for claim in await self._list_resolver_claims(ns):
+                total += await self._resolver.project_inline_claim(ns, claim)
+        return total
+
     async def flush(self, namespace: str | None = None, *, final: bool = True) -> dict[str, Any]:
         """Process every closed window now. ``final`` also closes the open ones (and fires the
         session-closed hook for the sessions still open): the end of a stream or a batch."""
+        await self.recover_inline_resolver(namespace)
         if self._outbox is not None:
             await self._await_recovery()
         if namespace is not None:
@@ -1725,6 +1765,8 @@ class WindowPipeline:
             await self._drain(ns, store, final=True)
         if self._outbox is not None and namespace is None:
             await self._outbox.drain()  # leftovers of namespaces not seen since start
+        elif self._outbox is None:
+            await self.recover_inline_resolver(namespace)
         return self.stats()
 
     async def close_session(self, namespace: str, session_id: str | None = None) -> dict[str, Any]:
@@ -2666,6 +2708,39 @@ class WindowPipeline:
                 await self._commit_job(ns, store, body)
         finally:
             store.inflight = None
+
+    def _outbox_finalization_artifacts(self, prepared: Any, effects: list[dict[str, Any]]) -> None:
+        """Bind the facts effect to the canonical records actually deposited."""
+        from memspine.store.resolver_projection import ResolverProjectionManifest
+
+        if not isinstance(prepared, tuple) or prepared[0] != "window":
+            return
+        body = prepared[1]
+        if not isinstance(body, _Prepared) or not self._resolver_enabled:
+            return
+        manifest = ResolverProjectionManifest.model_validate(
+            {"claims": body.rule_deposits}
+        ).model_dump(mode="json")
+        for effect in effects:
+            if effect.get("layer") == "facts":
+                artifact = effect.get("artifact")
+                if artifact is not None and not isinstance(artifact, dict):
+                    raise ValueError("facts effect artifact is malformed")
+                effect["artifact"] = {**(artifact or {}), "resolver_projection": manifest}
+                return
+        if manifest["claims"]:
+            raise ValueError("deposited resolver claims have no facts effect")
+
+    async def _outbox_project_finalized(
+        self, scope: OwnerScope, offset: int, effects: Sequence[dict[str, Any]]
+    ) -> None:
+        """Recover or project only the persisted, complete facts receipt."""
+        if self._resolver is None:
+            return
+        facts = [effect for effect in effects if effect.get("layer") == "facts"]
+        if len(facts) != 1:
+            raise ValueError("completed window has no unique facts receipt")
+        await self._resolver.project_finalized_receipt(scope.owner, facts[0], offset=offset)
 
     def _outbox_effect_results(self, prepared: Any) -> dict[str, Any]:
         """Summarise committed window outputs for the durable readiness ledger."""
@@ -3740,6 +3815,7 @@ class WindowPipeline:
                 prepared.merged,
                 prepared.line_texts,
                 prepared.window_id,
+                prepared.rule_deposits,
             )
             if prepared.rule_facts:
                 await self._store_rule_facts(ns, prepared)
@@ -3776,11 +3852,62 @@ class WindowPipeline:
             sources = [by_id[source_id] for source_id in source_ids if source_id in by_id]
             if not sources or prepared.job.cancelled:
                 continue
+            raw_proofs: list[dict[str, Any]] = []
+            if self._resolver_enabled:
+                cited = sorted(
+                    {
+                        (item.turn.source_id, item.turn.source_version)
+                        for item in envelope.evidence
+                        if item.turn is not None
+                    }
+                )
+                memberships = self._membership(ns, [rid for rid, _ in cited])
+                for rid, version in cited:
+                    raw = await self._get(rid)
+                    if raw is None or raw.version != version or raw.namespace != ns:
+                        raise ValueError("resolver claim raw source changed before deposit")
+                    raw_proofs.append(
+                        {
+                            "namespace": ns,
+                            "record_id": rid,
+                            "version": version,
+                            "content_hash": raw.content_fingerprint,
+                            "erasure_generation": _generation(memberships, rid),
+                        }
+                    )
             when = envelope.time.source_time or sources[0].source_at or sources[0].valid_from
             entity = envelope.subject.surface if envelope.subject is not None else envelope.speaker
             typing = envelope.registry
             predicate = typing.predicate if typing is not None else envelope.attribute
             target = prepared.rule_targets.get(envelope.write_id)
+            stored_envelope = envelope
+            if (
+                self._resolver_enabled
+                and self._outbox is None
+                and not self._resolver.volatile_projection
+            ):
+                from memspine.store.resolver_projection import RawSourceProof, inline_source_rows
+
+                selectors = ["subject"] if envelope.subject is not None else []
+                if envelope.object is not None and (
+                    typing is None or typing.object_kind == "entity"
+                ):
+                    selectors.append("object")
+                stored_envelope = envelope.model_copy(
+                    update={
+                        "extras": {
+                            **envelope.extras,
+                            "resolver_projection_inline": {
+                                "schema_version": 1,
+                                "resolver_revision": "rm51-v1",
+                                "selectors": selectors,
+                                "raw_sources": inline_source_rows(
+                                    tuple(RawSourceProof.model_validate(p) for p in raw_proofs)
+                                ),
+                            },
+                        }
+                    }
+                )
             stored = await self._deposit_fact(
                 ns,
                 envelope.text,
@@ -3800,13 +3927,30 @@ class WindowPipeline:
                 ],
                 require_live=source_ids,
                 trust_cap=envelope.assessment.source_trust,
-                envelope=envelope.model_dump(mode="json"),
+                envelope=stored_envelope.model_dump(mode="json"),
                 **({"supersedes": target.record_id} if target is not None else {}),
             )
             if stored is None:
                 prepared.job.cancelled = True
                 return
+            if self._resolver_enabled:
+                if not isinstance(stored, MemoryRecord) or not isinstance(
+                    stored.fingerprint.envelope, dict
+                ):
+                    raise ValueError("resolver claim deposit has no canonical record envelope")
+                receipt = {
+                    "record_id": stored.record_id,
+                    "version": stored.version,
+                    "envelope_digest": fingerprint_payload(stored.fingerprint.envelope),
+                    "raw_sources": raw_proofs,
+                }
+                prepared.rule_deposits.append(receipt)
             self._counts["facts_deposited"] += 1
+            if self._resolver_enabled and self._outbox is None:
+                if self._resolver.volatile_projection:
+                    await self._resolver.project_volatile_claim(ns, stored, raw_proofs)
+                else:
+                    await self._resolver.project_inline_claim(ns, stored)
 
     async def _purge_window_cache(self, member_ids: Sequence[str]) -> None:
         if self._cache is None:
@@ -3830,6 +3974,7 @@ class WindowPipeline:
         merged: Mapping[str, Any],
         line_texts: list[str],
         window_id: str,
+        resolver_deposits: list[dict[str, Any]],
     ) -> bool:
         """Validate and deposit each section on its own. True when a section was malformed."""
         broken = False
@@ -3863,7 +4008,9 @@ class WindowPipeline:
                     repaired=raw.repaired,
                     envelope=True,
                 )
-                await self._store_envelopes(ns, job, records, raw, window_id, member_ids)
+                await self._store_envelopes(
+                    ns, job, records, raw, window_id, member_ids, resolver_deposits
+                )
             elif section == "facts":
                 self._drop(section)
                 broken = True
@@ -3937,6 +4084,7 @@ class WindowPipeline:
         outcome: ItemsOutcome,
         window_id: str,
         member_ids: list[str],
+        resolver_deposits: list[dict[str, Any]],
     ) -> None:
         """Deposit the compiled envelopes through the mined-fact door (the firewall, the trust cap
         and the liveness check all apply). Parents are the records the evidence names."""
@@ -3949,6 +4097,51 @@ class WindowPipeline:
                 return
             parents = list(dict.fromkeys(e.turn.source_id for e in env.evidence))  # type: ignore[union-attr]  # CI-GREEN: pre-existing typing debt
             parents = [p for p in parents if p in by_id]
+            raw_proofs: list[dict[str, Any]] = []
+            stored_env = env
+            if self._resolver_enabled:
+                from memspine.store.resolver_projection import RawSourceProof, inline_source_rows
+
+                memberships = self._membership(ns, parents)
+                for parent in parents:
+                    source = await self._get(parent)
+                    expected = by_id[parent]
+                    if (
+                        source is None
+                        or source.namespace != ns
+                        or source.version != expected.version
+                    ):
+                        raise ValueError("resolver model fact source changed before deposit")
+                    raw_proofs.append(
+                        {
+                            "namespace": ns,
+                            "record_id": parent,
+                            "version": expected.version,
+                            "content_hash": source.content_fingerprint,
+                            "erasure_generation": _generation(memberships, parent),
+                        }
+                    )
+                if self._outbox is None and raw_proofs and not self._resolver.volatile_projection:
+                    selectors = ["subject"] if env.subject is not None else []
+                    if env.object is not None and (
+                        env.registry is None or env.registry.object_kind == "entity"
+                    ):
+                        selectors.append("object")
+                    stored_env = env.model_copy(
+                        update={
+                            "extras": {
+                                **env.extras,
+                                "resolver_projection_inline": {
+                                    "schema_version": 1,
+                                    "resolver_revision": "rm51-v1",
+                                    "selectors": selectors,
+                                    "raw_sources": inline_source_rows(
+                                        tuple(RawSourceProof.model_validate(p) for p in raw_proofs)
+                                    ),
+                                },
+                            }
+                        }
+                    )
             speakers = {
                 t for p in parents for t in by_id[p].tags if t.startswith("spk:") and t != "spk:"
             }
@@ -3989,7 +4182,7 @@ class WindowPipeline:
                     extra_tags=tags,
                     require_live=member_ids,
                     trust_cap=env.assessment.source_trust,
-                    envelope=env.model_dump(mode="json"),
+                    envelope=stored_env.model_dump(mode="json"),
                 )
             except asyncio.CancelledError:
                 raise
@@ -4013,6 +4206,24 @@ class WindowPipeline:
                     )
                 job.cancelled = True
                 return
+            if self._resolver_enabled:
+                if not isinstance(stored, MemoryRecord) or not isinstance(
+                    stored.fingerprint.envelope, dict
+                ):
+                    raise ValueError("resolver model claim deposit has no canonical envelope")
+                resolver_deposits.append(
+                    {
+                        "record_id": stored.record_id,
+                        "version": stored.version,
+                        "envelope_digest": fingerprint_payload(stored.fingerprint.envelope),
+                        "raw_sources": raw_proofs,
+                    }
+                )
+                if self._outbox is None:
+                    if self._resolver.volatile_projection:
+                        await self._resolver.project_volatile_claim(ns, stored, raw_proofs)
+                    else:
+                        await self._resolver.project_inline_claim(ns, stored)
             self._counts["facts_deposited"] += 1
             tap.event(
                 "write.extract.deposit",

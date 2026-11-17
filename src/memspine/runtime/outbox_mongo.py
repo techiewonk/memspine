@@ -35,6 +35,7 @@ from memspine.runtime.jobs import (
 )
 from memspine.runtime.outbox import (
     _compacted_window_payload,
+    _completed_effect_receipt,
     _effect_artifact_json,
     _window_context_value,
 )
@@ -1464,6 +1465,43 @@ class MongoOutboxStore:
                 _scope(scope), sort=[("committed_at", 1), ("effect_id", 1)]
             )
         ]
+
+    def completed_effects_for_item(
+        self,
+        scope: OwnerScope,
+        stage: str,
+        offset: int,
+        sources: Sequence[dict[str, Any]],
+    ) -> list[dict[str, Any]] | None:
+        """Read a wholly COMPLETE receipt under the current Mongo source fence."""
+
+        def body(session: ClientSession) -> list[dict[str, Any]] | None:
+            if not self._sources_current(session, scope, stage, sources):
+                return None
+            rows = list(
+                self._effects.find({**_key(scope, stage), "item_offset": offset}, session=session)
+            )
+            values = [
+                {
+                    "effect_id": row["effect_id"],
+                    "job_id": row["job_id"],
+                    "epoch": int(row["epoch"]),
+                    "stage": row["stage"],
+                    "offset": row["item_offset"],
+                    "layer": row["layer"],
+                    "state": row["state"],
+                    "count": row["result_count"],
+                    "artifact": None
+                    if row.get("artifact") is None
+                    else json.loads(row["artifact"]),
+                    "identity": json.loads(row["identity"]),
+                    "committed_at": row["committed_at"],
+                }
+                for row in rows
+            ]
+            return _completed_effect_receipt(values, sources)
+
+        return self._transaction(body)
 
     def item_created_at(self, scope: OwnerScope, stage: str, offset: int) -> datetime | None:
         row = self._items.find_one({**_key(scope, stage), "offset": offset}, {"created_at": 1})

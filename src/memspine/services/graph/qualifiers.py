@@ -263,6 +263,9 @@ class EdgeQualifiers(_Frozen):
     #: RM-90: bound / partly / unbound (how the claim's mentions resolved to entity nodes).
     binding_status: BindingStatus | None = None
     subject_binding: str | None = None
+    # Canonical predicate-registry types only; absent typing remains unknown.
+    subject_entity_type: str | None = None
+    object_entity_type: str | None = None
     perspective: str | None = None
     scope: str | None = None
     grants: tuple[str, ...] | None = None
@@ -509,6 +512,8 @@ _SET_FIELDS: dict[str, str] = {
     "trust_tiers": "trust_tier",
     "binding_statuses": "binding_status",
     "subject_bindings": "subject_binding",
+    "subject_entity_types": "subject_entity_type",
+    "object_entity_types": "object_entity_type",
     "perspectives": "perspective",
     "scopes": "scope",
     "erasure_states": "erasure_state",
@@ -586,6 +591,8 @@ class QualifierFilter(_Frozen):
     trust_tiers: frozenset[TrustTier] | None = None
     binding_statuses: frozenset[BindingStatus] | None = None
     subject_bindings: frozenset[str] | None = None
+    subject_entity_types: frozenset[str] | None = None
+    object_entity_types: frozenset[str] | None = None
     perspectives: frozenset[str] | None = None
     scopes: frozenset[str] | None = None
     #: Every grant listed here must be present on the edge.

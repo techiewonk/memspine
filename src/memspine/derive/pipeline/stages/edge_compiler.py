@@ -115,6 +115,7 @@ from memspine.services.graph.qualifiers import (
     TimePrecision,
     edge_qualifiers,
 )
+from memspine.services.storage.entity_index_tables import entity_index_store_of
 from memspine.store.envelope import to_envelope
 from memspine.store.events import EventKind, MemoryEvent
 from memspine.store.records import MemoryRecord
@@ -548,6 +549,20 @@ class EdgeCompiler:
                 or self.labeller.label(self.claim_of(record)),
                 "claim_id": record.record_id,
                 "binding": env.assessment.binding,
+                # Endpoint types come only from the deposited canonical claim.
+                # Generic names, tags, and resolver guesses cannot type a graph edge.
+                "subject_entity_type": (
+                    claim.registry.subject_type
+                    if claim is not None and claim.registry is not None
+                    else None
+                ),
+                "object_entity_type": (
+                    claim.registry.object_entity_type
+                    if claim is not None
+                    and claim.registry is not None
+                    and claim.registry.object_kind == "entity"
+                    else None
+                ),
                 "origin": source_origin_for(record.provenance_class, record.source.channel),
                 "lifecycle": _lifecycle(record, env),
                 "vocabulary": _vocabulary(env.assertion_key.rel),
@@ -658,6 +673,11 @@ def _without_erased(meta: Mapping[str, Any], erased: Iterable[str]) -> dict[str,
     remaining = [e for e in meta.get("evidence_ids", ()) if e not in gone]
     roots = {k: v for k, v in (meta.get("evidence_roots") or {}).items() if k in remaining}
     out = {**meta, "evidence_ids": remaining, "evidence_erased": sorted(gone)}
+    if gone:
+        # A canonical type can depend on every cited source. Keeping the fact
+        # contested does not preserve a type whose support was withdrawn.
+        out["subject_entity_type"] = None
+        out["object_entity_type"] = None
     if roots:
         out["evidence_roots"] = roots
     else:
@@ -760,6 +780,8 @@ def edge_qualifiers_for(edge: GraphEdge, meta: Mapping[str, Any]) -> EdgeQualifi
             else None
         ),
         binding_status=binding if binding in _BINDINGS else None,
+        subject_entity_type=meta.get("subject_entity_type"),
+        object_entity_type=meta.get("object_entity_type"),
         scope=meta.get("namespace"),
         erasure_state=ErasureState.ACTIVE,
         event_role=edge.label if edge.kind == "role" else None,
@@ -921,6 +943,8 @@ class LinkProjection:
                     "evidence_ids": tuple(remaining) or None,
                     "independent_support_count": support,
                     "provenance": provenance,
+                    "subject_entity_type": None,
+                    "object_entity_type": None,
                 }
             ).to_properties()
             weight = e.weight if remaining else 0.0
@@ -1052,6 +1076,40 @@ async def _lineage_roots(ctx: PipelineContext, ids: Iterable[str]) -> dict[str, 
     return out
 
 
+async def _current_endpoint_types(
+    ctx: PipelineContext, namespace: str, record: MemoryRecord
+) -> dict[str, str]:
+    """Only current, source-supported links may advertise endpoint types."""
+    store = entity_index_store_of(ctx.storage)
+    out: dict[str, str] = {}
+    for row in await store.select(namespace, "link", key=record.record_id):
+        name, kind = row.data.get("name"), row.data.get("type")
+        if not isinstance(name, str) or not isinstance(kind, str) or not kind:
+            continue
+        refs = row.data.get("type_sources")
+        if isinstance(refs, list) and refs:
+            valid = True
+            for ref in refs:
+                if not isinstance(ref, list | tuple) or len(ref) != 3:
+                    valid = False
+                    break
+                source = await live_record(ctx, str(ref[0]))
+                if (
+                    source is None
+                    or source.namespace != namespace
+                    or source.version != ref[1]
+                    or source.content_fingerprint != ref[2]
+                    or source.status.value not in {"activated", "archived"}
+                    or source.quarantined
+                ):
+                    valid = False
+                    break
+            if not valid:
+                continue
+        out[canonical_entity(name)] = kind
+    return out
+
+
 async def _compile_namespace(
     ctx: PipelineContext, namespace: str, compiler: EdgeCompiler
 ) -> tuple[list[MemoryRecord], CompiledEdges]:
@@ -1081,6 +1139,34 @@ async def _compile_namespace(
     compiled = compiler.compile(
         records, namespace, sensitivity=labels, topics=topics, entity_ids=ids
     )
+    # The deposited registry carries the asserted type; the current index link
+    # and exact raw snapshots determine whether that assertion still has support.
+    meta = {record_id: dict(values) for record_id, values in compiled.meta.items()}
+    for record in records:
+        values = meta.get(record.record_id)
+        if values is None or not (
+            values.get("subject_entity_type") or values.get("object_entity_type")
+        ):
+            continue
+        raw = record.fingerprint.envelope
+        if not isinstance(raw, dict):
+            continue
+        try:
+            claim = SemanticEnvelope.model_validate(raw)
+        except ValidationError:
+            values["subject_entity_type"] = None
+            values["object_entity_type"] = None
+            continue
+        supported = await _current_endpoint_types(ctx, namespace, record)
+        if claim.subject is None or supported.get(
+            canonical_entity(claim.subject.surface)
+        ) != values.get("subject_entity_type"):
+            values["subject_entity_type"] = None
+        if claim.object is None or supported.get(
+            canonical_entity(claim.object.surface)
+        ) != values.get("object_entity_type"):
+            values["object_entity_type"] = None
+    compiled = replace(compiled, meta=meta)
     evidence = (str(e) for m in compiled.meta.values() for e in m.get("evidence_ids", ()))
     return records, attach_lineage(compiled, await _lineage_roots(ctx, evidence))
 

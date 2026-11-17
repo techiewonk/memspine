@@ -1957,6 +1957,271 @@ class MongoRecordsStore(ServiceAdapter):
         seq = await self._transaction(body)
         return event.model_copy(update={"seq": seq})
 
+    async def append_registry_projection(self, event: MemoryEvent) -> MemoryEvent:
+        """Guard and deduplicate one finalized, source-bound resolver marker."""
+        from memspine.store.events import fingerprint_payload
+        from memspine.store.registry_evidence import ENTITY_MARKERS
+        from memspine.store.resolver_projection import (
+            ResolverProjectionManifest,
+            ResolverProjectionProof,
+            inline_authorization_key,
+            inline_source_rows,
+            projection_event_id,
+            validate_projection_marker,
+        )
+
+        self._fresh(event)
+        if event.kind is not EventKind.MARKER or event.actor != "resolver_projection":
+            raise StorageError("resolver projection requires a fresh marker")
+        try:
+            proof = ResolverProjectionProof.model_validate(event.payload.get("projection"))
+        except Exception as exc:
+            raise StorageError("resolver projection proof is malformed") from exc
+        ids = [proof.claim.record_id, *(source.record_id for source in proof.claim.raw_sources)]
+        if len(ids) != len(set(ids)):
+            raise StorageError("resolver projection claim cannot cite itself")
+
+        async def body(session: AsyncClientSession) -> MemoryEvent:
+            await self._graph_source_guard(session)
+            # All event appends update this same counter document before insert.
+            # Touch it before the records writer so this snapshot cannot miss a
+            # source correction that committed ahead of the projected rows.
+            counter = await self._c("counters").update_one(
+                {"_id": "events"}, {"$inc": {"registry_guard": 1}}, session=session
+            )
+            if counter.matched_count != 1:
+                raise StorageError("resolver event counter is not initialized")
+            reset, certified_cursor = await self._records_guard(session)
+            await self._records_register(session, reset, certified_cursor)
+            committed = await self._c("events").find_one(
+                {}, {"_id": 1}, sort=[("_id", DESCENDING)], session=session
+            )
+            committed_head = int(committed["_id"]) if committed is not None else 0
+            if int(reset.get("pruned_through", 0)) > certified_cursor:
+                raise StorageError("resolver records cursor predates pruned events")
+
+            async def fold_neutral_marker(target: int) -> None:
+                nonlocal certified_cursor
+                if target <= certified_cursor:
+                    return
+                changed = await self._c("records_projection_state").update_one(
+                    {"_id": "writer", "cursor": certified_cursor},
+                    {"$set": {"cursor": target}},
+                    session=session,
+                )
+                checkpoint = await self._c("offsets").update_one(
+                    {"_id": "records", "last_seq": certified_cursor},
+                    {"$set": {"last_seq": target}},
+                    session=session,
+                )
+                if changed.matched_count != 1 or checkpoint.matched_count != 1:
+                    raise StorageError("resolver records cursor changed during marker fold")
+                certified_cursor = target
+
+            if committed_head > certified_cursor:
+                suffix = [
+                    row
+                    async for row in self._c("events").find(
+                        {"_id": {"$gt": certified_cursor, "$lte": committed_head}},
+                        sort=[("_id", ASCENDING)],
+                        limit=1025,
+                        session=session,
+                    )
+                ]
+                if len(suffix) > 1024:
+                    raise StorageError("resolver records projection lags committed events")
+                for row in suffix:
+                    old = self._doc_to_event(row)
+                    try:
+                        old_proof = ResolverProjectionProof.model_validate(
+                            old.payload.get("projection")
+                        )
+                        candidate = (
+                            old.kind is EventKind.MARKER
+                            and old.actor == "resolver_projection"
+                            and old.payload.get("marker") in ENTITY_MARKERS
+                            and old.event_id
+                            == projection_event_id(
+                                old_proof.authorization_key,
+                                old_proof.claim.record_id,
+                                old_proof.selector,
+                            )
+                        )
+                        neutral = False
+                        if candidate:
+                            old_doc = await self._c("records").find_one(
+                                {"_id": old_proof.claim.record_id}, session=session
+                            )
+                            if old_doc is not None:
+                                old_claim = self._doc_to_record(old_doc)
+                                old_envelope = old_claim.fingerprint.envelope
+                                neutral = (
+                                    old_claim.record_id == old_proof.claim.record_id
+                                    and old_claim.namespace == old.namespace
+                                    and old_claim.memory_type == "semantic"
+                                    and old_claim.version == old_proof.claim.version
+                                    and old_claim.status.value in {"activated", "archived"}
+                                    and not old_claim.quarantined
+                                    and isinstance(old_envelope, dict)
+                                    and fingerprint_payload(old_envelope)
+                                    == old_proof.claim.envelope_digest
+                                )
+                                if neutral and isinstance(old_envelope, dict):
+                                    validate_projection_marker(
+                                        old.event_id, old.namespace, old.payload, old_envelope
+                                    )
+                    except Exception:
+                        neutral = False
+                    if not neutral:
+                        raise StorageError("resolver records projection lags committed events")
+                await fold_neutral_marker(committed_head)
+            cursor = self._c("records").find({"_id": {"$in": ids}}, session=session)
+            docs = {str(doc["_id"]): doc async for doc in cursor}
+            claim_doc = docs.get(proof.claim.record_id)
+            if claim_doc is None:
+                raise StorageError("resolver canonical claim is unavailable")
+            claim = self._doc_to_record(claim_doc)
+            if (
+                claim.namespace != event.namespace
+                or claim.memory_type != "semantic"
+                or claim.version != proof.claim.version
+                or claim.status.value not in {"activated", "archived"}
+                or claim.quarantined
+                or not isinstance(claim.fingerprint.envelope, dict)
+                or fingerprint_payload(claim.fingerprint.envelope) != proof.claim.envelope_digest
+            ):
+                raise StorageError("resolver canonical claim changed")
+            try:
+                validate_projection_marker(
+                    event.event_id, event.namespace, event.payload, claim.fingerprint.envelope
+                )
+            except Exception as exc:
+                raise StorageError("resolver marker differs from canonical claim") from exc
+            predicates = []
+            for source in proof.claim.raw_sources:
+                doc = docs.get(source.record_id)
+                record = self._doc_to_record(doc) if doc is not None else None
+                if (
+                    record is None
+                    or record.namespace != event.namespace
+                    or record.memory_type not in {"episodic", "resource"}
+                    or record.version != source.version
+                    or record.content_fingerprint != source.content_hash
+                    or record.status.value not in {"activated", "archived"}
+                    or record.quarantined
+                ):
+                    raise StorageError("resolver raw source changed")
+                predicates.append(
+                    {
+                        "_id": source.record_id,
+                        "namespace": event.namespace,
+                        "version": source.version,
+                        "status": {"$in": ["activated", "archived"]},
+                        "quarantined": False,
+                    }
+                )
+            if await self._hidden_or_erased_ids(session, event.namespace, ids):
+                raise StorageError("resolver claim or source is erased or hidden")
+            fences = self._c("events").find(
+                {"namespace": event.namespace, "kind": EventKind.REGISTRY_ERASURE_FENCE.value},
+                session=session,
+            )
+            async for doc in fences:
+                payload = self._decode_payload(doc)
+                fence_ids = payload.get("source_ids") if isinstance(payload, dict) else None
+                if not isinstance(fence_ids, list) or set(ids) & set(fence_ids):
+                    raise StorageError("resolver source is being erased")
+            if proof.mode == "outbox":
+                effect = await self._c("outbox_effect").find_one(
+                    {
+                        "effect_id": proof.authorization_key,
+                        "owner": event.namespace,
+                        "layer": "facts",
+                        "state": "complete",
+                    },
+                    session=session,
+                )
+                artifact = (
+                    json.loads(effect["artifact"]) if effect and effect.get("artifact") else None
+                )
+                raw_manifest = (
+                    artifact.get("resolver_projection") if isinstance(artifact, dict) else None
+                )
+                if (
+                    raw_manifest is None
+                    or proof.claim
+                    not in ResolverProjectionManifest.model_validate(raw_manifest).claims
+                ):
+                    raise StorageError("resolver claim is absent from completed facts effect")
+                membership_predicates = [
+                    {
+                        "tenant": "default",
+                        "owner": event.namespace,
+                        "owner_kind": "user",
+                        "stage": "window",
+                        "record_id": source.record_id,
+                        "source_id": source.record_id,
+                        "source_version": source.version,
+                        "content_hash": source.content_hash,
+                        "erasure_generation": source.erasure_generation,
+                        "active": True,
+                    }
+                    for source in proof.claim.raw_sources
+                ]
+                membership = await self._c("outbox_source_membership").update_many(
+                    {"$or": membership_predicates},
+                    {"$inc": {"registry_guard": 1}},
+                    session=session,
+                )
+                if membership.modified_count != len(membership_predicates):
+                    raise StorageError("resolver outbox source membership changed")
+            else:
+                extras = claim.fingerprint.envelope.get("extras")
+                intent = (
+                    extras.get("resolver_projection_inline") if isinstance(extras, dict) else None
+                )
+                if (
+                    proof.authorization_key != inline_authorization_key(proof.claim)
+                    or not isinstance(intent, dict)
+                    or intent.get("schema_version") != 1
+                    or intent.get("resolver_revision") != "rm51-v1"
+                    or proof.selector not in intent.get("selectors", ())
+                    or intent.get("raw_sources") != inline_source_rows(proof.claim.raw_sources)
+                ):
+                    raise StorageError("resolver inline canonical intent differs")
+            result = await self._c("records").update_many(
+                {"$or": predicates}, {"$inc": {"registry_guard": 1}}, session=session
+            )
+            if result.modified_count != len(predicates):
+                raise StorageError("resolver raw source changed during marker append")
+            changed_claim = await self._c("records").update_one(
+                {
+                    "_id": proof.claim.record_id,
+                    "namespace": event.namespace,
+                    "version": proof.claim.version,
+                    "status": {"$in": ["activated", "archived"]},
+                    "quarantined": False,
+                },
+                {"$inc": {"registry_guard": 1}},
+                session=session,
+            )
+            if changed_claim.modified_count != 1:
+                raise StorageError("resolver claim changed during marker append")
+            prior = await self._c("events").find_one({"event_id": event.event_id}, session=session)
+            if prior is not None:
+                original = self._doc_to_event(prior)
+                if original.actor != "resolver_projection" or original.payload.get(
+                    "projection"
+                ) != event.payload.get("projection"):
+                    raise StorageError("resolver projection key reused with changed input")
+                return original
+            seq = await self._next("events", session)
+            await self._c("events").insert_one(self._event_doc(event, seq), session=session)
+            await fold_neutral_marker(seq)
+            return event.model_copy(update={"seq": seq})
+
+        return await self._transaction(body)
+
     async def append_with_outbox(
         self, event: MemoryEvent, items: Sequence[OutboxItem]
     ) -> tuple[MemoryEvent, list[int]]:
@@ -2074,6 +2339,7 @@ class MongoRecordsStore(ServiceAdapter):
                 "_id": {"$lte": int(slowest["last_seq"])},
                 "ts_at": {"$lt": older_than},
                 "kind": {"$ne": EventKind.REGISTRY_ERASURE_FENCE.value},
+                "$nor": [{"kind": EventKind.MARKER.value, "actor": "resolver_projection"}],
             }
             highest = await self._c("events").find_one(
                 query, {"_id": 1}, sort=[("_id", DESCENDING)], session=session

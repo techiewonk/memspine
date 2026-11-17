@@ -169,6 +169,10 @@ def _build_windows(eng: Any, config: MemspineConfig) -> WindowPipeline | None:
             raise ConfigError("workers.outbox=true but no outbox factory is registered")
         outbox = _outbox_factory(eng, config)
     envelope = _envelope_write(eng, config) if "facts" in sections and not rule_only else None
+    # Keep recovery of previously accepted receipts available after the flag
+    # turns off. Preparation in either extraction mode must not run the mutating
+    # resolver stage; accepted canonical writes carry the projection contract.
+    _resolve_stage(eng, config)
     pre = _prepass(eng, config)
     resolve = getattr(eng, "_entity_resolve_stage", None)
     context_builder = PromptContextBuilder(
@@ -257,6 +261,10 @@ def _build_windows(eng: Any, config: MemspineConfig) -> WindowPipeline | None:
         non_generative_extractor=configured_fact_extractor,
         remove_derived=_remove_window_derived(eng),
         list_claims=_live_claims(eng) if rule_only else None,
+        resolver=getattr(eng, "_entity_resolve_stage", None),
+        resolver_enabled=config.write.resolver,
+        list_resolver_claims=_resolver_claims(eng),
+        list_namespaces=storage.list_namespaces,
     )
 
 
@@ -274,6 +282,30 @@ def _live_claims(eng: Any) -> Any:
             and r.status is RecordStatus.ACTIVATED
             and not r.quarantined
             and visible_id(eng, r.record_id)
+        ]
+
+    return claims
+
+
+def _resolver_claims(eng: Any) -> Any:
+    """Canonical claims with durable inline intent, including archived history."""
+    from memspine.trust.pipeline.erasure_state import visible_id
+
+    async def claims(namespace: str) -> list[MemoryRecord]:
+        # Engine.start awaits inline recovery after the storage/projectors are
+        # bound but before the public started flag is raised.
+        storage = eng._storage
+        if storage is None:
+            raise RuntimeError("inline resolver recovery requires bound records storage")
+        return [
+            record
+            for record in await storage.list_records(namespace, "semantic")
+            if record.status in {RecordStatus.ACTIVATED, RecordStatus.ARCHIVED}
+            and not record.quarantined
+            and visible_id(eng, record.record_id)
+            and isinstance(record.fingerprint.envelope, dict)
+            and isinstance(record.fingerprint.envelope.get("extras"), dict)
+            and "resolver_projection_inline" in record.fingerprint.envelope["extras"]
         ]
 
     return claims
@@ -539,8 +571,8 @@ def _envelope_stages(eng: Any, config: MemspineConfig) -> tuple[Any, ...]:
     pre = _prepass(eng, config)
     if pre is not None:  # W2-13: cross-check only, order 500
         stages.append(prepass_stage(pre))
-    if config.write.resolver:  # W2-09: online entity resolution (order 300)
-        stages.append(_resolve_stage(eng, config))
+    # Resolution is projected from accepted canonical writes. Running its stage
+    # here would flush durable markers before the fact write is authorized.
     return tuple(stages)
 
 

@@ -110,6 +110,13 @@ class OutboxStore(JobStore, Protocol):
         at: datetime,
     ) -> EffectFence: ...
     def effect_status(self, scope: OwnerScope) -> list[dict[str, Any]]: ...
+    def completed_effects_for_item(
+        self,
+        scope: OwnerScope,
+        stage: str,
+        offset: int,
+        sources: Sequence[dict[str, Any]],
+    ) -> list[dict[str, Any]] | None: ...
     def item_created_at(self, scope: OwnerScope, stage: str, offset: int) -> datetime | None: ...
     def backlog(
         self, scope: OwnerScope | None = None, stage: str | None = None

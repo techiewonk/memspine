@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from memspine.store.events import EventKind
@@ -18,7 +19,7 @@ def registry_control_marker(kind: EventKind, payload: dict[str, Any]) -> bool:
 
 def registry_marker_has_text(payload: dict[str, Any]) -> bool:
     """Fields whose copied words require pinned source evidence."""
-    return any(payload.get(field) for field in ("name", "alias", "surface", "context"))
+    return any(payload.get(field) for field in ("name", "alias", "surface", "context", "type"))
 
 
 def registry_marker_has_unattributed_text(payload: dict[str, Any]) -> bool:
@@ -27,11 +28,11 @@ def registry_marker_has_unattributed_text(payload: dict[str, Any]) -> bool:
         return bool(payload.get("reason") or payload.get("added_aliases"))
     return any(
         payload.get(field)
-        for field in ("name", "alias", "surface", "context", "reason", "added_aliases")
+        for field in ("name", "alias", "surface", "context", "type", "reason", "added_aliases")
     )
 
 
-def valid_source_refs(payload: dict[str, Any]) -> bool:
+def valid_source_refs(payload: Mapping[str, Any]) -> bool:
     """Whether a marker carries nonempty, well-formed pinned raw source references."""
     source_ids = payload.get("source_ids")
     source_versions = payload.get("source_versions")
@@ -61,7 +62,7 @@ def scrub_registry_marker(payload: dict[str, Any], erased: set[str]) -> bool:
         not attributed
         or bool(erased.intersection(source_ids if isinstance(source_ids, list) else ()))
     ):
-        for field_name in ("name", "alias", "surface", "context"):
+        for field_name in ("name", "alias", "surface", "context", "type"):
             if payload.get(field_name):
                 payload[field_name] = ""
                 changed = True
@@ -71,7 +72,7 @@ def scrub_registry_marker(payload: dict[str, Any], erased: set[str]) -> bool:
     fields = (
         ("added_aliases", "reason")
         if marker in {"entity.create", "entity.alias"}
-        else ("name", "alias", "surface", "context", "added_aliases", "reason")
+        else ("name", "alias", "surface", "context", "type", "added_aliases", "reason")
     )
     for field_name in fields:
         if payload.get(field_name):

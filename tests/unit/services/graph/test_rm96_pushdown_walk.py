@@ -204,6 +204,8 @@ def _field_values(rng: random.Random) -> dict[str, Callable[[], Any]]:
         "trust_tiers": subset(TIERS),
         "binding_statuses": subset(("bound", "partly", "unbound")),
         "subject_bindings": subset(POOL),
+        "subject_entity_types": subset(("concept", "document", "software", "event")),
+        "object_entity_types": subset(("concept", "document", "software", "event")),
         "perspectives": subset(POOL),
         "scopes": subset(SCOPES),
         "required_grants": subset(GRANTS),

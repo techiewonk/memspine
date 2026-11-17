@@ -52,6 +52,7 @@ import threading
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
+from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
@@ -106,6 +107,8 @@ EffectResults = Callable[[Any], Mapping[str, int | EffectResult | Mapping[str, A
 #: given effect plans (each carries ``effect_id``, ``layer`` and ``identity``). Called when the
 #: fence fails after projection because a source was erased or changed meanwhile.
 Compensate = Callable[[OwnerScope, int, Any, Sequence[dict[str, Any]]], Awaitable[None]]
+FinalizationArtifacts = Callable[[Any, list[dict[str, Any]]], None]
+ProjectFinalized = Callable[[OwnerScope, int, Sequence[dict[str, Any]]], Awaitable[None]]
 NamespaceLock = Callable[[str], AbstractAsyncContextManager[Any]]
 Sleeper = Callable[[float], Awaitable[None]]
 
@@ -123,6 +126,8 @@ class StageHandler:
     commit_locked: bool = False
     effect_results: EffectResults | None = None
     compensate: Compensate | None = None
+    finalization_artifacts: FinalizationArtifacts | None = None
+    project_finalized: ProjectFinalized | None = None
 
 
 @dataclass
@@ -253,6 +258,8 @@ class InlineRunner:
         commit_locked: bool = False,
         effect_results: EffectResults | None = None,
         compensate: Compensate | None = None,
+        finalization_artifacts: FinalizationArtifacts | None = None,
+        project_finalized: ProjectFinalized | None = None,
     ) -> None:
         """Register a stage: a ``StageHandler``, or its ``prepare``/``commit`` callables (so callers
         below ``runtime`` in the layering, such as ``workers.windows``, need not import it)."""
@@ -265,6 +272,8 @@ class InlineRunner:
                 commit_locked=commit_locked,
                 effect_results=effect_results,
                 compensate=compensate,
+                finalization_artifacts=finalization_artifacts,
+                project_finalized=project_finalized,
             )
         self._handlers[stage] = handler
 
@@ -883,6 +892,50 @@ class InlineRunner:
         )
         return result
 
+    async def _project_completed(
+        self,
+        handler: StageHandler,
+        job: Job,
+        offset: int,
+        sources: Sequence[dict[str, Any]],
+        effect_stage: str | None,
+    ) -> bool:
+        """Project only a persisted COMPLETE receipt, including after a crash/reclaim.
+
+        The current prepared value or lease epoch is never a replacement for the
+        historical completed effect. A failed projection leaves the offset uncheckpointed.
+        """
+        if handler.project_finalized is None:
+            return False
+        try:
+            receipt = await self._io(
+                self.store.completed_effects_for_item,
+                job.scope,
+                effect_stage or job.stage,
+                offset,
+                sources,
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            raise _Fenced("busy") from exc
+        if receipt is None:
+            return False
+        try:
+            await handler.project_finalized(job.scope, offset, receipt)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            tap.event(
+                "runtime.outbox.finalized_projection_retry",
+                job_id=job.job_id,
+                stage=effect_stage or job.stage,
+                offset=offset,
+                error=type(exc).__name__,
+            )
+            raise _Fenced("busy") from exc
+        return True
+
     async def _compensate(
         self,
         handler: StageHandler,
@@ -1021,6 +1074,8 @@ class InlineRunner:
                         "source_missing", f"{len(erased)} input source(s) erased"
                     )
                 raise _Fenced("source")  # not accepted yet: a later drain re-reads it
+        if await self._project_completed(handler, job, offset, sources, effect_stage):
+            return None
         try:
             if self._backpressure is None and self._ledger is None:
                 prepared = await self._phases(handler, job.scope, offset, payload, stage)
@@ -1044,6 +1099,10 @@ class InlineRunner:
             job, epoch, offset, effects, sources, effect_stage
         )
         if authorization is EffectFence.COMPLETE:
+            if handler.project_finalized is not None and not await self._project_completed(
+                handler, job, offset, sources, effect_stage
+            ):
+                raise _Fenced("busy")
             return prepared
         if authorization is not EffectFence.AUTHORIZED:
             raise _fence_for(authorization)  # nothing projected yet: nothing to compensate
@@ -1063,11 +1122,37 @@ class InlineRunner:
                 if done in (EffectFence.STALE_LEASE, EffectFence.STALE_SOURCE):
                     raise _fence_for(done) from exc
             raise
+        if handler.finalization_artifacts is not None:
+            baseline = [
+                (
+                    effect["layer"],
+                    effect["effect_id"],
+                    deepcopy(effect["identity"]),
+                    effect["count"],
+                )
+                for effect in effects
+            ]
+            try:
+                handler.finalization_artifacts(prepared, effects)
+                if len(effects) != len(baseline) or any(
+                    (effect["layer"], effect["effect_id"], effect["identity"], effect["count"])
+                    != prior
+                    for effect, prior in zip(effects, baseline, strict=True)
+                ):
+                    raise ValueError("finalization artifact builder changed authorized effect plan")
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                raise _Fenced("busy") from exc
         done = await self._finalize_effects(job, epoch, effects)
         if done is EffectFence.STALE_SOURCE:
             await self._compensate(handler, job, offset, prepared, effects)
         if done is not EffectFence.OK:
             raise _fence_for(done)
+        if handler.project_finalized is not None and not await self._project_completed(
+            handler, job, offset, sources, effect_stage
+        ):
+            raise _Fenced("source")
         return prepared
 
     async def _run_claim(

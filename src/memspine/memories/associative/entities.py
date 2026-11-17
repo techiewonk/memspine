@@ -179,15 +179,30 @@ def record_name_types(record: MemoryRecord, names: Iterable[str]) -> dict[str, s
         (_type(t[len(DST_TYPE_TAG) :]) for t in record.tags if t.startswith(DST_TYPE_TAG)), None
     )
     labels: dict[str, str | None] = {}
+    envelope = record.fingerprint.envelope
+    raw_registry = envelope.get("registry") if isinstance(envelope, Mapping) else None
+    registry = raw_registry if isinstance(raw_registry, Mapping) else None
+    if registry is not None:
+        # The canonical claim is the authority for explicit types. Only entity-valued
+        # objects qualify; text, number and temporal values cannot become nodes by type.
+        tagged_subject = _type(registry.get("subject_type"))
+        tagged_dst = (
+            _type(registry.get("object_entity_type"))
+            if registry.get("object_kind") == "entity"
+            else None
+        )
     for _, surface, entity_type in role_fillers(record):
         if entity_type is not None:
             labels.setdefault(canonical_entity(surface), entity_type)
-    for mention in record.fingerprint.entity_mentions:
-        labels.setdefault(canonical_entity(mention.text), _type(mention.label))
+    if registry is None:
+        for mention in record.fingerprint.entity_mentions:
+            labels.setdefault(canonical_entity(mention.text), _type(mention.label))
     out: dict[str, str | None] = {}
     for name in names:
         if name == subject and tagged_subject is not None:
             out[name] = tagged_subject
+        elif name in dsts and registry is not None and registry.get("object_kind") != "entity":
+            out[name] = None
         elif name in dsts and tagged_dst is not None:
             out[name] = tagged_dst
         else:

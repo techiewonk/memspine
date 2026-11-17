@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from memspine.memories.associative.entities import EntityPolicy
+from memspine.memories.associative.entities import EntityPolicy, record_name_types
 from memspine.memories.associative.entity_index import (
     LINKS_KEY,
     EntityIndexProjector,
@@ -21,7 +21,7 @@ from memspine.memories.associative.entity_index import (
 from memspine.services.storage.entity_index_tables import entity_index_store_of
 from memspine.services.storage.entity_projection_memory import MemoryEntityIndexProjection
 from memspine.store.events import EventKind, MemoryEvent
-from memspine.store.records import MemoryRecord
+from memspine.store.records import MemoryRecord, RecordFingerprint
 
 ON = EntityPolicy.from_policy(True)
 NS = "default"
@@ -126,6 +126,138 @@ async def test_type_clash_gives_a_new_provisional_entity(
     assert again["entity_id"] == place["entity_id"] and again["basis"] == "unique_name"
     unknown = await log.subject(_rec(make_record, "Jordan", "entity_type:unknown"))
     assert unknown["basis"] == "ambiguous"  # "unknown" counts as untyped
+
+
+async def test_canonical_subject_type_withdraws_when_its_only_record_goes(
+    make_record: Callable[..., MemoryRecord],
+) -> None:
+    log = _Log()
+    bare = _rec(make_record, "Mercury")
+    first = await log.subject(bare)
+    typed = _rec(
+        make_record,
+        "Mercury",
+        fingerprint=RecordFingerprint(envelope={"registry": {"subject_type": "software"}}),
+    )
+    second = await log.subject(typed)
+    assert second["entity_id"] == first["entity_id"]
+    restated = _rec(
+        make_record,
+        "Mercury",
+        fingerprint=RecordFingerprint(envelope={"registry": {"subject_type": "software"}}),
+    )
+    third = await log.subject(restated)
+    assert third["entity_id"] == first["entity_id"]
+    store = entity_index_store_of(log.storage)
+    assert (await store.select(NS, "entity", key=first["entity_id"]))[0].data["type"] == "software"
+    await log.forget(typed.record_id)
+    assert (await store.select(NS, "entity", key=first["entity_id"]))[0].data["type"] == "software"
+    await log.forget(restated.record_id)
+    assert (await store.select(NS, "entity", key=first["entity_id"]))[0].data["type"] is None
+    assert (await store.select(NS, "link", key=bare.record_id))[0].data["type"] is None
+
+
+async def test_canonical_type_support_tracks_each_raw_version_and_visibility(
+    make_record: Callable[..., MemoryRecord],
+) -> None:
+    log = _Log()
+    bare = _rec(make_record, "Mercury")
+    entity_id = (await log.subject(bare))["entity_id"]
+    raw_one = make_record("first source", memory_type="episodic")
+    raw_two = make_record("second source", memory_type="episodic")
+    await log.write(raw_one)
+    await log.write(raw_two)
+
+    async def typed_from(raw: MemoryRecord) -> MemoryRecord:
+        claim = _rec(
+            make_record,
+            "Mercury",
+            fingerprint=RecordFingerprint(
+                envelope={
+                    "registry": {"subject_type": "software"},
+                    "evidence": [
+                        {
+                            "turn": {
+                                "source_id": raw.record_id,
+                                "source_version": raw.version,
+                                "seg_index": 0,
+                            }
+                        }
+                    ],
+                }
+            ),
+        )
+        assert (await log.subject(claim))["entity_id"] == entity_id
+        return claim
+
+    first = await typed_from(raw_one)
+    second = await typed_from(raw_two)
+    store = entity_index_store_of(log.storage)
+    assert (await store.select(NS, "entity", key=entity_id))[0].data["type"] == "software"
+    first_link = (await store.select(NS, "link", key=first.record_id))[0]
+    assert first_link.data["type_sources"] == [
+        [raw_one.record_id, raw_one.version, raw_one.content_fingerprint]
+    ]
+
+    await log.write(
+        make_record(
+            "updated first source",
+            memory_type="episodic",
+            record_id=raw_one.record_id,
+            version=raw_one.version + 1,
+        )
+    )
+    assert (await store.select(NS, "link", key=first.record_id))[0].data["type"] is None
+    assert (await store.select(NS, "entity", key=entity_id))[0].data["type"] == "software"
+
+    await log.append(
+        MemoryEvent(
+            kind=EventKind.DECAY_TRANSITION,
+            namespace=NS,
+            payload={"record_id": raw_two.record_id, "set": {"quarantined": True}},
+        )
+    )
+    assert (await store.select(NS, "link", key=second.record_id))[0].data["type"] is None
+    assert (await store.select(NS, "entity", key=entity_id))[0].data["type"] is None
+    assert (await store.select(NS, "link", key=bare.record_id))[0].entity_id == entity_id
+
+
+def test_canonical_object_type_requires_entity_kind(
+    make_record: Callable[..., MemoryRecord],
+) -> None:
+    record = _rec(
+        make_record,
+        "Atlas",
+        "dst:Manual",
+        fingerprint=RecordFingerprint(
+            envelope={
+                "registry": {
+                    "subject_type": "software",
+                    "object_kind": "entity",
+                    "object_entity_type": "document",
+                }
+            }
+        ),
+    )
+    assert record_name_types(record, ["atlas", "manual"]) == {
+        "atlas": "software",
+        "manual": "document",
+    }
+    text = record.model_copy(
+        update={
+            "tags": [*record.tags, "dst_type:document"],
+            "fingerprint": RecordFingerprint(
+                envelope={
+                    "registry": {
+                        "subject_type": "software",
+                        "object_kind": "text",
+                        "object_entity_type": "document",
+                    }
+                }
+            ),
+        }
+    )
+    assert record_name_types(text, ["atlas", "manual"])["manual"] is None
 
 
 async def test_deferred_index_never_auto_links(make_record: Callable[..., MemoryRecord]) -> None:

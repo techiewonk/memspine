@@ -1214,9 +1214,13 @@ class Engine:
         # boot via the pipeline (continuous scheduling joins the P3 sleep cycle).
         if self._graph_gate is None:
             await catch_up(self._storage, list(self._projectors))
+            if self._windows is not None:
+                await self._windows.recover_inline_resolver()
         else:
             async with self._graph_gate.hold("mutation"):
                 await catch_up(self._storage, list(self._projectors))
+                if self._windows is not None:
+                    await self._windows.recover_inline_resolver()
         if config.event_log.mode is EventLogMode.ROLLING:
             stats = await self._runner.run("event_log_prune", self._pipeline_ctx())  # type: ignore[union-attr]  # CI-GREEN: pre-existing typing debt
             if stats.get("pruned"):
