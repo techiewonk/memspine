@@ -1,7 +1,7 @@
 # RM-165 durable full-scale evidence
 
 The opt-in 1,000-event calibration and selected full-scale public rebuild tests
-require `MEMSPINE_RM165_EVIDENCE_DIR` to name an existing external directory.
+require `MEMSPINE_TEST_RM165_EVIDENCE_DIR` to name an existing external directory.
 Each creates an exclusive `rm165-calibration-v1-<uuid>` or
 `rm165-full-v1-<uuid>` child. Every JSONL observation is flushed and fsynced
 before the test proceeds. A final manifest hashes the event stream and each
@@ -19,8 +19,8 @@ The same observer wraps the real public `Engine.rebuild()` in both tests.
 Event kinds are emitted and validated using the exact `EventKind.value` strings,
 including `memory.forget`.
 
-For this historical acceptance, set `MEMSPINE_RM165_ACCEPTANCE=1` and
-`MEMSPINE_RM165_PRIOR_MANIFEST` to the preserved archive's `manifest.json`.
+For this historical acceptance, set `MEMSPINE_TEST_RM165_ACCEPTANCE=1` and
+`MEMSPINE_TEST_RM165_PRIOR_MANIFEST` to the preserved archive's `manifest.json`.
 The fixture verifies the copied historical artifacts and archived scale source
 against that manifest, then links their hashes in the new manifest. Ordinary
 opt-in scale runs can omit these historical provenance variables. The accepted

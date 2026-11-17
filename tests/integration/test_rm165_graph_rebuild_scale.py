@@ -669,8 +669,8 @@ async def test_small_native_projector_matches_batched_seed(scale_scratch: Any) -
 
 
 @pytest.mark.skipif(
-    os.environ.get("MEMSPINE_RM165_CALIBRATE") != "1",
-    reason="set MEMSPINE_RM165_CALIBRATE=1 only for supervised 1000-event calibration",
+    os.environ.get("MEMSPINE_TEST_RM165_CALIBRATE") != "1",
+    reason="set MEMSPINE_TEST_RM165_CALIBRATE=1 only for supervised 1000-event calibration",
 )
 @pytest.mark.asyncio
 async def test_supervised_thousand_event_rebuild_calibration(
@@ -884,8 +884,8 @@ async def test_supervised_thousand_event_rebuild_calibration(
 
 
 @pytest.mark.skipif(
-    os.environ.get("MEMSPINE_RM165_SCALE") != "1",
-    reason="set MEMSPINE_RM165_SCALE=1 after owned native cleanup calibration",
+    os.environ.get("MEMSPINE_TEST_RM165_SCALE") != "1",
+    reason="set MEMSPINE_TEST_RM165_SCALE=1 after owned native cleanup calibration",
 )
 @pytest.mark.asyncio
 async def test_scale_public_rebuild_from_canonical_source(
