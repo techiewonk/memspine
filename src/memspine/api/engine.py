@@ -30,7 +30,7 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from functools import wraps
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar, Concatenate, Self, TypeVar, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Concatenate, Literal, Self, TypeVar, cast
 
 import orjson
 from dishka import AsyncContainer
@@ -264,6 +264,18 @@ from memspine.services.storage.graph_rebuild_port import (
     GraphRouteCertificate,
     GraphRoutePort,
 )
+from memspine.services.storage.maintenance_admission import (
+    MaintenanceAdmissionGate,
+    current_maintenance_token,
+)
+from memspine.services.storage.maintenance_port import (
+    MaintenanceAdmissionToken,
+    MaintenanceProvider,
+    MaintenanceQuiescenceGuard,
+    MaintenanceRecoveryRequest,
+    validate_maintenance_recovery_proof,
+)
+from memspine.services.storage.provider_maintenance_sql import MaintenanceBusy
 
 if TYPE_CHECKING:
     from memspine.config.schema.model import GlinerConsumer
@@ -408,13 +420,90 @@ def _graph_read_pinned[**P, R](
 
     @wraps(fn)
     async def wrapped(engine: Engine, *args: P.args, **kwargs: P.kwargs) -> R:
-        gate = engine._graph_gate
-        if gate is None:
-            return await fn(engine, *args, **kwargs)
-        async with gate.hold("read"):
+        async with engine._operation_hold("read"):
             return await fn(engine, *args, **kwargs)
 
     return cast("Callable[Concatenate[Engine, P], Coroutine[Any, Any, R]]", wrapped)
+
+
+def _graph_mutation_pinned[**P, R](
+    fn: Callable[Concatenate[Engine, P], Awaitable[R]],
+) -> Callable[Concatenate[Engine, P], Coroutine[Any, Any, R]]:
+    """Admit a public writer before it can take namespace or intake locks."""
+
+    @wraps(fn)
+    async def wrapped(engine: Engine, *args: P.args, **kwargs: P.kwargs) -> R:
+        async with engine._operation_hold("mutation"):
+            return await fn(engine, *args, **kwargs)
+
+    return cast("Callable[Concatenate[Engine, P], Coroutine[Any, Any, R]]", wrapped)
+
+
+def _hard_forget_pinned[**P, R](
+    fn: Callable[Concatenate[Engine, P], Awaitable[R]],
+) -> Callable[Concatenate[Engine, P], Coroutine[Any, Any, R]]:
+    """Checkpoint the final holder DELETE after hard-erasure compaction."""
+
+    @wraps(fn)
+    async def wrapped(engine: Engine, *args: P.args, **kwargs: P.kwargs) -> R:
+        async with engine._operation_hold("mutation"):
+            result = await fn(engine, *args, **kwargs)
+        hard = kwargs.get("hard", args[2] if len(args) > 2 else False)
+        if hard and engine._sql is not None:
+            await engine._sql.checkpoint()
+        return result
+
+    return cast("Callable[Concatenate[Engine, P], Coroutine[Any, Any, R]]", wrapped)
+
+
+class _AdmittedNamespaceLock(asyncio.Lock):
+    """Admit direct worker writes before they can own a namespace lock."""
+
+    def __init__(self, engine: Engine) -> None:
+        super().__init__()
+        self._engine = engine
+        self._admissions: dict[asyncio.Task[Any], Any] = {}
+
+    async def __aenter__(self) -> None:
+        admission = self._engine._operation_hold("mutation")
+        await admission.__aenter__()
+        try:
+            await super().acquire()
+        except BaseException:
+            await admission.__aexit__(None, None, None)
+            raise
+        task = asyncio.current_task()
+        assert task is not None
+        self._admissions[task] = admission
+
+    async def acquire(self) -> Literal[True]:
+        raise RuntimeError("namespace lock requires async-with admission")
+
+    def release(self) -> None:
+        raise RuntimeError("namespace lock requires async-with admission")
+
+    async def __aexit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        task = asyncio.current_task()
+        assert task is not None
+        admission = self._admissions.pop(task)
+        super().release()
+        await admission.__aexit__(exc_type, exc, tb)
+
+
+class _AdmittedNamespaceLocks(dict[str, asyncio.Lock]):
+    def __init__(self, engine: Engine) -> None:
+        super().__init__()
+        self._engine = engine
+
+    def setdefault(self, key: str, default: asyncio.Lock | None = None) -> asyncio.Lock:
+        if key not in self:
+            self[key] = _AdmittedNamespaceLock(self._engine)
+        return self[key]
+
+    def __setitem__(self, key: str, value: asyncio.Lock) -> None:
+        if not isinstance(value, _AdmittedNamespaceLock) or value._engine is not self._engine:
+            raise RuntimeError("namespace locks must preserve graph admission")
+        super().__setitem__(key, value)
 
 
 class Engine:
@@ -451,6 +540,7 @@ class Engine:
         self._graph_routes: GraphRoutePort | None = None
         self._graph_route: GraphRouteCertificate | None = None
         self._graph_gate: GraphAdmissionGate | None = None
+        self._maintenance_gate: MaintenanceAdmissionGate | None = None
         self._pending_graph_recovery: (
             tuple[GraphRebuildRecoveryRequest, GraphRebuildQuiescenceGuard] | None
         ) = None
@@ -561,7 +651,7 @@ class Engine:
         #: O4-01b: latest raw-turn seq per namespace (``offline.budget``, ``read.freshness``).
         self._freshness_tracker: SourceSeqTracker | None = None
         self._started = False
-        self._write_locks: dict[str, asyncio.Lock] = {}
+        self._write_locks: dict[str, asyncio.Lock] = _AdmittedNamespaceLocks(self)
         #: #63: open neighbour batches per namespace (they observe every write).
         self._neighbour_batches: dict[str, list[_NeighbourBatch]] = {}
         self._last_write_action: str = "added"  # G8: read by write_ex()
@@ -652,8 +742,17 @@ class Engine:
             self._teardown_task = None
         self._provider_tearing_down = False
         try:
-            return await self._start_inner()
+            started = await self._start_inner()
+            await self._release_startup_admission()
+            return started
         except BaseException as startup_error:
+            try:
+                await self._release_startup_admission()
+            except BaseException as release_error:
+                startup_error.add_note(
+                    "Startup admission release was incomplete: "
+                    + self._cleanup_error_detail(release_error)
+                )
             try:
                 await self._teardown()
             except BaseException as cleanup_error:
@@ -661,6 +760,11 @@ class Engine:
                     "Startup cleanup was incomplete: " + self._cleanup_error_detail(cleanup_error)
                 )
             raise
+
+    async def _release_startup_admission(self) -> None:
+        admission = self.__dict__.pop("_startup_admission", None)
+        if admission is not None:
+            await admission.__aexit__(None, None, None)
 
     async def _start_inner(self) -> Self:
         _bindings.register(self._binding, self)  # RM-75: a live Engine (see observability.bindings)
@@ -727,6 +831,17 @@ class Engine:
         )
         self._provider_owner_id = wiring.owner_id
         self._graph_routes = storage.graph_routes()
+        if isinstance(storage, MaintenanceProvider):
+            maintenance_port = storage.maintenance_admission()
+            await maintenance_port.initialize(wiring.owner_id)
+            self._maintenance_gate = MaintenanceAdmissionGate(maintenance_port, wiring.owner_id)
+            if await maintenance_port.state(wiring.owner_id) != "open" and not self.__dict__.get(
+                "_pending_inplace_recovery"
+            ):
+                raise ConfigError("in-place rebuild is active or interrupted; recovery is required")
+            if not self.__dict__.get("_pending_inplace_recovery"):
+                startup_hold = self._startup_admission = self._maintenance_gate.hold("mutation")
+                await startup_hold.__aenter__()
         if self._pending_graph_recovery is not None:
             request, guard = self._pending_graph_recovery
             if request.deployment_id != wiring.owner_id:
@@ -1021,8 +1136,9 @@ class Engine:
             )
 
         # Pin an empty records cursor before any rolling prune or new projection.
-        await self._storage.initialize_records_projection()
-        if self._entity_index is not None:
+        if not self.__dict__.get("_pending_inplace_recovery"):
+            await self._storage.initialize_records_projection()
+        if self._entity_index is not None and not self.__dict__.get("_pending_inplace_recovery"):
             # Keep a zero checkpoint even for an empty enabled index: rolling
             # pruning must not discard history before its first ordered fold.
             await self._storage.initialize_entity_index()
@@ -1068,6 +1184,14 @@ class Engine:
                 if getattr(self._graph._ex, "compiles_qualifier_filters", False):
                     async with self._graph_gate.hold("mutation"):
                         await self._graph._ensure_qualifier_columns()
+
+        if self.__dict__.get("_pending_inplace_recovery"):
+            # Recovery starts only the storage and projectors. A runner,
+            # scheduler, intake recovery or warmup could take a namespace lock
+            # and then wait on this exclusive fence before replay completes.
+            self._started = True
+            await trust_erasure_state.load(self)
+            return self
 
         # Register pipelines before starting remote runners so workflow recovery
         # cannot observe an incomplete registry. Any start failure is covered by
@@ -1671,6 +1795,7 @@ class Engine:
 
     # ── public verbs (P0: write / retrieve / rebuild / describe) ─────────────
 
+    @_graph_mutation_pinned
     @tap.traced("write")
     @_ops.staged("write")  # T5-06: per-stage ops ledger (a pass-through when it is off)
     @prioritised(Priority.WRITE)  # RT-02: foreground write class (a no-op without the gate)
@@ -1820,6 +1945,7 @@ class Engine:
             self, record_id, cues, namespace, source, actor, extra_tags, require_live=require_live
         )
 
+    @_graph_read_pinned
     async def principal_reputation(self, principal: str) -> float:
         """B7: trust multiplier in (0, 1] for ``principal``, from the event log.
 
@@ -1908,6 +2034,7 @@ class Engine:
         """G29: a live, exactly matching approval exists for (subject, field, value)."""
         return await trust_firewall._approved(self, ns, subject, field, value)
 
+    @_graph_read_pinned
     async def authorize(
         self,
         evidence_ids: Sequence[str],
@@ -1939,6 +2066,7 @@ class Engine:
         anonymous ledger, which no read or write ever clears on its own)."""
         return ingest_windows.end_session(self, namespace, session_id)
 
+    @_graph_read_pinned
     async def effective_trust(self, record_id: str) -> float:
         """B4': a record's trust re-checked against its CURRENT parents.
 
@@ -2437,6 +2565,7 @@ class Engine:
         """
         return await trust_firewall._parent_trust_cap(self, ns, parents)
 
+    @_graph_mutation_pinned
     @tap.traced("write")
     @_ops.staged("write")  # T5-06: per-stage ops ledger (a pass-through when it is off)
     @prioritised(Priority.WRITE)  # RT-02: foreground write class (a no-op without the gate)
@@ -2618,6 +2747,7 @@ class Engine:
     async def _prewarm_embeddings(self, texts: Sequence[str]) -> None:
         return await ingest_write._prewarm_embeddings(self, texts)
 
+    @_graph_mutation_pinned
     @tap.traced("write")
     @_ops.staged("write")  # T5-06: per-stage ops ledger (a pass-through when it is off)
     @prioritised(Priority.WRITE)  # RT-02: foreground write class (a no-op without the gate)
@@ -2690,6 +2820,7 @@ class Engine:
     ) -> list[str] | None:
         return ingest_write._mark_inferred(record, parents, wc)
 
+    @_graph_read_pinned
     async def review_inferred(
         self, namespace: str = "default", *, include_supported: bool = False
     ) -> list[MemoryRecord]:
@@ -4029,6 +4160,7 @@ class Engine:
         note) without the current-state view; :meth:`_decorate` is the full set."""
         return compose_render._wrap_for_context(self, record)
 
+    @_graph_mutation_pinned
     async def set_persona(self, namespace: str, text: str) -> MemoryRecord:
         """Pin the persona block (M13.1): first token of the E2 stable prefix.
 
@@ -4039,6 +4171,7 @@ class Engine:
         """
         return await memory_working.set_persona(self, namespace, text)
 
+    @_hard_forget_pinned
     async def forget(
         self,
         record_id: str,
@@ -4081,6 +4214,7 @@ class Engine:
             )
         await shared_identity.cleanup_invalid_assertions(self)
 
+    @_graph_mutation_pinned
     async def erase_subject(
         self,
         subject: str,
@@ -4110,6 +4244,7 @@ class Engine:
         await shared_identity.cleanup_invalid_assertions(self)
         return ids
 
+    @_graph_mutation_pinned
     async def erase_namespace(
         self, namespace: str, *, actor: str = "user", reason: str | None = None
     ) -> list[str]:
@@ -4226,6 +4361,7 @@ class Engine:
         ``redact`` and hard, and the memory types' delete hooks."""
         return await trust_erasure._forget_locked(self, storage, ns, record_id, hard, redact=redact)
 
+    @_graph_read_pinned
     async def vet(self, draft: str, namespace: str = "default") -> list[VetFlag]:
         """G26 (plan v3.2, TWIST): check a draft reply against the namespace's current
         keyed facts. Each draft sentence that names a fact's entity and attribute but
@@ -4233,6 +4369,7 @@ class Engine:
         fact and up to three superseded values (its history). Read-only, no model."""
         return await trust_firewall.vet(self, draft, namespace)
 
+    @_graph_read_pinned
     async def rating_profile(self, namespace: str = "default") -> dict[str, dict[str, float]]:
         """G12 (plan v3.2, LaMP / MemoryCD): the user's behaviour profile from logged
         records tagged ``rating:<number>`` (and ``domain:<name>``; untagged -> ``all``):
@@ -4241,6 +4378,7 @@ class Engine:
         selective they are. Read-only, no model."""
         return await handle.rating_profile(self, namespace)
 
+    @_graph_read_pinned
     @scope_guard.viewer_guarded("brief")
     async def brief(
         self,
@@ -4261,6 +4399,7 @@ class Engine:
             self, namespace, budget_tokens, summaries=summaries, recent_turns=recent_turns
         )
 
+    @_graph_read_pinned
     @scope_guard.viewer_guarded("get_record")
     async def get_record(self, record_id: str, namespace: str = "default") -> MemoryRecord | None:
         """F-16c: one record by id, only from ``namespace`` (exact match). A record that lives in
@@ -4274,6 +4413,7 @@ class Engine:
             return None
         return record
 
+    @_graph_read_pinned
     async def get_envelope(
         self, record_id: str, namespace: str = "default"
     ) -> SemanticEnvelope | None:
@@ -4286,6 +4426,7 @@ class Engine:
             return None
         return SemanticEnvelope.model_validate(record.fingerprint.envelope)
 
+    @_graph_read_pinned
     @scope_guard.viewer_guarded("list_records")
     async def list_records(
         self, namespace: str = "default", memory_type: str | None = None
@@ -4295,6 +4436,7 @@ class Engine:
         storage = self._require_started()
         return await storage.list_records(validate_namespace(namespace), memory_type)
 
+    @_graph_read_pinned
     @scope_guard.viewer_guarded("namespace_stats")
     async def namespace_stats(self, namespace: str = "default") -> dict[str, Any]:
         """I5 (isolation review 2026-10-08): how big one user's memory is. Counts of
@@ -4303,6 +4445,7 @@ class Engine:
         Read-only; no model call."""
         return await handle.namespace_stats(self, namespace)
 
+    @_graph_read_pinned
     @scope_guard.viewer_guarded("conversation")
     async def conversation(
         self,
@@ -4316,6 +4459,7 @@ class Engine:
         or untrusted turns are left out)."""
         return await handle.conversation(self, namespace, session_id, roles)
 
+    @_graph_read_pinned
     @scope_guard.viewer_guarded("session_memories")
     async def session_memories(
         self, namespace: str = "default", session_record_ids: Sequence[str] = ()
@@ -4326,6 +4470,7 @@ class Engine:
         first. Read-only; the raw turns themselves are not listed."""
         return await handle.session_memories(self, namespace, session_record_ids)
 
+    @_graph_read_pinned
     async def forget_requests(
         self, namespace: str = "default", top_k: int = 5
     ) -> list[dict[str, object]]:
@@ -4338,6 +4483,7 @@ class Engine:
         deletes a memory."""
         return await trust_erasure.forget_requests(self, namespace, top_k)
 
+    @_graph_read_pinned
     async def verify_forget(
         self, record_id: str, namespace: str = "default", *, probe: str | None = None
     ) -> dict[str, object]:
@@ -4395,18 +4541,21 @@ class Engine:
         """#50: whether the current read's purpose may see ``record``."""
         return trust_consent._consent_ok(self, record)
 
+    @_graph_mutation_pinned
     async def consent_grant(
         self, owner: str, purpose: str = "*", *, grantee: str | None = None
     ) -> int:
         """T5-03 (``consent.enabled``): ``owner`` opts in to ``purpose``; returns the generation."""
         return (await trust_consent.grant(self, owner, purpose, grantee=grantee)).generation
 
+    @_graph_mutation_pinned
     async def consent_revoke(
         self, owner: str, purpose: str = "*", *, grantee: str | None = None
     ) -> int:
         """T5-03: ``owner`` withdraws ``purpose``: its records stop being served (not deleted)."""
         return (await trust_consent.revoke(self, owner, purpose, grantee=grantee)).generation
 
+    @_graph_mutation_pinned
     async def consent_do_not_derive(self, owner: str, subject: str, on: bool = True) -> int:
         """T5-03: switch derivation off (or on) for one subject of ``owner``'s memory (G-11)."""
         return (await trust_consent.set_do_not_derive(self, owner, subject, on)).generation
@@ -4418,6 +4567,7 @@ class Engine:
         records assembly adds from elsewhere (persona, full-mode listing)."""
         return ops_trust._consent_context(self, context)
 
+    @_graph_read_pinned
     async def bulk_read_alerts(
         self,
         namespace: str = "default",
@@ -4452,11 +4602,13 @@ class Engine:
             self, action, ns, record_ids, actor=actor, reason=reason, **extra
         )
 
+    @_graph_read_pinned
     async def audit_chain_ok(self) -> bool:
         """#49: True when the audit hash chain verifies (see :meth:`verify_audit_chain`);
         using the current LIB-41 chain."""
         return await trust_audit.audit_chain_ok(self)
 
+    @_graph_read_pinned
     async def verify_audit_chain(self) -> ChainReport:
         """T5-05: re-read the hash-chained audit records and verify the
         sequence, the links, each hash and the time order. A rolling log anchors at its oldest
@@ -4484,6 +4636,7 @@ class Engine:
         """T5-04: re-run every purge job that is not done; returns the manifest ids now done."""
         return await trust_erasure_state.resume_purges(self)
 
+    @_graph_read_pinned
     async def erasure_manifests(self) -> list[ErasureManifest]:
         """ADR-095: every erasure manifest in the log (ids and generations, never content).
         Keep them outside the backups: :meth:`reapply_erasure_manifests` needs them on restore."""
@@ -4499,6 +4652,7 @@ class Engine:
         ``namespace`` (None before the first pass)."""
         return trust_retention.boundary(self, namespace)
 
+    @_graph_read_pinned
     async def export(
         self,
         namespace: str = "default",
@@ -4601,6 +4755,7 @@ class Engine:
         )
         return lines
 
+    @_graph_mutation_pinned
     async def correct(
         self,
         target: str | tuple[str, str],
@@ -4666,6 +4821,7 @@ class Engine:
         is rendered; the provider-boundary text match stays as the backstop."""
         return trust_privacy._remote_view(self, role, records)
 
+    @_graph_read_pinned
     async def audit_taint(
         self, record_id: str, namespace: str = "default", cross_namespace: bool = False
     ) -> TaintReport:
@@ -4683,6 +4839,7 @@ class Engine:
         """
         return await trust_quarantine.audit_taint(self, record_id, namespace, cross_namespace)
 
+    @_graph_mutation_pinned
     async def quarantine(
         self,
         record_id: str,
@@ -4751,6 +4908,7 @@ class Engine:
         """
         return await trust_quarantine._undo_displacement(self, seed, report, removed, actor)
 
+    @_graph_read_pinned
     async def verify_integrity(
         self, key: bytes | None = None, expected_head: str | None = None
     ) -> IntegrityReport:
@@ -4831,6 +4989,7 @@ class Engine:
         promotion or an operator approval)."""
         return await trust_firewall._release_change(self, namespace, held)
 
+    @_graph_read_pinned
     async def list_quarantined(self, namespace: str = "default") -> list[MemoryRecord]:
         """#3: the records of ``namespace`` the firewall (or an operator) is holding,
         oldest first: the review queue for :meth:`approve_quarantined` and
@@ -4841,6 +5000,7 @@ class Engine:
         """A record of ``ns`` currently held in quarantine, or the anti-oracle error."""
         return await trust_quarantine._held_record(self, ns, record_id)
 
+    @_graph_mutation_pinned
     async def approve_quarantined(
         self,
         record_id: str,
@@ -4864,6 +5024,7 @@ class Engine:
             self, record_id, namespace, actor, reason, principal
         )
 
+    @_graph_mutation_pinned
     async def reject_quarantined(
         self,
         record_id: str,
@@ -4912,6 +5073,7 @@ class Engine:
             source_id=source_id,
         )
 
+    @_graph_read_pinned
     async def correction_latency(self, namespace: str = "default") -> LatencyStats:
         """O4-11 (``write.feedback``): turns from a wrong memory first being surfaced to its
         explicit correction, from the log (one turn = one search of the namespace)."""
@@ -5016,6 +5178,7 @@ class Engine:
         return await read_rerank._static_embedding_prefilter(self, query, candidates, top_k)
 
     @scope_guard.viewer_guarded("timeline")
+    @_graph_read_pinned
     async def timeline(
         self,
         namespace: str = "default",
@@ -5026,6 +5189,7 @@ class Engine:
         return await read_timeview.timeline(self, namespace, start, end)
 
     @scope_guard.viewer_guarded("sessions")
+    @_graph_read_pinned
     async def sessions(
         self, namespace: str = "default", gap_minutes: int = constants.SESSION_GAP_MINUTES
     ) -> list[Session]:
@@ -5110,6 +5274,7 @@ class Engine:
         """Retire a skill/plan (terminal, M13.4)."""
         return await memory_procedural.deprecate_skill(self, record_id, namespace)
 
+    @_graph_read_pinned
     async def skills(
         self,
         namespace: str = "default",
@@ -5119,6 +5284,7 @@ class Engine:
         """Procedural records; by default only the usable (ACTIVE) set (M13.4)."""
         return await memory_procedural.skills(self, namespace, kind, usable_only)
 
+    @_graph_read_pinned
     async def recall_plan(
         self,
         task: str,
@@ -5222,6 +5388,7 @@ class Engine:
         """Live advisory records of ``kind`` by cosine of ``query`` to their trigger."""
         return await ops_memory._similar_advisory(self, ns, query, kind, min_similarity)
 
+    @_graph_read_pinned
     async def recall_lessons(
         self,
         task: str,
@@ -5234,6 +5401,7 @@ class Engine:
         Each returned lesson's use rides the log as a RETRIEVE."""
         return await memory_procedural.recall_lessons(self, task, namespace, k, min_similarity)
 
+    @_graph_read_pinned
     async def recall_plans(
         self,
         task: str,
@@ -5293,6 +5461,7 @@ class Engine:
             actor=actor,
         )
 
+    @_graph_read_pinned
     async def trajectory_window(
         self,
         record_id: str,
@@ -5340,6 +5509,7 @@ class Engine:
             budget_left=budget_left,
         )
 
+    @_graph_read_pinned
     async def task_state(self, task_id: str, namespace: str = "default") -> TaskState | None:
         """W17e: the current state of ``task_id`` (None when never opened)."""
         return await memory_procedural.task_state(self, task_id, namespace)
@@ -5373,6 +5543,7 @@ class Engine:
         the state stays on the log but is no longer pinned in reads."""
         return await memory_procedural.close_task(self, task_id, namespace)
 
+    @_graph_read_pinned
     async def task_search(
         self, task_id: str, query: str, namespace: str = "default", top_k: int = 10
     ) -> list[tuple[MemoryRecord, float]]:
@@ -5392,6 +5563,7 @@ class Engine:
         the mapping group ``group``, through the firewall like any write."""
         return await memory_procedural.add_exemplar(self, text, label, namespace, group, actor)
 
+    @_graph_read_pinned
     async def classify(
         self,
         text: str,
@@ -5473,6 +5645,7 @@ class Engine:
         ):
             raise scope_guard.refuse(verb, namespace, "viewer_required")
 
+    @_graph_mutation_pinned
     async def merge_entities(
         self,
         keep: str,
@@ -5499,6 +5672,7 @@ class Engine:
             authorize=lambda: self._authorize_identity_change(ns, "merge_entities"),
         )
 
+    @_graph_mutation_pinned
     async def merge_shared_entities(
         self,
         keep: str,
@@ -5533,6 +5707,7 @@ class Engine:
         finally:
             await shared_identity.cleanup_invalid_assertions(self)
 
+    @_graph_mutation_pinned
     async def assert_shared_identity(
         self,
         keep: str,
@@ -5604,6 +5779,7 @@ class Engine:
                 )
         return records
 
+    @_graph_mutation_pinned
     async def add_entity_alias(
         self,
         entity: str,
@@ -5630,6 +5806,7 @@ class Engine:
             authorize=lambda: self._authorize_identity_change(ns, "add_entity_alias"),
         )
 
+    @_graph_mutation_pinned
     async def associate(
         self,
         src_id: str,
@@ -5659,6 +5836,7 @@ class Engine:
 
     # ── prospective + shared verbs (P7: M13.8 / R2 / ADR-016) ────────────────
 
+    @_graph_mutation_pinned
     async def watch(
         self,
         content: str,
@@ -5682,6 +5860,7 @@ class Engine:
             self, content, namespace, due_at, entity, attribute, actor, source
         )
 
+    @_graph_read_pinned
     async def due(
         self, namespace: str = "default", now: datetime | None = None
     ) -> list[MemoryRecord]:
@@ -5692,6 +5871,7 @@ class Engine:
         own time (tests always should)."""
         return await memory_prospective.due(self, namespace, now)
 
+    @_graph_read_pinned
     async def reminders(
         self,
         namespace: str = "default",
@@ -5702,6 +5882,7 @@ class Engine:
         Read-only and pull-based: it never acts, writes or delivers. See ``ops_advisory``."""
         return await ops_advisory.reminders(self, namespace, now, cues)
 
+    @_graph_read_pinned
     async def suggest_procedures(
         self,
         context_tags: Sequence[str],
@@ -5712,11 +5893,13 @@ class Engine:
         explicit feedback only. Never executes anything. See ``ops_advisory``."""
         return await ops_advisory.suggest_procedures(self, context_tags, namespace, limit)
 
+    @_graph_mutation_pinned
     async def acknowledge_watch(self, record_id: str, namespace: str = "default") -> MemoryRecord:
         """Acknowledge a fired watch: archived via a delta event
         (``reason="watch_fired"``), idempotent (M13.8)."""
         return await memory_prospective.acknowledge_watch(self, record_id, namespace)
 
+    @_graph_mutation_pinned
     async def grant(
         self,
         to_namespace: str,
@@ -5731,6 +5914,7 @@ class Engine:
         exemption shared with prompt sync (ADR-014 §2/ADR-016)."""
         return await memory_shared.grant(self, to_namespace, namespace, memory_types, actor)
 
+    @_graph_mutation_pinned
     async def revoke(
         self, to_namespace: str, namespace: str = "default", *, actor: str = "user"
     ) -> MemoryRecord:
@@ -5740,6 +5924,7 @@ class Engine:
         ``memory.audit`` event under ``audit.actions``."""
         return await memory_shared.revoke(self, to_namespace, namespace, actor=actor)
 
+    @_graph_read_pinned
     @scope_guard.viewer_guarded("shared_search")
     async def shared_search(
         self,
@@ -5778,6 +5963,7 @@ class Engine:
         """
         return await ops_memory._shared_search(self, query, namespace, top_k, session_id)
 
+    @_graph_mutation_pinned
     async def subscribe(
         self,
         query: str,
@@ -5791,10 +5977,12 @@ class Engine:
         deferred to the taskiq build."""
         return await memory_shared.subscribe(self, query, namespace, actor, source)
 
+    @_graph_read_pinned
     async def subscriptions(self, namespace: str = "default") -> list[MemoryRecord]:
         """Live standing-query records in ``namespace`` (ADR-016)."""
         return await memory_shared.subscriptions(self, namespace)
 
+    @_graph_read_pinned
     async def grants_from(self, namespace: str = "default") -> list[Grant]:
         """The live grants ``namespace`` has issued (operator listing surface,
         R2/ADR-016). Scoped to the grantor — a caller lists only its OWN
@@ -5888,6 +6076,7 @@ class Engine:
         """
         return admin.llm(self, role)
 
+    @_graph_read_pinned
     async def freshness(self, namespace: str = "default") -> dict[str, Any]:
         """O4-01b (O-06): per derived layer, the gap between the namespace's latest raw-turn seq and
         the minimum ``covers_seq`` of the layer's stamped records, and its ``stale`` flag. Needs
@@ -5952,18 +6141,41 @@ class Engine:
             )
             storage = self._require_started()  # generation activation reopened the records client
         else:
-            gate = self._graph_gate
-            if gate is None:
-                counts = {
-                    projector.name: await replay_rebuild(storage, projector)
-                    for projector in self._projectors
-                }
-            else:
-                async with gate.hold("mutation"):
-                    counts = {
-                        projector.name: await replay_rebuild(storage, projector)
-                        for projector in self._projectors
-                    }
+            await storage.assert_full_event_history()
+            maintenance = self._maintenance_gate
+            if maintenance is None:
+                raise ConfigError("in-place rebuild requires SQL records-side admission")
+            async with maintenance.inplace() as coordinator:
+                if self._graph_gate is None:
+                    return await self._rebuild_inplace_owned(storage, maintenance, coordinator)
+                async with self._graph_gate.hold("mutation"):
+                    return await self._rebuild_inplace_owned(storage, maintenance, coordinator)
+        await self._finish_rebuild(storage, counts)
+        return counts
+
+    async def _rebuild_inplace_owned(
+        self,
+        storage: Any,
+        gate: MaintenanceAdmissionGate,
+        coordinator: MaintenanceAdmissionToken,
+    ) -> dict[str, int]:
+        # A concurrent prune can change eligibility while admission drains.
+        await storage.assert_full_event_history()
+        while True:
+            try:
+                await gate.port.mark_destructive(coordinator)
+                break
+            except MaintenanceBusy:
+                await asyncio.sleep(0.02)
+        counts = {
+            projector.name: await replay_rebuild(storage, projector)
+            for projector in self._projectors
+        }
+        await self._finish_rebuild(storage, counts)
+        return counts
+
+    async def _finish_rebuild(self, storage: Any, counts: dict[str, int]) -> None:
+        """Complete every derived and privacy cleanup before admission reopens."""
         if self._semantic is not None:
             self._semantic.invalidate_index()  # LSH state rebuilt from fresh rows
         # Replay re-deletes forgotten rows, and the pre-rebuild table lives on in
@@ -5985,6 +6197,51 @@ class Engine:
                         await self._entity_index.purge_records(ns, lost.lost)
         await shared_identity.cleanup_invalid_assertions(self)
         _log.info(EVENT_REBUILD, counts=counts)
+
+    async def recover_inplace_rebuild(
+        self,
+        request: MaintenanceRecoveryRequest,
+        *,
+        quiescence_guard: MaintenanceQuiescenceGuard,
+    ) -> dict[str, int]:
+        """Replay an interrupted in-place rebuild after exact quiescence proof.
+
+        The request's operation id is the prior maintenance owner nonce, and
+        its expected epoch/revision come from the durable maintenance row.
+        An unstarted Engine is mandatory so its own workers cannot be the
+        abandoned coordinator. The proof is checked again in the SQL CAS.
+        """
+        if self._started:
+            raise ConfigError("in-place rebuild recovery requires an unstarted Engine")
+        proof = await quiescence_guard.prove_quiescence(request)
+        validate_maintenance_recovery_proof(request, proof)
+        self.__dict__["_pending_inplace_recovery"] = True
+        try:
+            await self.start()
+            maintenance = self._maintenance_gate
+            if maintenance is None:
+                raise ConfigError("in-place recovery requires SQL records-side admission")
+            if request.deployment_id != maintenance.deployment_id:
+                raise ConfigError("in-place recovery request belongs to another deployment")
+            storage = self._require_started()
+            async with maintenance.inplace((request, proof)) as coordinator:
+                if self._graph_gate is None:
+                    counts = await self._rebuild_inplace_owned(storage, maintenance, coordinator)
+                else:
+                    async with self._graph_gate.hold("mutation"):
+                        counts = await self._rebuild_inplace_owned(
+                            storage, maintenance, coordinator
+                        )
+        except BaseException:
+            # A failed proof or replay never leaves a partially initialized
+            # Engine serving a destructive projection.
+            await self.stop()
+            raise
+        finally:
+            self.__dict__.pop("_pending_inplace_recovery", None)
+        # Install normal workers only after the replay has reopened admission.
+        await self.stop()
+        await self.start()
         return counts
 
     async def recover_graph_rebuild(
@@ -6149,6 +6406,7 @@ class Engine:
             cleanup_quiescence_guard=runtime.cleanup_quiescence_guard,
         )
 
+    @_graph_read_pinned
     async def provider_catalog(self, *, probe_health: bool = False) -> list[dict[str, object]]:
         """Inspect registered and built services without exposing native settings.
 
@@ -6200,6 +6458,7 @@ class Engine:
                     row["sanitized_error_code"] = "PROVIDER_INSPECTION_FAILED"
         return rows
 
+    @_graph_read_pinned
     async def readiness(self) -> ReadinessReport:
         """Require responsive infrastructure and caught-up selected projections."""
         storage = self._require_started()
@@ -6283,9 +6542,36 @@ class Engine:
         return await self._require_started().list_records(namespace, memory_type, group_id)
 
     async def _append_and_project(self, event: MemoryEvent) -> None:
+        maintenance_token = current_maintenance_token()
+        maintenance = self._maintenance_gate
+        if maintenance is not None and maintenance_token is None:
+            # Scheduler and provider workers may append without a namespace
+            # lock. Admit the entire append and projection unit before its
+            # first source write, including workers spawned after startup.
+            async with maintenance.hold("mutation"):
+                await self._append_and_project(event)
+            return
+        optional_read_feedback = (
+            event.kind is EventKind.RETRIEVE
+            and maintenance_token is not None
+            and maintenance_token.kind == "read"
+        )
+        if (
+            optional_read_feedback
+            and maintenance is not None
+            and await maintenance.port.state(maintenance.deployment_id) != "open"
+        ):
+            # The old read can finish while an exclusive rebuild drains its
+            # holder. Its optional access feedback cannot upgrade that holder.
+            return
         gate = self._graph_gate
         if gate is None:
-            await self._append_and_project_admitted(event)
+            try:
+                await self._append_and_project_admitted(event)
+            except MaintenanceBusy:
+                if optional_read_feedback:
+                    return
+                raise
         else:
             try:
                 async with gate.hold("mutation"):
@@ -6296,6 +6582,12 @@ class Engine:
                 # native graph calls still complete on the retained source.
                 # Only omit this feedback when the durable route has moved or
                 # is draining; all other configuration failures still surface.
+                if (
+                    optional_read_feedback
+                    and maintenance is not None
+                    and await maintenance.port.state(maintenance.deployment_id) != "open"
+                ):
+                    return
                 token = current_graph_token()
                 if event.kind is EventKind.RETRIEVE and token is not None and token.kind == "read":
                     state = await gate.port.admission_state(gate.route.deployment_id)
@@ -6458,6 +6750,16 @@ class Engine:
                 failure = failure or exc
         if failure is not None:
             raise failure
+
+    @asynccontextmanager
+    async def _operation_hold(self, kind: Literal["read", "mutation"]) -> AsyncIterator[None]:
+        """Pin records maintenance before any graph generation or namespace lock."""
+        async with contextlib.AsyncExitStack() as stack:
+            if self._maintenance_gate is not None:
+                await stack.enter_async_context(self._maintenance_gate.hold(kind))
+            if self._graph_gate is not None:
+                await stack.enter_async_context(self._graph_gate.hold(kind))
+            yield
 
     def _namespace_lock(self, namespace: str) -> asyncio.Lock:
         """The same per-namespace lock every write verb holds — handed to
@@ -6623,6 +6925,7 @@ class Engine:
         ``{}`` when ``write.window_extract`` is off."""
         return await ingest_windows.flush_windows(self, namespace, final=final)
 
+    @_graph_read_pinned
     @scope_guard.viewer_guarded("unresolved_annotations", native=True)
     async def unresolved_annotations(
         self, namespace: str = "default", *, viewer: str | None = None

@@ -447,7 +447,8 @@ def test_migration_head_and_columns(tmp_path: Path) -> None:
     from memspine.services.storage.sqlite.migrations import alembic_config, upgrade_to_head
 
     script = ScriptDirectory.from_config(alembic_config(tmp_path / "x.db"))
-    assert script.get_heads() == ["0002"]
+    assert script.get_heads() == ["0003"]
+    assert script.get_revision("0003").down_revision == "0002"
     assert script.get_revision("0002").down_revision == "0001"
     assert script.get_revision("0001").down_revision is None
     db = tmp_path / "fresh.db"
@@ -458,5 +459,5 @@ def test_migration_head_and_columns(tmp_path: Path) -> None:
         cols = {c[1] for c in con.execute("pragma table_info(memory_records)")}
     finally:
         con.close()
-    assert version_rows == [("0002",)]
+    assert version_rows == [("0003",)]
     assert {"source_tz", "participants"} <= cols

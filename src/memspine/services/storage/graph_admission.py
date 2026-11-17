@@ -16,6 +16,7 @@ from memspine.services.storage.graph_rebuild_port import (
     GraphRouteCertificate,
     GraphRoutePort,
 )
+from memspine.services.storage.provider_graph_route_sql import InplaceRebuildBusy
 
 __all__ = ["GraphAdmissionGate", "current_graph_token"]
 
@@ -96,7 +97,20 @@ async def _acquire_owned(
     pending: Coroutine[Any, Any, GraphAdmissionToken],
 ) -> GraphAdmissionToken:
     """Shield an insert, then resolve any ambiguous outcome by exact owner nonce."""
-    acquire = asyncio.create_task(pending)
+    from memspine.services.storage.maintenance_admission import (
+        current_maintenance_token,
+        delegated_graph_sql_insert,
+    )
+
+    maintenance_owner = current_maintenance_token()
+
+    async def insert_once() -> GraphAdmissionToken:
+        with delegated_graph_sql_insert(
+            maintenance_owner, candidate.holder_id, candidate.owner_nonce
+        ):
+            return await pending
+
+    acquire = asyncio.create_task(insert_once())
     try:
         return await asyncio.shield(acquire)
     except BaseException as primary:
@@ -119,6 +133,11 @@ class GraphAdmissionGate:
 
     @asynccontextmanager
     async def hold(self, kind: Literal["read", "mutation"]) -> AsyncIterator[GraphAdmissionToken]:
+        from memspine.services.storage.maintenance_admission import (
+            reject_inherited_inplace_coordinator,
+        )
+
+        reject_inherited_inplace_coordinator()
         inherited = _CURRENT.get()
         if inherited is not None:
             inherited.require_live()
@@ -157,7 +176,42 @@ class GraphAdmissionGate:
                 holder_id=candidate.holder_id,
                 owner_nonce=candidate.owner_nonce,
             )
-        token = await _acquire_owned(self.port, candidate, pending)
+        while True:
+            try:
+                token = await _acquire_owned(self.port, candidate, pending)
+                break
+            except InplaceRebuildBusy:
+                from memspine.services.storage.maintenance_admission import (
+                    current_maintenance_token,
+                )
+
+                if inherited is not None and _OWNER.get() is asyncio.current_task():
+                    # Waiting for an upgrade while retaining a read holder would
+                    # deadlock the exclusive drainer. The caller may retry later.
+                    raise
+                if inherited is not None and current_maintenance_token() is None:
+                    # A raw graph-only child has no records holder for the
+                    # in-place drainer to count. It cannot fork through the fence.
+                    raise
+                # The SQL transaction makes the refusal atomic with the fence.
+                # Re-entering after a cancellable wait checks the durable state.
+                await asyncio.sleep(0.02)
+                pending = (
+                    self.port.enter(
+                        self.route.deployment_id,
+                        self.route.generation_id,
+                        self.route.epoch,
+                        kind=kind,
+                        holder_id=candidate.holder_id,
+                        owner_nonce=candidate.owner_nonce,
+                    )
+                    if inherited is None or kind != "read" or _OWNER.get() is asyncio.current_task()
+                    else self.port.fork_read(
+                        inherited,
+                        holder_id=candidate.holder_id,
+                        owner_nonce=candidate.owner_nonce,
+                    )
+                )
         reset = _CURRENT.set(token)
         owner_reset = _OWNER.set(asyncio.current_task())
         try:

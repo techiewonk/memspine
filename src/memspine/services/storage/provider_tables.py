@@ -104,3 +104,27 @@ _graph_rebuilds = Table(
     Column("state", String(32), nullable=False),
     Column("payload", JSON, nullable=False),
 )
+
+# An in-place projector rebuild destroys the selected projection.  This fence
+# is separate from graph generation draining, which still permits source reads.
+_inplace_rebuild = Table(
+    "provider_inplace_rebuild",
+    provider_metadata,
+    Column("deployment_id", String(256), primary_key=True),
+    Column("owner_nonce", String(128)),
+    Column("epoch", Integer, nullable=False),
+    Column("revision", Integer, nullable=False),
+    Column("state", String(16), nullable=False),
+)
+
+_maintenance_holders = Table(
+    "provider_maintenance_holders",
+    provider_metadata,
+    Column("holder_id", String(128), primary_key=True),
+    Column("deployment_id", String(256), nullable=False, index=True),
+    Column("owner_nonce", String(128), nullable=False),
+    Column("epoch", Integer, nullable=False),
+    Column("kind", String(16), nullable=False),
+    Column("operation_id", String(128)),
+    Column("created_at", String(64), nullable=False),
+)

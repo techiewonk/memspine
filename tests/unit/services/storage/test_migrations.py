@@ -20,7 +20,7 @@ def _versions(conn: Connection) -> list[str]:
 
 
 def test_the_tree_has_one_head() -> None:
-    assert migrations.heads() == ["0002"]
+    assert migrations.heads() == ["0003"]
 
 
 def test_alembic_config_points_at_the_shared_tree_and_escapes_percent() -> None:
@@ -61,6 +61,23 @@ def test_ensure_schema_keeps_existing_rows(tmp_path: Path) -> None:
         migrations.ensure_schema(conn)
         rows = conn.execute(text("SELECT deployment_id, epoch FROM provider_change_fences"))
         assert [tuple(r) for r in rows] == [("d", 3)]
+
+
+def test_0003_adds_maintenance_tables_to_existing_0002_store(tmp_path: Path) -> None:
+    url = f"sqlite:///{tmp_path / 'from-0002.db'}"
+    engine = create_engine(url)
+    with engine.connect() as conn:
+        migrations.ensure_schema(conn)
+        conn.execute(text("DROP TABLE provider_maintenance_holders"))
+        conn.execute(text("DROP TABLE provider_inplace_rebuild"))
+        conn.execute(text("UPDATE alembic_version SET version_num = '0002'"))
+        conn.commit()
+    migrations.upgrade_to_head(migrations.alembic_config(url))
+    assert {"provider_inplace_rebuild", "provider_maintenance_holders"} <= set(
+        inspect(engine).get_table_names()
+    )
+    with engine.connect() as conn:
+        assert _versions(conn) == ["0003"]
 
 
 def test_old_development_schema_is_rejected_without_adoption(tmp_path: Path) -> None:

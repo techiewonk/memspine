@@ -27,6 +27,8 @@ from memspine.services.storage.provider_tables import (
     _graph_admission,
     _graph_holders,
     _graph_rebuilds,
+    _inplace_rebuild,
+    _maintenance_holders,
 )
 from memspine.services.storage.sqlite.schema import (
     projector_offsets,
@@ -34,6 +36,15 @@ from memspine.services.storage.sqlite.schema import (
 )
 
 __all__ = ["SqlGraphRouteStore"]
+
+
+class InplaceRebuildBusy(ConfigError):
+    """A live destructive rebuild owns the records-side admission fence."""
+
+
+class InplaceRebuildUnavailable(ConfigError):
+    """An interrupted destructive rebuild needs explicit recovery."""
+
 
 _ALLOWED_NEXT: dict[str, frozenset[str]] = {
     "preparing": frozenset({"replaying", "failed", "aborted"}),
@@ -456,6 +467,61 @@ class SqlGraphRouteStore:
             raise ValueError("graph holder identity and owner nonce are required")
         async with self._engine.begin() as connection:
             await _reserve_sqlite_writer(connection)
+            maintenance = (
+                (
+                    await connection.execute(
+                        select(_inplace_rebuild)
+                        .where(_inplace_rebuild.c.deployment_id == deployment_id)
+                        .with_for_update()
+                    )
+                )
+                .mappings()
+                .one_or_none()
+            )
+            if maintenance is not None and maintenance["state"] == "failed":
+                raise InplaceRebuildUnavailable("destructive in-place rebuild requires recovery")
+            if maintenance is not None and maintenance["state"] in {"exclusive", "destructive"}:
+                from memspine.services.storage.maintenance_admission import (
+                    graph_sql_maintenance_owner,
+                )
+
+                maintenance_owner = graph_sql_maintenance_owner(holder_id, owner_nonce)
+                durable_holder = (
+                    maintenance_owner is not None
+                    and maintenance_owner.deployment_id == deployment_id
+                    and await connection.scalar(
+                        select(_maintenance_holders.c.holder_id).where(
+                            _maintenance_holders.c.holder_id == maintenance_owner.holder_id,
+                            _maintenance_holders.c.owner_nonce == maintenance_owner.owner_nonce,
+                            _maintenance_holders.c.deployment_id == deployment_id,
+                            _maintenance_holders.c.epoch == maintenance_owner.epoch,
+                            _maintenance_holders.c.kind == maintenance_owner.kind,
+                            _maintenance_holders.c.operation_id == maintenance_owner.operation_id,
+                        )
+                    )
+                    is not None
+                )
+                coordinator = (
+                    durable_holder
+                    and maintenance_owner is not None
+                    and maintenance_owner.kind == "coordinator"
+                    and maintenance_owner.owner_nonce == maintenance["owner_nonce"]
+                    and maintenance_owner.deployment_id == deployment_id
+                    and maintenance_owner.epoch == maintenance["epoch"]
+                )
+                old_holder = (
+                    durable_holder
+                    and maintenance_owner is not None
+                    and maintenance["state"] == "exclusive"
+                    and maintenance_owner.deployment_id == deployment_id
+                    and maintenance_owner.epoch < maintenance["epoch"]
+                    and (
+                        (kind == "read" and maintenance_owner.kind in {"read", "mutation"})
+                        or (kind == "mutation" and maintenance_owner.kind == "mutation")
+                    )
+                )
+                if not (coordinator or old_holder):
+                    raise InplaceRebuildBusy("in-place rebuild admission is exclusive")
             state = (
                 (
                     await connection.execute(
@@ -504,6 +570,56 @@ class SqlGraphRouteStore:
             raise ValueError("graph child holder identity and owner nonce are required")
         async with self._engine.begin() as connection:
             await _reserve_sqlite_writer(connection)
+            maintenance = (
+                (
+                    await connection.execute(
+                        select(_inplace_rebuild)
+                        .where(_inplace_rebuild.c.deployment_id == parent.deployment_id)
+                        .with_for_update()
+                    )
+                )
+                .mappings()
+                .one_or_none()
+            )
+            if maintenance is not None and maintenance["state"] == "failed":
+                raise InplaceRebuildUnavailable("destructive in-place rebuild requires recovery")
+            # A supervised child may finish the parent's already admitted read
+            # while exclusive is draining; reset still waits for both holders.
+            if maintenance is not None and maintenance["state"] == "destructive":
+                raise InplaceRebuildBusy("in-place rebuild admission is exclusive")
+            if maintenance is not None and maintenance["state"] == "exclusive":
+                from memspine.services.storage.maintenance_admission import (
+                    graph_sql_maintenance_owner,
+                )
+
+                owned = graph_sql_maintenance_owner(holder_id, owner_nonce)
+                if (
+                    owned is None
+                    or owned.deployment_id != parent.deployment_id
+                    or owned.kind not in {"read", "mutation"}
+                    or owned.epoch >= maintenance["epoch"]
+                ):
+                    raise InplaceRebuildBusy(
+                        "in-place child read lacks a drained maintenance holder"
+                    )
+                old_holder = await connection.scalar(
+                    select(_maintenance_holders.c.holder_id).where(
+                        _maintenance_holders.c.holder_id == owned.holder_id,
+                        _maintenance_holders.c.owner_nonce == owned.owner_nonce,
+                        _maintenance_holders.c.deployment_id == owned.deployment_id,
+                        _maintenance_holders.c.epoch == owned.epoch,
+                        _maintenance_holders.c.kind == owned.kind,
+                    )
+                )
+                if old_holder is None:
+                    raise InplaceRebuildBusy("in-place child read parent has drained")
+            admission = await connection.scalar(
+                select(_graph_admission.c.deployment_id)
+                .where(_graph_admission.c.deployment_id == parent.deployment_id)
+                .with_for_update()
+            )
+            if admission is None:
+                raise ConfigError("graph child holder has no admission state")
             existing = (
                 await connection.execute(
                     select(_graph_holders.c.holder_id)

@@ -68,7 +68,10 @@ from memspine.services.storage.provider_metadata import (
     SqlProjectionBindingStore,
     sql_claim_deployment_id,
 )
-from memspine.services.storage.provider_tables import _graph_admission, _graph_holders
+from memspine.services.storage.provider_tables import (
+    _graph_admission,
+    _graph_holders,
+)
 from memspine.services.storage.records_port import (
     EntityIndexAdvance,
     EntityIndexApplyBatch,
@@ -98,6 +101,7 @@ if TYPE_CHECKING:
     from memspine.schemas.durable.lineage import LineageEdge
     from memspine.services.storage.graph_rebuild_port import GraphRoutePort
     from memspine.services.storage.intake_port import IntakeLedger
+    from memspine.services.storage.provider_maintenance_sql import SqlMaintenanceStore
     from memspine.services.storage.records_port import (
         LeasePort,
         OutboxItem,
@@ -493,10 +497,24 @@ class SqlStorage(ServiceAdapter):
         if not self._is_postgres:
             await self._graph_source_guard_on(conn)
 
+    async def _reserve_sqlite_source_writer(self, conn: AsyncConnection) -> None:
+        """Take SQLite's writer reservation once per transaction, before a fence read."""
+        if self._is_postgres:
+            return
+        transaction = conn.get_transaction()
+        if conn.info.get("_memspine_source_writer_transaction") is transaction:
+            return
+        await conn.exec_driver_sql("BEGIN IMMEDIATE")
+        conn.info["_memspine_source_writer_transaction"] = transaction
+
     async def _graph_source_guard_on(
         self, conn: AsyncConnection, *, require_holder: bool = False
     ) -> None:
         """Serialize a source mutation with graph drain/activation in this transaction."""
+        from memspine.services.storage.provider_maintenance_sql import SqlMaintenanceStore
+
+        await self._reserve_sqlite_source_writer(conn)
+        await SqlMaintenanceStore(self._client.engine).source_guard(conn, None)
         state = (
             (await conn.execute(select(_graph_admission).with_for_update()))
             .mappings()
@@ -966,7 +984,7 @@ class SqlStorage(ServiceAdapter):
                     {"key": f"entity_index:namespace:{namespace}"},
                 )
         else:
-            await conn.exec_driver_sql("BEGIN IMMEDIATE")
+            await self._reserve_sqlite_source_writer(conn)
 
     async def _records_writer_lock(self, conn: AsyncConnection) -> None:
         """Called after the reset gate (and append guard for ordered folds)."""
@@ -1225,7 +1243,7 @@ class SqlStorage(ServiceAdapter):
                     {"key": _ENTITY_GLOBAL_GATE},
                 )
             else:
-                await conn.exec_driver_sql("BEGIN IMMEDIATE")
+                await self._reserve_sqlite_source_writer(conn)
             if not self._is_postgres:
                 await self._graph_source_guard_on(conn)
             epoch = await self._entity_register(conn) + 1
@@ -1415,6 +1433,12 @@ class SqlStorage(ServiceAdapter):
         from memspine.services.storage.provider_graph_route_sql import SqlGraphRouteStore
 
         return SqlGraphRouteStore(self._client.engine)
+
+    def maintenance_admission(self) -> SqlMaintenanceStore:
+        """Optional SQL-only records deployment admission capability."""
+        from memspine.services.storage.provider_maintenance_sql import SqlMaintenanceStore
+
+        return SqlMaintenanceStore(self._client.engine)
 
     async def add_lineage(self, edges: Sequence[LineageEdge], namespace: str | None = None) -> int:
         from memspine.store.lineage import add_edges
