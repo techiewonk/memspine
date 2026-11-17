@@ -405,7 +405,7 @@ async def _graph_digest(graph: Neo4jGraphStore) -> dict[str, object]:
                         json.loads(value["props"]),
                     )
                     if normalized[2] == "qualified":
-                        assert value["q_v"] == 2
+                        assert value["q_v"] == 3
                         assert value["q_assertion_modality"] == "asserted"
                         assert value["q_trust"] == 0.8
                 digest.update(_canonical(normalized))
