@@ -764,6 +764,21 @@
           "title": "Predicate Version",
           "type": "integer"
         },
+        "property_context": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Property Context"
+        },
         "registry_digest": {
           "maxLength": 64,
           "minLength": 64,

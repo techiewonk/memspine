@@ -19,7 +19,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any, ClassVar, Literal, get_args
 
-from pydantic import AwareDatetime, Field, ValidationError, model_validator
+from pydantic import AwareDatetime, Field, StrictStr, ValidationError, model_validator
 
 from memspine.schemas.base import DurableModel, DurablePart
 from memspine.schemas.durable.assessment import Assessment
@@ -168,6 +168,12 @@ class PredicateTyping(DurablePart):
     object_entity_type: EntityType | None = None
     cardinality: Literal["one", "many", "contextual", "unknown"]
     cardinality_scope: dict[str, str] = Field(default_factory=dict)
+    #: RM-59: the exact property context checked by the canonical fact door. None
+    #: means older claims did not persist it; omit that absence from every dump,
+    #: including nested exclude_none=False, to preserve old claim digests.
+    property_context: dict[StrictStr, StrictStr] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     #: RM-54: the typed value of a property predicate (has_measurement, has_quantity ...): the
     #: registered property key, its explicit unit or ISO currency code, and the Decimal amount as
     #: written (never a converted or guessed number). All None for a non-property predicate.
@@ -178,6 +184,8 @@ class PredicateTyping(DurablePart):
 
     @model_validator(mode="after")
     def _typed_amount(self) -> PredicateTyping:
+        if self.property_context and self.attribute_key is None:
+            raise ValueError("property context requires an attribute key")
         if self.amount is not None and not self.amount.is_finite():
             raise ValueError("a typed amount must be a finite Decimal")
         if (self.unit is not None or self.currency is not None) and self.amount is None:

@@ -33,9 +33,11 @@ STANDING        -         x         -            same
 *lifecycle* = non-empty content and status ACTIVATED (``+hist``: or ARCHIVED with a successor, not
 ``taint_archived``, when the caller asks for ``include_history``).
 
-*claim* (ADR-088): a record written from a stored :class:`SemanticEnvelope` claim whose modality
-is not ``asserted`` (planned, negated, hypothetical, reported, question) is never an evidence fact
-for any purpose but EDGES, where the edge compiler projects it as a tentative or negated edge.
+*claim* (ADR-088, RM-59): a record written from a stored :class:`SemanticEnvelope` claim whose
+modality is not ``asserted`` (planned, negated, hypothetical, reported, question), or whose
+registry statement kind is ``directive``, is never an evidence fact for any purpose but EDGES,
+where the edge compiler keeps its typed, non-factual projection. An invalid typed envelope is
+never an evidence fact, including for EDGES.
 
 Explicit exceptions: none by default. A caller may pass ``allow_channels`` to whitelist a derived
 channel for one call; nothing in the engine does today.
@@ -47,6 +49,11 @@ from collections.abc import Collection
 from enum import StrEnum
 
 from memspine.config import constants
+from memspine.core.claim_classification import (
+    ClaimClass,
+    canonical_claim_visible,
+    classify_claim,
+)
 from memspine.store.records import MemoryRecord, RecordStatus
 
 __all__ = [
@@ -133,10 +140,20 @@ def is_evidence_fact(
     """Whether ``record`` is an evidence fact for ``purpose`` (see the module table)."""
     if record.memory_type != "semantic" or record.quarantined or record.instruction_flag:
         return False
+    if not canonical_claim_visible(record):
+        return False
     channel = record.source.channel
     if channel not in allow_channels and channel in DERIVED_VIEW_CHANNELS:
         return False
     if NON_FACT_TAGS & set(record.tags):
+        return False
+    claim_class = classify_claim(record)
+    if claim_class is ClaimClass.INVALID_TYPED:
+        return False
+    if purpose is not FactPurpose.EDGES and claim_class in (
+        ClaimClass.PROCEDURAL,
+        ClaimClass.NONFACT_CLAIM,
+    ):
         return False
     if purpose is not FactPurpose.EDGES and stored_claim_modality(record) not in (None, "asserted"):
         return False  # ADR-088: a planned / negated / tentative claim never reads as a fact

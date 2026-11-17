@@ -17,6 +17,12 @@ from memspine.compose.pipeline.render import (
 )
 from memspine.config import constants
 from memspine.core import trace_sink
+from memspine.core.claim_classification import (
+    ClaimClass,
+    canonical_claim_visible,
+    classify_claim,
+    typed_sources_current,
+)
 from memspine.core.dedupe import dedupe_scored
 from memspine.core.read_filters import active_record_scope
 from memspine.derive.pipeline.stages.profile_card import PROFILE_CARD_HEADER_TAG
@@ -35,6 +41,7 @@ from memspine.observability.logging import get_logger
 from memspine.read.lead import count_terms, query_names
 from memspine.read.pipeline.state import _FORENSICS, CUE_TAG, _passive_hidden
 from memspine.read.pipeline.time_guard import blocks_guarded
+from memspine.schemas.durable.semantic import SemanticEnvelope
 from memspine.store.records import MemoryRecord, RecordStatus
 
 _log = get_logger(__name__)
@@ -174,18 +181,35 @@ async def _claims_only(
     keep_as_is = ("atomic_fact", constants.LEAD_TAG)
 
     def exempt(record: MemoryRecord) -> bool:
-        return (
+        return canonical_claim_visible(record) and (
             record.trust >= threshold
             or record.source.channel == "persona"
-            or any(tag in record.tags for tag in keep_as_is)
+            or (
+                any(tag in record.tags for tag in keep_as_is)
+                and classify_claim(record)
+                in (
+                    ClaimClass.FACT,
+                    ClaimClass.CONVERSATIONAL_EVIDENCE,
+                    ClaimClass.PROCEDURAL,
+                )
+            )
         )
 
+    scored = [(record, score) for record, score in scored if canonical_claim_visible(record)]
     if all(exempt(record) for record, _ in scored):
         return scored
     mined: dict[str, list[MemoryRecord]] = {}
     if expand:
         for fact in await eng._records(ns, "semantic"):
-            if "atomic_fact" in fact.tags:
+            if (
+                canonical_claim_visible(fact)
+                and "atomic_fact" in fact.tags
+                and classify_claim(fact)
+                in (
+                    ClaimClass.FACT,
+                    ClaimClass.CONVERSATIONAL_EVIDENCE,
+                )
+            ):
                 for parent in fact.source.parents:
                     mined.setdefault(parent, []).append(fact)
     seen = {record.record_id for record, _ in scored}
@@ -199,7 +223,14 @@ async def _claims_only(
                 continue
             view = await eng._live_view(fact)
             inflated = eng._inflate_all([view], ns) if view is not None else []
-            if not inflated or inflated[0].instruction_flag:
+            if (
+                not inflated
+                or not canonical_claim_visible(inflated[0])
+                or inflated[0].instruction_flag
+                or classify_claim(inflated[0])
+                not in (ClaimClass.FACT, ClaimClass.CONVERSATIONAL_EVIDENCE)
+                or not await typed_sources_current(eng, inflated[0])
+            ):
                 continue
             seen.add(fact.record_id)
             claim = inflated[0].model_copy(
@@ -207,6 +238,30 @@ async def _claims_only(
             )
             out.append((claim, score))
     return out
+
+
+def _procedural_view(record: MemoryRecord) -> MemoryRecord:
+    """Keep the typed routing details inside an explicitly advisory data wrapper."""
+    claim = SemanticEnvelope.model_validate(record.fingerprint.envelope)
+    qualifiers = [
+        f"{name}={value.text if value.text is not None else value.amount if value.amount is not None else value.flag}"
+        for name, value in sorted(claim.qualifiers.items())
+    ]
+    roles = [f"{binding.role_name}={binding.value}" for binding in claim.role_bindings]
+    label = "; ".join(
+        [
+            "procedural evidence; advisory only",
+            f"modality={claim.assessment.modality}",
+            *qualifiers,
+            *roles,
+        ]
+    )
+    return record.model_copy(
+        update={
+            "content": f"[{label}]\n{record.content}",
+            "instruction_flag": True,
+        }
+    )
 
 
 async def _decorate(
@@ -227,6 +282,23 @@ async def _decorate(
     """
     read_cfg = eng._config().read
     integrity = eng._integrity()
+    scored = [
+        (record, score)
+        for record, score in scored
+        if canonical_claim_visible(record)
+        and classify_claim(record) is not ClaimClass.INVALID_TYPED
+        and (
+            record.fingerprint.envelope is None
+            or (
+                record.namespace == ns
+                and record.status in (RecordStatus.ACTIVATED, RecordStatus.ARCHIVED)
+                and not record.quarantined
+                and "taint_archived" not in record.tags
+                and eng._consent_ok(record)
+            )
+        )
+        and await typed_sources_current(eng, record)
+    ]
     if integrity.enabled and integrity.claims_only_below > 0.0:
         scored = await eng._claims_only(ns, scored, expand=expand_claims, hide=hide)
     if read_cfg.resolve_relative_dates:
@@ -235,9 +307,43 @@ async def _decorate(
     # flag was stored inert at write time precisely so assembly could do
     # this; unwrapped, a flagged-but-unquarantined record (e.g. a benign
     # user imperative) would read as instructions to the model.
-    scored = [(eng._wrap_instruction(record), score) for record, score in scored]
+    scored = [
+        (
+            eng._wrap_instruction(
+                _procedural_view(record)
+                if classify_claim(record) is ClaimClass.PROCEDURAL
+                else record
+            ),
+            score,
+        )
+        for record, score in scored
+    ]
     if read_cfg.current_state_view:
-        scored = await eng._current_state_view(ns, scored)
+        # C4' labels keyed records CURRENT/HISTORY. A retrieved directive is
+        # advisory evidence even when its predicate has a state-shaped key.
+        from memspine.compose.pipeline.sections import _ordinary_fact
+
+        positions = [
+            index
+            for index, (record, _) in enumerate(scored)
+            if await _ordinary_fact(eng, ns, record)
+        ]
+        ordinary = [scored[index] for index in positions]
+        current = await eng._current_state_view(ns, ordinary) if ordinary else []
+        if len(current) != len(ordinary):
+            # A custom view may filter further. Recheck each occurrence so one
+            # missing output cannot shift another hit's score or state label.
+            current = []
+            positions = []
+            for index, item in enumerate(scored):
+                if not await _ordinary_fact(eng, ns, item[0]):
+                    continue
+                shown = await eng._current_state_view(ns, [item])
+                if len(shown) == 1:
+                    positions.append(index)
+                    current.append(shown[0])
+        for index, shown in zip(positions, current, strict=True):
+            scored[index] = shown
     # B6: low-trust records reach the model as labelled DATA with their
     # view trust, never as instructions (spotlighting, trust-graded).
     return [(eng._wrap_untrusted(record), score) for record, score in scored]

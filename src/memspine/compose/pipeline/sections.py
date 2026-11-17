@@ -10,6 +10,12 @@ from memspine.compose.pack import AssembledContext
 from memspine.compose.pack import ranked as rank_pairs
 from memspine.compose.pipeline.render import _unrendered, tok
 from memspine.config import constants
+from memspine.core.claim_classification import (
+    ClaimClass,
+    canonical_claim_visible,
+    classify_claim,
+    typed_sources_current,
+)
 from memspine.core.escaping import escape_markers
 from memspine.core.event_date import happened_of
 from memspine.core.profile_pack import pack_profile, render_packed_profile
@@ -72,6 +78,24 @@ def _without_entity(text: str, entity: str) -> str:
     return normal
 
 
+async def _ordinary_fact(eng: Any, ns: str, record: MemoryRecord) -> bool:
+    """A factual section may show only an eligible, source-backed ordinary claim."""
+    if (
+        record.namespace != ns
+        or record.status not in (RecordStatus.ACTIVATED, RecordStatus.ARCHIVED)
+        or record.quarantined
+        or _TAINT_ARCHIVED_TAG in record.tags
+        or not eng._consent_ok(record)
+    ):
+        return False
+    if not canonical_claim_visible(record) or classify_claim(record) not in (
+        ClaimClass.FACT,
+        ClaimClass.CONVERSATIONAL_EVIDENCE,
+    ):
+        return False
+    return await typed_sources_current(eng, record)
+
+
 async def _graph_facts_section(
     eng: Any, ns: str, query: str, allowance: int
 ) -> MemoryRecord | None:
@@ -101,6 +125,8 @@ async def _graph_facts_section(
     live = integrity.enabled and integrity.live_reevaluation
     for record, _hops in reached:
         if not any(tag.startswith("rel:") for tag in record.tags):
+            continue
+        if not await _ordinary_fact(eng, ns, record):
             continue
         if live:
             # B4': the block is not a search, so it re-judges admission itself.
@@ -135,6 +161,11 @@ async def _current_state_view(
     admission threshold. Each entry is inflated, dated against its own event time
     and wrapped like any other context record.
     """
+    scored = [
+        (record, score)
+        for record, score in scored
+        if record.memory_type != "semantic" or await _ordinary_fact(eng, ns, record)
+    ]
     storage = eng._require_started()
     keyed = [r for r, _ in scored if r.entity is not None and r.attribute is not None]
     if not keyed:
@@ -147,6 +178,8 @@ async def _current_state_view(
         if record.status not in (RecordStatus.ARCHIVED, RecordStatus.ACTIVATED):
             continue
         if record.quarantined or record.record_id in tainted or "retract" in record.tags:
+            continue
+        if not await _ordinary_fact(eng, ns, record):
             continue
         by_key.setdefault((record.entity, record.attribute), []).append(record)
     out: list[tuple[MemoryRecord, float]] = []
@@ -176,6 +209,8 @@ async def _current_state_view(
         for past_fact in candidates:
             if len(history) >= 3:
                 break
+            if not await _ordinary_fact(eng, ns, past_fact):
+                continue
             shown = await eng._history_view(past_fact)
             if shown is not None:
                 history.append(shown)
@@ -249,6 +284,8 @@ async def _standing_block(eng: Any, ns: str) -> tuple[MemoryRecord, list[MemoryR
         for record in await storage.list_records(ns, memory_type):
             if record.source.role != "user" or "atomic_fact" in record.tags:
                 continue
+            if memory_type == "semantic" and not await _ordinary_fact(eng, ns, record):
+                continue
             # Cheap test first: the cue rules on the (inflated) text, then the
             # gates, which can cost an effective-trust walk under live re-eval.
             inflated = eng._inflate_all([record], ns)
@@ -290,6 +327,8 @@ async def _timeline_blocks(
     for record, _ in rank_pairs(scored):
         if record.memory_type != "semantic" or not record.entity:
             continue
+        if not await _ordinary_fact(eng, ns, record):
+            continue
         if record.entity.lower() not in (e.lower() for e in entities):
             entities.append(record.entity)
         if len(entities) >= read_cfg.timeline_entities:
@@ -307,6 +346,8 @@ async def _timeline_blocks(
         entries: list[tuple[MemoryRecord, datetime | None]] = []
         for record in by_entity.get(entity.lower(), []):
             if record.quarantined or record.record_id in tainted or "retract" in record.tags:
+                continue
+            if not await _ordinary_fact(eng, ns, record):
                 continue
             if record.status is RecordStatus.ACTIVATED:
                 view = await eng._live_view(record)
@@ -376,6 +417,8 @@ async def _history_view(eng: Any, record: MemoryRecord) -> MemoryRecord | None:
     own event time and wrapped (instruction flag, untrusted note).
     """
     if record.memory_type == "shared" or CUE_TAG in record.tags:
+        return None
+    if not await _ordinary_fact(eng, record.namespace, record):
         return None
     if not eng._consent_ok(record):
         return None  # #50: the read's purpose may not see it
@@ -481,6 +524,7 @@ async def _cards_section(
     hits = await eng._search(
         query, ns, k, tags=["atomic_fact"], keep_k=k, session_id=session_id, hide=card_hide
     )
+    hits = [(record, score) for record, score in hits if await _ordinary_fact(eng, ns, record)]
     if eng._header_abstains(hits):
         return None
     # Smoke 2026-10-05: the miner's event date is often the session date, and the
@@ -602,6 +646,8 @@ async def _slots_section(eng: Any, ns: str, query: str, budget_tokens: int) -> M
             or "kind:state" not in record.tags
         ):
             continue
+        if not await _ordinary_fact(eng, ns, record):
+            continue
         if not read_cfg.profile_sensitive and any(t.startswith("sensitive:") for t in record.tags):
             continue
         if not eng._profile_line_relevant(query, record.content):
@@ -653,6 +699,8 @@ async def _subject_card(eng: Any, ns: str, query: str, budget_tokens: int) -> Me
             or not record.attribute
             or "kind:state" not in record.tags
         ):
+            continue
+        if not await _ordinary_fact(eng, ns, record):
             continue
         if not read_cfg.profile_sensitive and any(t.startswith("sensitive:") for t in record.tags):
             continue
@@ -837,6 +885,8 @@ async def _novelty_section(
     for record in await eng._records(ns, "semantic"):
         if record.status is not RecordStatus.ACTIVATED or record.quarantined:
             continue
+        if not await _ordinary_fact(eng, ns, record):
+            continue
         attribute = (record.attribute or "").lower()
         if (
             attribute in {"likes", "activities", "pets", "dislikes"}
@@ -959,6 +1009,8 @@ async def _profile_card_section(
             record = await storage.get_record(rid)
             if record is None or record.namespace != ns:
                 continue
+            if record.memory_type == "semantic" and not await _ordinary_fact(eng, ns, record):
+                continue
             view = await eng._live_view(record)
             if view is not None:
                 live.append(view)
@@ -1033,7 +1085,13 @@ async def _packed_profile_section(
         )
         if eng._header_abstains(hits):
             hits = []
-        candidates.append([eng._wrap_for_context(r) for r, _ in hits])
+        candidates.append(
+            [
+                eng._wrap_for_context(r)
+                for r, _ in hits
+                if r.memory_type != "semantic" or await _ordinary_fact(eng, ns, r)
+            ]
+        )
     kept = pack_profile(candidates, allowance)
     parts = [r for section in kept for r in section]
     if not parts:
@@ -1062,7 +1120,11 @@ async def _entity_summary_section(
         admit = eng._graph_admit(ns)
         found: dict[str, MemoryRecord] = {}
         for record in await eng._records(ns, "semantic"):
-            if record.source.channel != constants.ENTITY_SUMMARY_CHANNEL or not admit(record):
+            if (
+                record.source.channel != constants.ENTITY_SUMMARY_CHANNEL
+                or not canonical_claim_visible(record)
+                or not admit(record)
+            ):
                 continue
             node = entity_summary_node(record)
             if node in seeds and (

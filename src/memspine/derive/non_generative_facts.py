@@ -563,6 +563,7 @@ def compile_grounded_facts(
             object_entity_type=candidate.object_entity_type,
             cardinality=spec.cardinality,
             cardinality_scope=cardinality_scope,
+            property_context=dict(candidate.context) if candidate.context else None,
             attribute_key=candidate.attribute_key,
             unit=candidate.unit,
             currency=candidate.currency,
