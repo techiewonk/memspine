@@ -35,6 +35,7 @@ from memspine.derive.triggers import TriggerDecision, TriggerPolicy, TriggerStat
 from memspine.observability import tap
 from memspine.observability.logging import get_logger
 from memspine.services.concurrency import Priority, priority_scope
+from memspine.services.storage.background_admission import background_admission_context
 
 __all__ = ["ALL_NAMESPACES", "DerivationScheduler", "in_derive_job", "job_namespace"]
 
@@ -113,7 +114,9 @@ class DerivationScheduler:
         for old in [j for j, h in self._handles.items() if h.done][:-200]:
             del self._handles[old]  # keep the last 200 finished handles
         handle._wait_holder = lambda timeout, h=handle: self._wait_for_holder(h, timeout)
-        task = asyncio.get_running_loop().create_task(self._drive(handle))
+        task = asyncio.get_running_loop().create_task(
+            self._drive(handle), context=background_admission_context()
+        )
         handle._task = task
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
@@ -281,7 +284,9 @@ class DerivationScheduler:
         old = self._timers.pop(ns, None)
         if old is not None:
             old.cancel()
-        self._timers[ns] = loop.call_later(delay, self._timer_fired, ns)
+        self._timers[ns] = loop.call_later(
+            delay, self._timer_fired, ns, context=background_admission_context()
+        )
 
     def _rearm(self, ns: str) -> None:
         state = self._trigger_state(ns)

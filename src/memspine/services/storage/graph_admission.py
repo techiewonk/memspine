@@ -32,6 +32,12 @@ def current_graph_token() -> GraphAdmissionToken | None:
     return token if _OWNER.get() is asyncio.current_task() else None
 
 
+def _clear_background_admission() -> None:
+    """Clear copied graph holder bindings in a detached task's private Context."""
+    _CURRENT.set(None)
+    _OWNER.set(None)
+
+
 async def _release(port: GraphRoutePort, token: GraphAdmissionToken) -> None:
     """Finish durable release even if the caller is cancelled during commit."""
     release = asyncio.create_task(port.exit(token))

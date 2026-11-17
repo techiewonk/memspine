@@ -93,6 +93,7 @@ from memspine.scope import Scope
 from memspine.services.concurrency import Priority, priority_scope
 from memspine.services.llm.base import LLMService, lenient_json
 from memspine.services.llm.capabilities import schema_options
+from memspine.services.storage.background_admission import background_admission_context
 from memspine.store.events import fingerprint_payload
 from memspine.store.records import MemoryRecord, RecordStatus
 from memspine.store.source_binding import source_binding
@@ -130,6 +131,22 @@ _LINE_CHARS = 2000
 #: ``stop()`` waits this long for the window call in hand before cancelling it.
 _STOP_GRACE_S = 5.0
 _NAME_PREFIX = re.compile(r"^\s*([A-Z][\w'-]{1,30}(?: [A-Z][\w'-]{1,30})?):\s+\S")
+
+
+@dataclass(frozen=True)
+class _PendingReadinessOutcome:
+    """Conservative read result when a deadline expires before a native snapshot."""
+
+    pending: tuple[str, ...]
+    status: str = "partial"
+    targets: Mapping[str, int] = field(default_factory=dict)
+    ready: tuple[str, ...] = ()
+    unavailable: tuple[str, ...] = ()
+    holes: Mapping[str, tuple[int, ...]] = field(default_factory=dict)
+
+    @property
+    def missing(self) -> tuple[str, ...]:
+        return self.pending
 
 
 class WindowExtractor(Protocol):
@@ -847,6 +864,8 @@ class WindowPipeline:
         #: F-04 (``workers.outbox``): the durable queue and its runner; None = in-memory deque.
         self._outbox = outbox
         self._recover_task: asyncio.Task[Any] | None = None
+        self._readiness_stages: dict[str, asyncio.Task[None]] = {}
+        self._stop_task: asyncio.Task[None] | None = None
         self._wake_tasks: set[asyncio.Task[Any]] = set()
         #: W2-06a: only present with the base extraction envelope.
         self._env = envelope if "facts" in self.sections else None
@@ -1534,7 +1553,7 @@ class WindowPipeline:
                 await self._persist_staged()
                 await self._flush_marks()
 
-        self._persist_retry = loop.create_task(again())
+        self._persist_retry = loop.create_task(again(), context=background_admission_context())
 
     # -- timers and workers ---------------------------------------------------------------
 
@@ -1548,7 +1567,11 @@ class WindowPipeline:
         token = win.touch
         loop = asyncio.get_running_loop()
         win.idle = loop.call_later(
-            self.settings.idle_s, lambda: loop.create_task(self._idle_cut(ns, store, win, token))
+            self.settings.idle_s,
+            lambda: loop.create_task(
+                self._idle_cut(ns, store, win, token), context=background_admission_context()
+            ),
+            context=background_admission_context(),
         )
 
     async def _idle_cut(self, ns: str, store: _Store, win: _Open, token: int) -> None:
@@ -1571,7 +1594,9 @@ class WindowPipeline:
             await self._drain(ns, store)
 
         with priority_scope(Priority.DERIVE):  # RT-02: window work is background derive
-            store.worker = asyncio.get_running_loop().create_task(run())
+            store.worker = asyncio.get_running_loop().create_task(
+                run(), context=background_admission_context()
+            )
 
     async def _drain(self, ns: str, store: _Store, *, final: bool = False) -> dict[str, int]:
         """Run what is queued. ``final`` (a flush, a session close) never holds a window back
@@ -1754,17 +1779,63 @@ class WindowPipeline:
                 self.closed_results.pop(next(iter(self.closed_results)))
 
     async def stop(self) -> None:
-        """Cancel timers and workers. Windows still queued are abandoned (counted)."""
+        """Settle owned native work before returning, including when callers cancel."""
         self._stopped = True
         if self._outbox is not None:
-            await self._persist_staged()
-            # ER-10: bounded drain. The offset in hand finishes (or its job is released after the
-            # grace); everything else stays in the outbox and resumes at the next start.
-            if self._recover_task is not None and not self._recover_task.done():
-                self._recover_task.cancel()
-                with contextlib.suppress(asyncio.CancelledError, Exception):
-                    await self._recover_task
-            await self._outbox.stop(_STOP_GRACE_S)
+            self._outbox.request_stop()
+        task = self._stop_task
+        if task is not None and task.done():
+            try:
+                task.result()
+            except BaseException:
+                # A failed cleanup kept its providers open; a later stop may retry.
+                task = None
+        if task is None:
+            task = asyncio.create_task(self._stop_inner(), context=background_admission_context())
+            self._stop_task = task
+        cancelled = False
+        while not task.done():
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError:
+                cancelled = True
+            except BaseException:
+                break
+        # A native failure takes precedence over caller cancellation. The task
+        # has settled all resources it could before either error is returned.
+        task.result()
+        if cancelled:
+            raise asyncio.CancelledError
+
+    async def _stop_inner(self) -> None:
+        """Cancel timers and workers. Windows still queued are abandoned (counted)."""
+        if self._outbox is not None:
+            if self._readiness_stages:
+                await asyncio.gather(
+                    *tuple(self._readiness_stages.values()), return_exceptions=True
+                )
+                self._readiness_stages.clear()
+            stop_error: BaseException | None = None
+            try:
+                await self._persist_staged()
+            except BaseException as exc:
+                stop_error = exc
+            # ER-10: stop admission before waiting, then join recovery through
+            # its native claim result and lease bookkeeping before store close.
+            # A failed stop or recovery keeps the outbox open for retry.
+            try:
+                await self._outbox.stop(_STOP_GRACE_S)
+            except BaseException as exc:
+                if stop_error is None:
+                    stop_error = exc
+            if self._recover_task is not None:
+                try:
+                    await asyncio.shield(self._recover_task)
+                except BaseException as exc:
+                    if stop_error is None:
+                        stop_error = exc
+            if stop_error is not None:
+                raise stop_error
             if self._wake_tasks:
                 await asyncio.gather(*tuple(self._wake_tasks), return_exceptions=True)
         self._prefetched.clear()
@@ -1796,16 +1867,27 @@ class WindowPipeline:
     def _recover_in_background(self) -> None:
         """First write of a process: resume leftovers of the last run (async mode only; in batch
         mode ``flush`` drains everything, as for a fresh queue)."""
-        if self._recovered or self._outbox is None:
+        if self._recovered or self._outbox is None or self._stopped:
             return
         self._recovered = True
         if self._async:
-            self._recover_task = asyncio.get_running_loop().create_task(self._outbox.start())
+            outbox = self._outbox
+
+            async def recover() -> Any:
+                # Scheduling can precede stop while first execution follows it.
+                # Do not let outbox.start reset the synchronous stop request.
+                if self._stopped:
+                    return None
+                return await outbox.start()
+
+            self._recover_task = asyncio.get_running_loop().create_task(
+                recover(), context=background_admission_context()
+            )
 
     async def _await_recovery(self) -> None:
         self._recovered = True
         task = self._recover_task
-        if task is not None and not task.done():
+        if task is not None:
             await asyncio.shield(task)
 
     async def readiness(
@@ -1817,10 +1899,95 @@ class WindowPipeline:
         """Read barrier over the outbox (see ``InlineRunner.wait``); None when it is off."""
         if self._outbox is None:
             return None
-        await self._await_recovery()
-        await self._persist_staged(namespace=namespace)
-        outcome = await self._outbox.wait(self._scope(namespace), list(capabilities), timeout)
-        if WINDOW_STAGE in capabilities and self._outbox.staged_items(
+        outbox = self._outbox
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + max(timeout, 0.0)
+        requested = tuple(capabilities)
+
+        def pending_result(outcome: Any | None = None) -> Any:
+            if outcome is None:
+                return _PendingReadinessOutcome(requested)
+            if WINDOW_STAGE not in requested:
+                return outcome
+            return replace(
+                outcome,
+                status="partial",
+                ready=tuple(cap for cap in outcome.ready if cap != WINDOW_STAGE),
+                pending=tuple(dict.fromkeys((*outcome.pending, WINDOW_STAGE))),
+            )
+
+        if getattr(self, "_stopped", False):
+            return pending_result()
+
+        async def snapshot() -> Any:
+            return await outbox.wait(self._scope(namespace), list(requested), 0.0)
+
+        if timeout <= 0:
+            # A zero budget cannot certify the current durable watermark: even
+            # the outbox's snapshot can block on native storage. Its registered
+            # stages are local configuration, so unavailable capabilities can
+            # still be reported without touching storage or starting a task.
+            if not requested:
+                return _PendingReadinessOutcome((), status="ready")
+            stages = getattr(outbox, "stages", None)
+            available = set(stages) if stages is not None else set(requested)
+            return _PendingReadinessOutcome(
+                pending=tuple(cap for cap in requested if cap in available),
+                unavailable=tuple(cap for cap in requested if cap not in available),
+            )
+
+        try:
+            observed = await asyncio.wait_for(snapshot(), timeout=max(0.0, deadline - loop.time()))
+        except Exception:
+            return pending_result()
+        recovery = self._recover_task
+        if recovery is not None:
+            try:
+                await asyncio.wait_for(
+                    asyncio.shield(recovery), timeout=max(0.0, deadline - loop.time())
+                )
+            except Exception as exc:
+                # A pinned read can hold the old provider while a detached
+                # recovery waits for mutation admission during DRAIN. A failed
+                # recovery is also pending, never an all-ready checkpoint.
+                # The worker continues after a timed-out read releases its holder.
+                if not isinstance(exc, TimeoutError):
+                    _log.warning("window.recovery_pending", error=type(exc).__name__)
+                return pending_result(observed)
+        self._recovered = True
+        if getattr(self, "_stopped", False):
+            return _PendingReadinessOutcome(requested)
+        stages = getattr(self, "_readiness_stages", None)
+        if stages is None:
+            stages = self._readiness_stages = {}
+        staged = stages.get(namespace)
+        if staged is None or staged.done():
+            if staged is not None:
+                with contextlib.suppress(Exception):
+                    staged.result()
+            staged = loop.create_task(
+                self._persist_staged(namespace=namespace),
+                context=background_admission_context(),
+            )
+            stages[namespace] = staged
+        try:
+            await asyncio.wait_for(asyncio.shield(staged), timeout=max(0.0, deadline - loop.time()))
+        except Exception as exc:
+            if not isinstance(exc, TimeoutError):
+                _log.warning("window.staging_pending", error=type(exc).__name__)
+            return pending_result(observed)
+        if getattr(self, "_stopped", False):
+            return _PendingReadinessOutcome(requested)
+        try:
+            outcome = await asyncio.wait_for(
+                outbox.wait(
+                    self._scope(namespace), list(requested), max(0.0, deadline - loop.time())
+                ),
+                timeout=max(0.0, deadline - loop.time()),
+            )
+        except Exception:
+            return pending_result(observed)
+        if WINDOW_STAGE in capabilities and outbox.staged_items(
             self._scope(namespace), WINDOW_STAGE
         ):
             return replace(
@@ -2273,7 +2440,9 @@ class WindowPipeline:
             if not self._stopped:
                 self._ensure_worker(ns, store)
 
-        store.batch_timer = loop.call_later(max(wait, 0.01), wake)
+        store.batch_timer = loop.call_later(
+            max(wait, 0.01), wake, context=background_admission_context()
+        )
 
     async def _drain_batch(self, ns: str, store: _Store, jobs: list[_Job]) -> None:
         for job in jobs:
@@ -2782,7 +2951,8 @@ class WindowPipeline:
             # The survivor intent is durable already; wake reconciliation after the forget hook
             # returns so it can become a job without holding the namespace write lock.
             task = asyncio.get_running_loop().create_task(
-                self._outbox.drain(self._scope(namespace))
+                self._outbox.drain(self._scope(namespace)),
+                context=background_admission_context(),
             )
             self._wake_tasks.add(task)
             task.add_done_callback(self._wake_tasks.discard)

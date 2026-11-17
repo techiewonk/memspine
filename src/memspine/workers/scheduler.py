@@ -25,6 +25,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 
 from memspine.observability.logging import get_logger
+from memspine.services.storage.background_admission import background_admission_context
 
 __all__ = ["SleepScheduler"]
 
@@ -52,7 +53,9 @@ class SleepScheduler:
     def start(self) -> None:
         if self.running:
             return  # idempotent: a second start() never spawns a second loop
-        self._task = asyncio.create_task(self._loop(), name="memspine-sleep-scheduler")
+        self._task = asyncio.create_task(
+            self._loop(), name="memspine-sleep-scheduler", context=background_admission_context()
+        )
 
     async def stop(self) -> None:
         """Cancel the loop and await its exit. Safe to call when never started."""

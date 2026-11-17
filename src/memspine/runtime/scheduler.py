@@ -41,6 +41,7 @@ from memspine.economy.slo import SloLedger
 from memspine.observability import tap
 from memspine.providers.shared import Lease, ResourceRegistry, resource_key, shared_registry
 from memspine.services.concurrency import Priority, current_priority, priority_scope
+from memspine.services.storage.background_admission import background_admission_context
 
 if TYPE_CHECKING:
     from memspine.config.schema.runtime import RuntimeConfig
@@ -207,7 +208,9 @@ class EncoderExecutor:
         if self._task is None or self._task.done() or self._loop is not loop:
             self._loop = loop
             self._wake = asyncio.Event()
-            self._task = loop.create_task(self._run(), name=f"encoder-{self.name}")
+            self._task = loop.create_task(
+                self._run(), name=f"encoder-{self.name}", context=background_admission_context()
+            )
 
     async def submit(self, texts: list[str], priority: Priority | None = None) -> list[list[float]]:
         if not texts:

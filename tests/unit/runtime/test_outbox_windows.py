@@ -261,6 +261,16 @@ async def test_async_mode_drains_after_each_write(
         assert len(await _facts(eng)) >= 6
         out = await ingest_windows.readiness(eng, "a", ("window",), timeout=10)
         assert out.status == "ready"
+        stats = eng.window_stats()
+        assert stats["facts_deposited"] >= 6 and stats["facts_deposit_errors"] == 0
+        with sqlite3.connect(tmp_path / "async.db") as connection:
+            effects = connection.execute(
+                "SELECT layer, state, artifact FROM outbox_effect"
+            ).fetchall()
+        assert any(
+            layer == "facts" and state == "complete" and artifact
+            for layer, state, artifact in effects
+        )
     finally:
         await eng.stop()
 

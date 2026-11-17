@@ -1561,22 +1561,30 @@ class Engine:
         if task is None or retryable_failure:
             task = asyncio.create_task(self._teardown_inner(), name="memspine-engine-teardown")
             self._teardown_task = task
-        try:
-            await asyncio.shield(task)
-        except asyncio.CancelledError:
-            current = asyncio.current_task()
-            if current is None or current.cancelling() == 0:
-                raise
-            # Stop is cancellation-safe: finish ordered cleanup before returning
-            # cancellation to the caller.
+        cancelled = False
+        while not task.done():
             try:
                 await asyncio.shield(task)
+            except asyncio.CancelledError:
+                current = asyncio.current_task()
+                if current is None or current.cancelling() == 0:
+                    # The inner task itself reached a cancelled terminal state.
+                    break
+                # Repeated caller cancellation must not detach the shared
+                # teardown task while it still owns provider or native work.
+                cancelled = True
+            except BaseException:
+                break
+        if cancelled:
+            try:
+                task.result()
             except BaseException as cleanup_error:
                 _log.error(
                     "engine.teardown_incomplete",
                     failures=[self._cleanup_error_detail(cleanup_error)],
                 )
-            raise
+            raise asyncio.CancelledError
+        task.result()
 
     async def _teardown_inner(self) -> None:
         self._provider_tearing_down = True

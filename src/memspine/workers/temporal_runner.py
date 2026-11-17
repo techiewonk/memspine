@@ -26,6 +26,7 @@ from memspine.clients.temporal import TemporalConnector, TemporalSpec
 from memspine.config.schema.providers import SqliteSettings
 from memspine.derive.pipeline.stages.context import Pipeline, PipelineContext
 from memspine.exceptions import ConfigError, MissingServiceError
+from memspine.services.storage.background_admission import background_admission_context
 from memspine.workers.step_journal import (
     CompletedStep,
     InputConflictError,
@@ -466,7 +467,7 @@ class TemporalRunner:
 
             runtime.register(coordinator, name="memspine.pipeline.activity")
             self._resonate = runtime
-            runtime.start()
+            background_admission_context().run(runtime.start)
 
             worker = Worker(
                 client,
@@ -476,7 +477,11 @@ class TemporalRunner:
                 max_concurrent_activities=self.max_concurrent_activities,
             )
             self._worker = worker
-            self._worker_task = asyncio.create_task(worker.run(), name="memspine-temporal-worker")
+            self._worker_task = asyncio.create_task(
+                worker.run(),
+                name="memspine-temporal-worker",
+                context=background_admission_context(),
+            )
             await asyncio.sleep(0)
             if self._worker_task.done():
                 with suppress(Exception):

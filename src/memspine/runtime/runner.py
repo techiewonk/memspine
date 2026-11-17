@@ -599,11 +599,15 @@ class InlineRunner:
         self._stopping = False
         return await self.drain()
 
+    def request_stop(self) -> None:
+        """Synchronously refuse new drain work before an owning caller awaits shutdown."""
+        self._stopping = True
+
     async def stop(self, deadline_s: float = 5.0) -> DrainReport:
         """Bounded drain (ER-10): let the offset in hand finish for up to ``deadline_s``, then give
         the job back (``release``: no attempt spent). Queued work stays in the outbox, so nothing
         is lost; the next ``start`` resumes at the watermark."""
-        self._stopping = True
+        self.request_stop()
         report = DrainReport(stopped=True)
         deadline = time.monotonic() + max(deadline_s, 0.0)
         while self._drain_lock.locked() and time.monotonic() < deadline:
@@ -639,6 +643,9 @@ class InlineRunner:
         report = DrainReport()
         async with self._drain_lock:
             for stage in self._handlers:
+                if self._stopping:
+                    report.stopped = True
+                    break
                 await self._drain_stage(scope, stage, report)
         if report.jobs or report.items:
             tap.event(
@@ -652,9 +659,18 @@ class InlineRunner:
         return report
 
     async def _drain_stage(self, scope: OwnerScope | None, stage: str, report: DrainReport) -> None:
+        if self._stopping:
+            report.stopped = True
+            return
         await self._reconcile_stage(scope, stage)
+        if self._stopping:
+            report.stopped = True
+            return
         if self._retry_holes_next:
             await self._retry_holes(scope, stage, report)
+        if self._stopping:
+            report.stopped = True
+            return
         # (scope, stage) keys that met a transient fence in this call: skipped until the next
         # drain, so one fenced scope never ends the drain for the others (RM-147).
         fenced: set[tuple[tuple[str, str, str], str]] = set()
@@ -668,8 +684,17 @@ class InlineRunner:
                 exclude=frozenset(fenced),
             )
             if claim is None:
+                if self._stopping:
+                    report.stopped = True
                 return
             self._current = claim
+            if self._stopping:
+                try:
+                    report.stopped = True
+                    report.released += await self._release(claim)
+                finally:
+                    self._current = None
+                return
             tap.event(
                 "runtime.outbox.claim",
                 job_id=claim.job.job_id,
@@ -721,6 +746,8 @@ class InlineRunner:
             return out
 
         for candidate, top in await self._io(behind):
+            if self._stopping:
+                return
             await self._io(self.book.enqueue, candidate, stage, top)
 
     async def _item(self, handler: StageHandler, scope: OwnerScope, stage: str, offset: int) -> Any:
@@ -1068,6 +1095,10 @@ class InlineRunner:
                 on_offset(offset)
             if not (await self._io(self.book.heartbeat, job.job_id, epoch, self.lease_ttl)).ok:
                 raise _Fenced
+            if self._stopping:
+                # Stop may arrive while the native heartbeat is in flight.
+                # Return the exact lease before starting a new item.
+                raise _Stop
             failed: dict[int, tuple[str, str | None]] = {}
             try:
                 await self._execute_item(handler, job, epoch, offset)
@@ -1112,12 +1143,16 @@ class InlineRunner:
         """Retry holes under a fresh durable lease, never as an unfenced callback."""
         handler = self._handlers[stage]
         for sc in self._scopes_with_holes(scope, stage):
+            if self._stopping:
+                return
             for hole in self.book.holes_to_retry(sc, stage):
                 if self._stopping:
                     return
                 report.hole_retries += 1
                 retry_stage = f"{stage}.hole.{hole.offset}"
                 await self._io(self.book.enqueue, sc, retry_stage, 0)
+                if self._stopping:
+                    return
                 claim = await self._io(
                     self.book.claim,
                     self.owner,
@@ -1127,7 +1162,10 @@ class InlineRunner:
                 )
                 if claim is None:
                     continue
+                self._current = claim
                 try:
+                    if self._stopping:
+                        raise _Stop
                     if not (
                         await self._io(
                             self.book.heartbeat,
@@ -1137,6 +1175,8 @@ class InlineRunner:
                         )
                     ).ok:
                         raise _Fenced
+                    if self._stopping:
+                        raise _Stop
                     await self._execute_item(
                         handler,
                         claim.job,
@@ -1147,6 +1187,10 @@ class InlineRunner:
                     )
                 except asyncio.CancelledError:
                     raise
+                except _Stop:
+                    report.stopped = True
+                    report.released += await self._release(claim)
+                    return
                 except _DeterministicFence as fence:
                     await self._io(
                         self.book.fail,
@@ -1220,6 +1264,8 @@ class InlineRunner:
                     await self._io(self.book.record_hole_result, sc, stage, hole.offset, True)
                     await self._prune_finished(sc, retry_stage)
                     report.hole_filled += 1
+                finally:
+                    self._current = None
 
     @staticmethod
     def _alert_hole(

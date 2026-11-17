@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
+import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -308,6 +309,155 @@ async def test_stop_releases_the_job_and_resumes_at_the_watermark(tmp_path: Path
     assert rec2.committed == [0, 1, 2] and again.depth() == 0
 
 
+@pytest.mark.parametrize("claim_result", ["lease", "none", "error"])
+async def test_stop_request_settles_native_claim_before_more_work(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, claim_result: str
+) -> None:
+    runner, rec = make_runner(file_engine(tmp_path))
+    handle = await runner.enqueue(SCOPE, "derive", {"n": 0})
+    entered, release = threading.Event(), threading.Event()
+    original_claim = runner.book.claim
+    calls = 0
+
+    def blocked_claim(*args: Any, **kwargs: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        entered.set()
+        assert release.wait(5)
+        if claim_result == "none":
+            return None
+        if claim_result == "error":
+            raise RuntimeError("native claim failed")
+        return original_claim(*args, **kwargs)
+
+    monkeypatch.setattr(runner.book, "claim", blocked_claim)
+    task = asyncio.create_task(runner.start())
+    try:
+        assert await asyncio.to_thread(entered.wait, 1)
+        runner.request_stop()
+        assert not task.done()
+        release.set()
+        if claim_result == "error":
+            with pytest.raises(RuntimeError, match="native claim failed"):
+                await asyncio.wait_for(task, 5)
+        else:
+            await asyncio.wait_for(task, 5)
+        assert calls == 1 and rec.prepared == [] and rec.committed == []
+        job = runner.job(handle.job_id)
+        assert job is not None and job.state == "queued" and job.attempts == 0
+        assert runner.book.progress(SCOPE, "derive").watermark == -1
+        monkeypatch.setattr(runner.book, "claim", original_claim)
+        await runner.start()
+        assert rec.committed == [0] and runner.depth() == 0
+    finally:
+        release.set()
+        await asyncio.gather(task, return_exceptions=True)
+        runner.close()
+
+
+async def test_stop_request_prevents_extra_claims_despite_later_enqueues(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner, rec = make_runner(file_engine(tmp_path))
+    await runner.enqueue(SCOPE, "derive", {"n": 0})
+    entered, release = threading.Event(), threading.Event()
+    original_claim = runner.book.claim
+    calls = 0
+
+    def blocked_claim(*args: Any, **kwargs: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        entered.set()
+        assert release.wait(5)
+        return original_claim(*args, **kwargs)
+
+    monkeypatch.setattr(runner.book, "claim", blocked_claim)
+    draining = asyncio.create_task(runner.start())
+    enqueues: list[asyncio.Task[Any]] = []
+    try:
+        assert await asyncio.to_thread(entered.wait, 1)
+        runner.request_stop()
+        enqueues = [
+            asyncio.create_task(runner.enqueue(SCOPE, "derive", {"n": n})) for n in (1, 2, 3)
+        ]
+        release.set()
+        await asyncio.wait_for(draining, 5)
+        await asyncio.gather(*enqueues)
+        assert calls == 1 and rec.prepared == []
+        monkeypatch.setattr(runner.book, "claim", original_claim)
+        await runner.start()
+        assert rec.committed == [0, 1, 2, 3]
+    finally:
+        release.set()
+        await asyncio.gather(draining, *enqueues, return_exceptions=True)
+        runner.close()
+
+
+async def test_stop_request_interrupts_reconciliation_before_enqueue(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner, rec = make_runner(file_engine(tmp_path))
+    runner.store.put_item(SCOPE, "derive", {"n": 0}, T0)  # item accepted before its job
+    entered, release = threading.Event(), threading.Event()
+    original_scopes = runner.store.item_scopes
+
+    def blocked_scopes(stage: str) -> Any:
+        entered.set()
+        assert release.wait(5)
+        return original_scopes(stage)
+
+    monkeypatch.setattr(runner.store, "item_scopes", blocked_scopes)
+    recovery = asyncio.create_task(runner.start())
+    try:
+        assert await asyncio.to_thread(entered.wait, 1)
+        runner.request_stop()
+        release.set()
+        report = await asyncio.wait_for(recovery, 5)
+        assert report.stopped and runner.store.jobs() == [] and rec.prepared == []
+        monkeypatch.setattr(runner.store, "item_scopes", original_scopes)
+        await runner.start()
+        assert rec.committed == [0]
+    finally:
+        release.set()
+        await asyncio.gather(recovery, return_exceptions=True)
+        runner.close()
+
+
+async def test_stop_during_native_heartbeat_releases_lease_before_handler(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner, rec = make_runner(file_engine(tmp_path))
+    handle = await runner.enqueue(SCOPE, "derive", {"n": 0})
+    entered, release = threading.Event(), threading.Event()
+    original_heartbeat = runner.book.heartbeat
+
+    def blocked_heartbeat(*args: Any, **kwargs: Any) -> Any:
+        entered.set()
+        assert release.wait(5)
+        return original_heartbeat(*args, **kwargs)
+
+    monkeypatch.setattr(runner.book, "heartbeat", blocked_heartbeat)
+    task = asyncio.create_task(runner.start())
+    try:
+        assert await asyncio.to_thread(entered.wait, 1)
+        runner.request_stop()
+        assert not task.done()
+        release.set()
+        report = await asyncio.wait_for(task, 5)
+        assert report.stopped and report.released == 1
+        assert report.items == 0 and rec.prepared == [] and rec.committed == []
+        assert runner.book.progress(SCOPE, "derive").watermark == -1
+        job = runner.job(handle.job_id)
+        assert job is not None and job.state == "queued" and job.attempts == 0
+        monkeypatch.setattr(runner.book, "heartbeat", original_heartbeat)
+        await runner.start()
+        assert rec.committed == [0] and runner.depth() == 0
+    finally:
+        release.set()
+        await asyncio.gather(task, return_exceptions=True)
+        runner.close()
+
+
 async def test_stop_after_a_checkpoint_does_not_repeat_finished_offsets(tmp_path: Path) -> None:
     runner, rec = make_runner(file_engine(tmp_path))
     for i in range(3):
@@ -558,6 +708,50 @@ async def test_a_failed_item_becomes_a_hole_and_is_retried_within_the_budget() -
     assert second.hole_retries == 1 and second.hole_filled == 1
     assert rec.committed == [0, 2, 1]
     assert runner.book.progress(SCOPE, "derive").complete
+
+
+async def test_stop_request_releases_claimed_hole_without_spending_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rec = Recorder()
+    rec.fail[0] = 1
+    runner, _ = make_runner(file_engine(tmp_path), rec=rec)
+    await runner.enqueue(SCOPE, "derive", {"n": 0})
+    assert (await runner.drain()).holes == 1
+    [before] = runner.book.progress(SCOPE, "derive").open_holes
+    entered, release = threading.Event(), threading.Event()
+    original_claim = runner.book.claim
+    calls = 0
+
+    def blocked_retry_claim(*args: Any, **kwargs: Any) -> Any:
+        nonlocal calls
+        if kwargs.get("stage") != "derive.hole.0":
+            return original_claim(*args, **kwargs)
+        calls += 1
+        entered.set()
+        assert release.wait(5)
+        return original_claim(*args, **kwargs)
+
+    monkeypatch.setattr(runner.book, "claim", blocked_retry_claim)
+    task = asyncio.create_task(runner.start())
+    try:
+        assert await asyncio.to_thread(entered.wait, 1)
+        runner.request_stop()
+        release.set()
+        report = await asyncio.wait_for(task, 5)
+        assert report.stopped and report.released == 1 and report.hole_filled == 0
+        assert calls == 1 and rec.committed == []
+        [after] = runner.book.progress(SCOPE, "derive").open_holes
+        assert after.offset == before.offset and after.attempts == before.attempts
+        [retry_job] = [job for job in runner.store.jobs() if job.stage == "derive.hole.0"]
+        assert retry_job.state == "queued" and retry_job.attempts == 0
+        monkeypatch.setattr(runner.book, "claim", original_claim)
+        resumed = await runner.start()
+        assert resumed.hole_filled == 1 and rec.committed == [0]
+    finally:
+        release.set()
+        await asyncio.gather(task, return_exceptions=True)
+        runner.close()
 
 
 async def test_a_hole_that_keeps_failing_stops_after_its_budget() -> None:

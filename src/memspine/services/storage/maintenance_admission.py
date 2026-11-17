@@ -45,6 +45,13 @@ def current_maintenance_token() -> MaintenanceAdmissionToken | None:
     return token if _OWNER.get() is asyncio.current_task() else None
 
 
+def _clear_background_admission() -> None:
+    """Clear copied holder bindings in a detached task's private Context."""
+    _CURRENT.set(None)
+    _OWNER.set(None)
+    _GRAPH_SQL_DELEGATION.set(None)
+
+
 def _lifecycle_key(token: MaintenanceAdmissionToken) -> tuple[str, str, str]:
     return token.deployment_id, token.holder_id, token.owner_nonce
 
