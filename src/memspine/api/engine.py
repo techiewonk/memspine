@@ -295,6 +295,15 @@ from memspine.services.storage.records_port import RecordsStore
 from memspine.services.vector.base import VectorHit, VectorStore
 from memspine.services.vector.projector import VectorProjector
 from memspine.store.claim_cardinality import record_group_of
+from memspine.store.entity_pin import (
+    PIN_INTENT_NEW_ID,
+    PIN_INTENT_WITNESS,
+    PinPreconditionError,
+    PinProjectionLag,
+    PinProof,
+    PinSecondaryDecisionChanged,
+    PinWitness,
+)
 from memspine.store.events import EventKind, EventLogMode, MemoryEvent
 from memspine.store.projections.projector import Projector
 from memspine.store.records import (
@@ -6680,6 +6689,12 @@ class Engine:
             snapshot.clear()
         event = await self._inherit_governance(event)
         relink = False
+        if event.kind is EventKind.WRITE:
+            # A rejected explicit binding must precede even the repair markers below.
+            incoming = MemoryRecord.model_validate(event.payload["record"])
+            await ingest_write._preflight_subject_pin(self, self._storage, incoming, "write")
+        base_event = event
+        generated_links = LINKS_KEY not in event.payload
         if self._entity_index is not None and event.kind is EventKind.WRITE:
             # RM-130: a deferred / raced entity of these names is folded into its unique match
             # first (an event), so it never splits the names' candidates for this write.
@@ -6689,19 +6704,78 @@ class Engine:
                 await self._append_and_project(marker)
             # RM-130: entity ids are minted here, once, into the event (never by a projector).
             event = await with_entity_links(
-                self._storage, event, self._entity_policy, projector=self._entity_index
+                self._storage,
+                event,
+                self._entity_policy,
+                projector=self._entity_index,
+                viewer_required=scope_guard.viewer_required(self),
             )
             relink = any(link.get("new") for link in event.payload.get(LINKS_KEY, ()))
+        initial_pin = PinProof.from_event(event, accepted=False)
         if event.kind is EventKind.WRITE:
             # Fail closed on an otherwise eligible claim pinned to an unavailable
             # registry before its canonical event can enter the ordered log.
             record_group_of(MemoryRecord.model_validate(event.payload["record"]))
         ephemeral = self._storage.mode is EventLogMode.EPHEMERAL
-        appended = (
-            await self._storage.append_ephemeral_records(event, fold_records)
-            if ephemeral
-            else await self._storage.append_event(event)
-        )
+        for pin_attempt in range(3):
+            try:
+                appended = (
+                    await self._storage.append_ephemeral_records(
+                        event,
+                        fold_records,
+                        self._entity_index.fold_ephemeral
+                        if self._entity_index is not None
+                        else None,
+                    )
+                    if ephemeral
+                    else await self._storage.append_event(event)
+                )
+                break
+            except PinSecondaryDecisionChanged as exc:
+                if pin_attempt == 2 or not generated_links or initial_pin is None:
+                    raise
+                # Re-read and re-prepare only fresh automatic links outside the
+                # native transaction. The subject identity and witness are fixed.
+                await catch_up(self._storage, list(self._projectors))
+                chosen = initial_pin.entity_id if initial_pin.mode == "new" else None
+                witness = None
+                if initial_pin.mode == "existing":
+                    assert (
+                        initial_pin.witness_id is not None
+                        and initial_pin.witness_version is not None
+                        and initial_pin.witness_digest is not None
+                        and initial_pin.witness_link_seq is not None
+                    )
+                    witness = PinWitness(
+                        initial_pin.witness_id,
+                        initial_pin.entity_id,
+                        initial_pin.witness_version,
+                        initial_pin.witness_digest,
+                        initial_pin.witness_link_seq,
+                    )
+                new_token = PIN_INTENT_NEW_ID.set(chosen)
+                witness_token = PIN_INTENT_WITNESS.set(witness)
+                try:
+                    refreshed = await with_entity_links(
+                        self._storage,
+                        base_event,
+                        self._entity_policy,
+                        projector=self._entity_index,
+                        viewer_required=scope_guard.viewer_required(self),
+                    )
+                finally:
+                    PIN_INTENT_WITNESS.reset(witness_token)
+                    PIN_INTENT_NEW_ID.reset(new_token)
+                if PinProof.from_event(refreshed, accepted=False) != initial_pin:
+                    raise PinPreconditionError("entity_ref subject decision changed") from exc
+                event = refreshed
+                relink = any(link.get("new") for link in event.payload.get(LINKS_KEY, ()))
+            except PinProjectionLag:
+                if pin_attempt == 2:
+                    raise
+                # A peer committed after preparation. Catch up outside the
+                # native transaction, then recheck the same immutable decision.
+                await catch_up(self._storage, list(self._projectors))
         if self._freshness_tracker is not None:  # O4-01b: the raw-turn seq the derived layers cover
             read_freshness.note_event(self._freshness_tracker, appended)
         if self._derive_sched is not None and event.kind is EventKind.WRITE:
@@ -6717,6 +6791,9 @@ class Engine:
         for projector in self._projectors:
             if projector.name == "records" and ephemeral:
                 continue  # already folded atomically with the volatile seq
+            if projector is self._entity_index and ephemeral:
+                self._entity_index.ephemeral_committed(appended)
+                continue  # same transaction as the ephemeral record fold
             try:
                 await projector.apply(appended)
             except EntityIndexProjectionIncomplete:

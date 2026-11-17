@@ -52,18 +52,17 @@ from typing import Any, Protocol, cast
 
 import fastuuid
 
-from memspine.exceptions import StorageError
+from memspine.exceptions import ConflictError, StorageError
 from memspine.memories.associative import entity_cache
 from memspine.memories.associative.entities import (
-    ENTITY_REF_TAG,
     EntityPolicy,
     canonical_entity,
     match_key,
     name_fingerprint,
     new_entity_id,
-    parse_entity_node,
     record_entity_names,
     record_name_types,
+    subject_pin,
     types_compatible,
 )
 from memspine.services.storage.entity_index_tables import (
@@ -76,10 +75,24 @@ from memspine.services.storage.records_port import (
     EntityIndexEffects,
     EntityIndexProjectionView,
 )
+from memspine.store.entity_pin import (
+    PIN_INTENT_NEW_ID,
+    PIN_INTENT_WITNESS,
+    PIN_PROOF_KEY,
+    PinPreconditionError,
+    PinProof,
+    PinWitness,
+    multi_party_record,
+    parse_entity_node,
+    record_digest,
+)
+from memspine.store.entity_resolution import match_index, representative
 from memspine.store.events import EventKind, MemoryEvent, fingerprint_payload
 from memspine.store.projections.projector import Projector
 from memspine.store.records import MemoryRecord, RecordStatus
 from memspine.trust.erasure import LINKS_KEY
+from memspine.trust.privacy import current_principal
+from memspine.trust.visibility import visible_to
 
 __all__ = [
     "ALIAS_MARKER",
@@ -92,6 +105,7 @@ __all__ = [
     "EntityIndexProjector",
     "NameEvictionListener",
     "alias_event",
+    "capture_pin_witness",
     "entity_link_event",
     "entity_names",
     "entity_status",
@@ -102,6 +116,7 @@ __all__ = [
     "relink_events",
     "resolve_record_links",
     "scrub_alias_marker",
+    "validate_subject_pin",
     "with_entity_links",
 ]
 
@@ -139,8 +154,6 @@ _INDEX_KINDS = (
     EventKind.DECAY_TRANSITION,
     EventKind.REGISTRY_ERASURE_FENCE,
 )
-#: Merge chains followed to a group representative (a cycle or deeper chain stops there).
-_MAX_CHAIN = 16
 #: RM-154: the row kind of the name-removal signal. One row per (namespace, projector
 #: instance): ``key`` is the instance, ``data.count`` its removals in the namespace so far. A
 #: KNOWN cursor of another process sees the count change and reads the namespace again. Each
@@ -286,15 +299,7 @@ async def index_watermark(
 async def _representative(
     store: EntityIndexStore, namespace: str, entity_id: str, *, through_seq: int | None = None
 ) -> str:
-    current = entity_id
-    for _ in range(_MAX_CHAIN):
-        kept = await store.select(namespace, "merge", ref=current)
-        if through_seq is not None:
-            kept = [row for row in kept if row.seq <= through_seq]
-        if not kept:
-            return current
-        current = kept[0].entity_id
-    return current
+    return await representative(store.select, namespace, entity_id, through_seq=through_seq)
 
 
 async def _entity_row(
@@ -311,10 +316,11 @@ def _new_link(
     basis: str,
     candidates: Iterable[str] = (),
     status: str = "provisional",
+    entity_id: str | None = None,
 ) -> dict[str, Any]:
     return {
         "name_fp": name_fingerprint(name),
-        "entity_id": new_entity_id(namespace),
+        "entity_id": entity_id if entity_id is not None else new_entity_id(namespace),
         "new": True,
         "basis": basis,
         "status": status,
@@ -333,23 +339,22 @@ async def _resolve_one(
     pin: str | None,
 ) -> dict[str, Any]:
     if pin == "new":
-        return _new_link(namespace, name, etype, "explicit", status="confirmed")
+        chosen = PIN_INTENT_NEW_ID.get()
+        if chosen is not None:
+            parsed = parse_entity_node(chosen)
+            if parsed is None or parsed[0] != namespace:
+                raise PinPreconditionError("invalid entity pin precondition")
+        return _new_link(namespace, name, etype, "explicit", status="confirmed", entity_id=chosen)
     if pin is not None:
-        parsed = parse_entity_node(pin)
-        if (
-            parsed is not None
-            and parsed[0] == namespace
-            and await _entity_row(store, namespace, pin)
-        ):
-            return {
-                "name_fp": name_fingerprint(name),
-                "entity_id": pin,
-                "new": False,
-                "basis": "explicit",
-                "status": "confirmed",
-                "type": etype,
-                "candidates": [],
-            }
+        return {
+            "name_fp": name_fingerprint(name),
+            "entity_id": pin,
+            "new": False,
+            "basis": "explicit",
+            "status": "confirmed",
+            "type": etype,
+            "candidates": [],
+        }
     if not complete:
         return _new_link(namespace, name, etype, "deferred")
     outcome, entity_id, candidates = await _match(store, namespace, name, etype)
@@ -398,32 +403,121 @@ async def _match(
     placeholder to join when there is one). ``before_seq`` counts only name rows projected
     before it (the index as a write at that sequence saw it); ``exclude`` drops that entity's
     own group (the resolution pass asks what an entity should have linked to)."""
-    rows = await store.select(namespace, "name", key=name)
-    if before_seq is not None:
-        rows = [r for r in rows if r.seq < before_seq]
-    groups: dict[str, EntityIndexRow] = {}
-    for entity in dict.fromkeys(r.entity_id for r in rows):
-        rep = await _representative(
-            store, namespace, entity, through_seq=before_seq - 1 if before_seq is not None else None
-        )
-        if exclude is not None and rep == exclude:
-            continue
-        row = await _entity_row(store, namespace, rep)
-        if row is not None and (before_seq is None or row.seq < before_seq):
-            groups.setdefault(rep, row)
-    if not groups:
-        return "none", None, []
-    compatible = {
-        eid: row for eid, row in groups.items() if types_compatible(row.data.get("type"), etype)
-    }
-    if not compatible:
-        return "type_clash", None, sorted(groups)
-    real = sorted(e for e, r in compatible.items() if r.data.get("basis") != "ambiguous")
-    placeholders = sorted(e for e, r in compatible.items() if r.data.get("basis") == "ambiguous")
-    if len(real) <= 1:
-        # exactly one real candidate (or only the name's placeholder left): a unique-name link
-        return "unique", real[0] if real else placeholders[0], []
-    return "ambiguous", placeholders[0] if placeholders else None, real
+    decision = await match_index(
+        store.select, namespace, name, etype, before_seq=before_seq, exclude=exclude
+    )
+    return decision.outcome, decision.selected_id, list(decision.candidates)
+
+
+async def validate_subject_pin(
+    storage: Any,
+    record: MemoryRecord,
+    policy: EntityPolicy | None,
+    *,
+    viewer_required: bool = False,
+) -> str | None:
+    """Validate a subject pin against the current live index before a WRITE side effect."""
+    pin = subject_pin(record, policy)
+    if pin is None:
+        return None
+    assert policy is not None
+    if viewer_required and current_principal() is None:
+        list_records = getattr(storage, "list_records", None)
+        if not callable(list_records) or any(
+            multi_party_record(other) for other in await list_records(record.namespace)
+        ):
+            raise _pin_conflict("no such entity in namespace")
+    store = _store(storage)
+    subject = canonical_entity(record.entity or "")
+    kept = await store.select(record.namespace, "link", key=record.record_id)
+    kept_row = next((row for row in kept if row.ref == name_fingerprint(subject)), None)
+    kept_subject = kept_row.entity_id if kept_row is not None else None
+    if kept_row is not None:
+        get_previous = getattr(storage, "get_record", None)
+        previous = await get_previous(record.record_id) if callable(get_previous) else None
+        if pin == "new":
+            if (
+                previous is None
+                or previous.namespace != record.namespace
+                or subject_pin(previous, policy) != "new"
+            ):
+                raise _pin_conflict("entity_ref conflicts with the existing subject link")
+        elif kept_subject != pin:
+            raise _pin_conflict("entity_ref conflicts with the existing subject link")
+        if kept_row.data.get("basis") == "explicit":
+            if (
+                previous is None
+                or canonical_entity(previous.entity or "") != subject
+                or record_name_types(previous, [subject])[subject]
+                != record_name_types(record, [subject])[subject]
+                or previous.memory_type != record.memory_type
+                or previous.source.principal != record.source.principal
+                or subject_pin(previous, policy) != pin
+            ):
+                raise _pin_conflict("entity_ref conflicts with the existing subject link")
+            return pin
+    if record.status is not RecordStatus.ACTIVATED or record.quarantined:
+        raise _pin_conflict("entity_ref needs an eligible subject entity")
+    if pin == "new":
+        return pin
+    row = await _entity_row(store, record.namespace, pin)
+    if row is None:
+        raise _pin_conflict("no such entity in namespace")
+    await _pin_witness(storage, store, record, pin)
+    requested_type = record_name_types(record, [subject])[subject]
+    if not types_compatible(row.data.get("type"), requested_type):
+        raise _pin_conflict("entity_ref type conflicts with the existing entity")
+    return pin
+
+
+def _pin_conflict(message: str) -> ConflictError:
+    return (
+        PinPreconditionError(message)
+        if PIN_INTENT_WITNESS.get() is not None or PIN_INTENT_NEW_ID.get() is not None
+        else ConflictError(message)
+    )
+
+
+async def _pin_witness(
+    storage: Any, store: EntityIndexStore, record: MemoryRecord, pin: str
+) -> PinWitness:
+    viewer = current_principal()
+    expected = PIN_INTENT_WITNESS.get()
+    links = await store.select(record.namespace, "link", entity_id=pin)
+    get_record = getattr(storage, "get_record", None)
+    if not callable(get_record):
+        raise ConflictError("no such entity in namespace")
+    for link in links:
+        backing = await get_record(link.key)
+        if (
+            backing is not None
+            and backing.namespace == record.namespace
+            and backing.status is RecordStatus.ACTIVATED
+            and not backing.quarantined
+            and (viewer is None or visible_to(backing, viewer))
+        ):
+            witness = PinWitness(
+                backing.record_id, pin, backing.version, record_digest(backing), link.seq
+            )
+            if expected is None or expected == witness:
+                return witness
+    if expected is not None:
+        raise PinPreconditionError("no such entity in namespace")
+    raise ConflictError("no such entity in namespace")
+
+
+async def capture_pin_witness(
+    storage: Any,
+    record: MemoryRecord,
+    policy: EntityPolicy | None,
+    *,
+    viewer_required: bool = False,
+) -> PinWitness | None:
+    """Persist the pre-submit target choice of an accepted intake intent."""
+    pin = await validate_subject_pin(storage, record, policy, viewer_required=viewer_required)
+    if pin is None or pin == "new":
+        return None
+    return await _pin_witness(storage, _store(storage), record, pin)
 
 
 async def resolve_record_links(
@@ -432,11 +526,13 @@ async def resolve_record_links(
     policy: EntityPolicy,
     *,
     projector: EntityIndexProjector | None = None,
+    viewer_required: bool = False,
 ) -> list[dict[str, Any]]:
     """The entity links of one record about to be written (ids minted here, once).
 
     ``projector``: this process's index projector, which catches the namespace up before the
     uniqueness check (without one, any pending event of the namespace defers the links)."""
+    pin = await validate_subject_pin(storage, record, policy, viewer_required=viewer_required)
     if record.trust <= 0:
         return []
     names = record_entity_names(record, policy)
@@ -446,10 +542,6 @@ async def resolve_record_links(
     complete = await _index_complete(storage, record.namespace, projector)
     types = record_name_types(record, names)
     subject = canonical_entity(record.entity or "")
-    pin = next(
-        (t[len(ENTITY_REF_TAG) :].strip() for t in record.tags if t.startswith(ENTITY_REF_TAG)),
-        None,
-    )
     # A re-written record (an update of the same record id) keeps the links it already has.
     kept = {r.ref: r for r in await store.select(record.namespace, "link", key=record.record_id)}
     return [
@@ -469,7 +561,7 @@ async def resolve_record_links(
             name,
             types.get(name),
             complete=complete,
-            pin=pin if name == subject and pin else None,
+            pin=pin if name == subject else None,
         )
         for name in names
     ]
@@ -481,6 +573,7 @@ async def with_entity_links(
     policy: EntityPolicy | None,
     *,
     projector: EntityIndexProjector | None = None,
+    viewer_required: bool = False,
 ) -> MemoryEvent:
     """The WRITE ``event`` with its ``entity_links`` resolved (unchanged when there are none,
     when the policy is off, or when the event already carries links: a re-delivered effect)."""
@@ -490,10 +583,47 @@ async def with_entity_links(
     if not isinstance(raw, dict):
         return event
     record = MemoryRecord.model_validate(raw)
-    links = await resolve_record_links(storage, record, policy, projector=projector)
+    links = await resolve_record_links(
+        storage, record, policy, projector=projector, viewer_required=viewer_required
+    )
     if not links:
         return event
     payload = {**event.payload, LINKS_KEY: links}
+    pin = subject_pin(record, policy)
+    subject = canonical_entity(record.entity or "")
+    subject_fp = name_fingerprint(subject)
+    subject_link = next((link for link in links if link["name_fp"] == subject_fp), None)
+    if subject_link is not None:
+        store = _store(storage)
+        kept = await store.select(record.namespace, "link", key=record.record_id)
+        prior_link = next((row for row in kept if row.ref == subject_fp), None)
+        previous = await storage.get_record(record.record_id) if prior_link is not None else None
+        explicit_before = prior_link is not None and prior_link.data.get("basis") == "explicit"
+        mode = "preserve" if explicit_before else "new" if pin == "new" else "existing"
+        if explicit_before or pin is not None:
+            captured = None
+            if mode == "existing":
+                assert pin is not None
+                captured = await _pin_witness(storage, store, record, pin)
+            proof = PinProof(
+                mode=mode,  # type: ignore[arg-type]
+                namespace=record.namespace,
+                record_id=record.record_id,
+                subject_fp=subject_fp,
+                subject_type=record_name_types(record, [subject])[subject],
+                entity_id=str(subject_link["entity_id"]),
+                input_digest=record_digest(record),
+                viewer=current_principal(),
+                viewer_required=viewer_required,
+                witness_id=captured.record_id if captured is not None else None,
+                witness_version=captured.version if captured is not None else None,
+                witness_digest=captured.digest if captured is not None else None,
+                witness_link_seq=captured.link_seq if captured is not None else None,
+                previous_digest=record_digest(previous)
+                if previous is not None and mode == "preserve"
+                else None,
+            )
+            payload[PIN_PROOF_KEY] = proof.to_payload()
     return event.model_copy(
         update={"payload": payload, "fingerprint": fingerprint_payload(payload)}
     )
@@ -786,6 +916,24 @@ class EntityIndexProjector(Projector):
         """Route catch-up through the same canonical ordered storage door as direct apply."""
         await self.apply(event)
 
+    async def fold_ephemeral(
+        self, view: EntityIndexProjectionView, events: Sequence[MemoryEvent]
+    ) -> EntityIndexEffects:
+        """Retry-pure fold inside the records store's ephemeral native transaction."""
+        reducer = _EntityIndexReducer(view, self.instance)
+        for event in events:
+            await reducer._project(event)
+        return reducer.effects()
+
+    def ephemeral_committed(self, event: MemoryEvent) -> None:
+        """Notify local readers after the records and entity fold both committed."""
+        assert event.seq is not None
+        self.applied = max(self.applied, event.seq)
+        self.mark_scanned(event.namespace, event.seq)
+        entity_cache.invalidate(self._storage, event.namespace)
+        for listener in list(self._listeners):
+            listener.evict(event.namespace, None)
+
     async def _project(self, event: MemoryEvent) -> None:
         if event.kind is EventKind.WRITE:
             await self._write(event)
@@ -810,6 +958,20 @@ class EntityIndexProjector(Projector):
         if not isinstance(raw, dict):
             return
         record = MemoryRecord.model_validate(raw)
+        if PIN_PROOF_KEY in event.payload and not event.payload.get("redacted"):
+            proof = PinProof.from_event(event, accepted=True)
+            if proof is None:
+                raise StorageError("invalid accepted entity pin")
+            proof.check_event(event)
+            if proof.mode == "preserve":
+                prior_links = await self.store.select(
+                    record.namespace, "link", key=record.record_id, ref=proof.subject_fp
+                )
+                if not any(
+                    row.entity_id == proof.entity_id and row.data.get("basis") == "explicit"
+                    for row in prior_links
+                ):
+                    raise StorageError("accepted entity pin has no prior binding")
         ns, seq = record.namespace, int(event.seq or 0)
         store = self.store
         envelope = record.fingerprint.envelope

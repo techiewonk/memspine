@@ -58,6 +58,7 @@ class SQLiteStorage(SqlStorage):
         """Bring the schema to head: Alembic for file-backed databases (the real
         migration path), ``create_all`` only for ``:memory:`` engines, which a
         separate migration connection cannot reach."""
+        await self._guard_event_log_mode_before_start()
         if self._sqlite.is_memory:
             from memspine.services.storage.outbox_tables import outbox_metadata
 

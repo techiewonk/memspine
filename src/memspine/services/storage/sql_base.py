@@ -22,7 +22,7 @@ import asyncio
 import json
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 import orjson
 import zstandard
@@ -94,6 +94,19 @@ from memspine.services.storage.sqlite.schema import (
 )
 from memspine.store import lineage as lineage_store
 from memspine.store.claim_cardinality import group_key, record_group_of
+from memspine.store.entity_pin import (
+    PinPreconditionError,
+    PinProjectionLag,
+    PinProof,
+    checked_pin_links,
+    multi_party_record,
+    needs_pin_proof,
+    seal_event,
+    verify_current_pin,
+    verify_fresh_secondary_decision,
+    verify_secondary_continuity,
+)
+from memspine.store.entity_resolution import IncompleteEntityDecision, match_index
 from memspine.store.events import EventKind, EventLogMode, MemoryEvent, canonical_payload
 from memspine.store.record_event_ids import affected_record_ids, validate_record_event_shape
 from memspine.store.records import MemoryRecord
@@ -110,6 +123,7 @@ from memspine.store.semantic_cap import (
     validate_semantic_cap_marker,
 )
 from memspine.trust.erasure import redact_record, scrub_partition_nodes
+from memspine.trust.privacy import current_principal
 
 if TYPE_CHECKING:
     from memspine.schemas.durable.common import OwnerScope
@@ -152,6 +166,14 @@ def _ephemeral_record_event(event: MemoryEvent) -> bool:
         event.kind is EventKind.MARKER
         and event.payload.get("marker") in {"erasure_manifest", "erasure_release"}
     )
+
+
+def _ephemeral_entity_event(event: MemoryEvent) -> bool:
+    return event.kind is EventKind.MARKER and event.payload.get("marker") in {
+        "entity_index.merge",
+        "entity_index.alias",
+        "entity_index.link",
+    }
 
 
 def _append_erased_ids(event: MemoryEvent) -> tuple[str, ...]:
@@ -413,9 +435,10 @@ class SqlStorage(ServiceAdapter):
         self._mode = mode
         self._compress = compress
         self._started = False
-        # Ephemeral mode (D-45): monotonic seq + projector offsets live purely
-        # in memory — persisting either would poison a later full/rolling run
-        # on the same database with high-water marks no event backs.
+        # Ephemeral events have no retained history. Their current-state seq is
+        # durable in records_projection_state across processes and reopen;
+        # unrelated projector offsets remain volatile. Mode changes require
+        # explicit migration rather than silently reusing these cursors.
         self._ephemeral_seq = 0
         self._ephemeral_records_lock = asyncio.Lock()
         self._ephemeral_offsets: dict[str, int] = {}
@@ -451,6 +474,41 @@ class SqlStorage(ServiceAdapter):
 
     async def start(self) -> None:  # pragma: no cover - overridden
         raise NotImplementedError
+
+    async def _guard_event_log_mode_before_start(self) -> None:
+        """Refuse incompatible retained/ephemeral state before schema migration mutates it."""
+        async with self._client.engine.connect() as conn:
+            present = await conn.run_sync(
+                lambda sync: all(
+                    inspect(sync).has_table(name)
+                    for name in (
+                        "memory_events",
+                        "records_projection_state",
+                        "projector_offsets",
+                    )
+                )
+            )
+            if not present:  # a fresh or incomplete schema follows normal bootstrap
+                return
+            head = int(await conn.scalar(select(func.max(memory_events.c.seq))) or 0)
+            cursor = int(
+                await conn.scalar(
+                    select(records_projection_state.c.cursor).where(
+                        records_projection_state.c.id == 1
+                    )
+                )
+                or 0
+            )
+            records_offset = await conn.scalar(
+                select(projector_offsets.c.last_seq).where(
+                    projector_offsets.c.projector_name == "records"
+                )
+            )
+            if self._mode is EventLogMode.EPHEMERAL:
+                if head > 0 or int(records_offset or 0) > 0:
+                    raise StorageError("retained event history cannot start in ephemeral mode")
+            elif cursor > head and (records_offset is None or int(records_offset) != cursor):
+                raise StorageError("ephemeral current state cannot start in retained log mode")
 
     @property
     def manifest(self) -> CapabilityManifest:  # pragma: no cover - overridden
@@ -658,6 +716,153 @@ class SqlStorage(ServiceAdapter):
             stmt = self._insert(record_append_erasure_fence).values(record_id=erased_id)
             await conn.execute(stmt.on_conflict_do_nothing(index_elements=["record_id"]))
 
+    async def _guard_pin_on(self, conn: AsyncConnection, event: MemoryEvent) -> MemoryEvent:
+        """Certify one pin under the existing source/entity/records write transaction."""
+        if not needs_pin_proof(event):
+            if event.payload.get("entity_pin_precondition") is not None:
+                raise PinPreconditionError("invalid entity pin precondition")
+            return event
+        proof = PinProof.from_event(event, accepted=False)
+        if proof is None:
+            raise PinPreconditionError("invalid entity pin precondition")
+        incoming = proof.check_event(event)
+        if self._mode is not EventLogMode.EPHEMERAL:
+            head = int(await conn.scalar(select(func.max(memory_events.c.seq))) or 0)
+            records_cursor = int(
+                await conn.scalar(
+                    select(records_projection_state.c.cursor).where(
+                        records_projection_state.c.id == 1
+                    )
+                )
+                or 0
+            )
+            entity_cursor = int(
+                await conn.scalar(
+                    select(entity_index_namespaces.c.cursor).where(
+                        entity_index_namespaces.c.namespace == proof.namespace
+                    )
+                )
+                or 0
+            )
+            if records_cursor < head or entity_cursor < head:
+                raise PinProjectionLag("entity pin needs a current certified projection")
+        if proof.viewer_required and proof.viewer is None:
+            scoped = (
+                await conn.execute(
+                    select(memory_records).where(memory_records.c.namespace == proof.namespace)
+                )
+            ).all()
+            if any(multi_party_record(self._row_to_record(row._mapping)) for row in scoped):
+                raise PinPreconditionError("no such entity in namespace")
+
+        async def current_record(record_id: str | None) -> MemoryRecord | None:
+            if record_id is None:
+                return None
+            row = (
+                await conn.execute(
+                    select(memory_records).where(memory_records.c.record_id == record_id)
+                )
+            ).first()
+            return self._row_to_record(row._mapping) if row is not None else None
+
+        previous = await current_record(proof.record_id)
+        previous_link = (
+            await conn.execute(
+                select(entity_index_table).where(
+                    entity_index_table.c.namespace == proof.namespace,
+                    entity_index_table.c.kind == "link",
+                    entity_index_table.c.key == proof.record_id,
+                    entity_index_table.c.ref == proof.subject_fp,
+                )
+            )
+        ).first()
+        previous_basis = (
+            json.loads(previous_link.data).get("basis") if previous_link is not None else None
+        )
+        entity_row = (
+            await conn.execute(
+                select(entity_index_table).where(
+                    entity_index_table.c.namespace == proof.namespace,
+                    entity_index_table.c.kind == "entity",
+                    entity_index_table.c.key == proof.entity_id,
+                )
+            )
+        ).first()
+        witness = await current_record(proof.witness_id)
+        witness_link = (
+            (
+                await conn.execute(
+                    select(entity_index_table).where(
+                        entity_index_table.c.namespace == proof.namespace,
+                        entity_index_table.c.kind == "link",
+                        entity_index_table.c.key == proof.witness_id,
+                        entity_index_table.c.entity_id == proof.entity_id,
+                    )
+                )
+            ).first()
+            if proof.witness_id is not None
+            else None
+        )
+        if proof.witness_id is not None:
+            fenced = await conn.scalar(
+                select(record_append_erasure_fence.c.record_id).where(
+                    record_append_erasure_fence.c.record_id == proof.witness_id
+                )
+            )
+            if fenced is not None:
+                raise PinPreconditionError("no such entity in namespace")
+        verify_current_pin(
+            proof,
+            incoming,
+            principal=current_principal(),
+            previous=previous,
+            previous_entity=previous_link.entity_id if previous_link is not None else None,
+            previous_basis=previous_basis,
+            target_exists=entity_row is not None,
+            target_type=json.loads(entity_row.data).get("type") if entity_row is not None else None,
+            witness=witness,
+            witness_entity=witness_link.entity_id if witness_link is not None else None,
+            witness_link_seq=int(witness_link.seq) if witness_link is not None else None,
+        )
+        index = cast(SqlEntityIndexStore, self.entity_index_store())
+
+        async def select_rows(
+            namespace: str, kind: str, *, key: str | None = None, ref: str | None = None
+        ) -> list[EntityIndexRow]:
+            return await index.select_on(conn, namespace, kind, key=key, ref=ref)
+
+        for name, link in checked_pin_links(
+            incoming, event.payload.get("entity_links"), proof.subject_fp
+        ):
+            if link["name_fp"] == proof.subject_fp:
+                continue
+            prior_rows = await select_rows(
+                proof.namespace, "link", key=proof.record_id, ref=link["name_fp"]
+            )
+            if len(prior_rows) > 1:
+                raise PinPreconditionError("entity pin has inconsistent secondary links")
+            target_rows = await select_rows(proof.namespace, "entity", key=link["entity_id"])
+            if prior_rows:
+                verify_secondary_continuity(
+                    link,
+                    name_fp=link["name_fp"],
+                    previous=previous,
+                    prior_entity_id=prior_rows[0].entity_id,
+                    prior_data=prior_rows[0].data,
+                    incoming=incoming,
+                    target_exists=bool(target_rows),
+                    target_type=target_rows[0].data.get("type") if target_rows else None,
+                )
+                continue
+            try:
+                decision = await match_index(
+                    select_rows, proof.namespace, name, link["type"], strict=True
+                )
+            except IncompleteEntityDecision as exc:
+                raise PinProjectionLag("entity pin needs a complete current decision") from exc
+            verify_fresh_secondary_decision(link, decision, target_exists=bool(target_rows))
+        return seal_event(event, proof)
+
     async def append_event(self, event: MemoryEvent) -> MemoryEvent:
         from memspine.store.registry_evidence import registry_control_marker
 
@@ -669,22 +874,29 @@ class SqlStorage(ServiceAdapter):
             raise StorageError("event already has a seq — events pass the write door once")
 
         if self._mode is EventLogMode.EPHEMERAL:
-            if _ephemeral_record_event(event):
+            if _ephemeral_record_event(event) or _ephemeral_entity_event(event):
                 raise StorageError(
-                    "record-affecting ephemeral events require append_ephemeral_records"
+                    "record or entity-affecting ephemeral events require append_ephemeral_records"
                 )
             async with self._ephemeral_records_lock:
-                self._ephemeral_seq += 1
-                return event.model_copy(update={"seq": self._ephemeral_seq})
+                async with self._client.engine.begin() as conn:
+                    await self._source_then_entity_lock(conn, None)
+                    await self._guard_event_append(conn)
+                    await self._records_writer_lock(conn)
+                    seq = await self._ephemeral_next_seq_on(conn)
+                self._ephemeral_seq = seq
+                return event.model_copy(update={"seq": seq})
 
-        stmt = self._event_insert(event)
         # Both dialects return the generated identity via RETURNING (Postgres
         # natively; SQLite via SQLAlchemy's rowid fetch) in inserted_primary_key.
         async with self._client.engine.begin() as conn:
             await self._source_then_entity_lock(conn, None)
             await self._guard_event_append(conn)
+            if needs_pin_proof(event):
+                await self._entity_lock(conn, event.namespace)
             await self._record_append_fence_on(conn, event)
-            result = await conn.execute(stmt)
+            event = await self._guard_pin_on(conn, event)
+            result = await conn.execute(self._event_insert(event))
         pk = result.inserted_primary_key
         if pk is None:
             raise StorageError("insert into memory_events returned no primary key")
@@ -1425,14 +1637,94 @@ class SqlStorage(ServiceAdapter):
             await fold_neutral_marker(int(seq[0]))
             return event.model_copy(update={"seq": int(seq[0])})
 
-    async def _append_replayed_event(self, event: MemoryEvent) -> MemoryEvent:
-        """Private fresh-target door for ordered canonical log transfer by ReplayBuilder.
+    async def _append_replayed_event(
+        self,
+        source: SqlStorage | MemoryEvent,
+        source_seq: int | None = None,
+        *,
+        event_id: str | None = None,
+        namespace: str | None = None,
+        kind: EventKind | None = None,
+        fingerprint: str | None = None,
+        scrub_erased: set[str] | None = None,
+    ) -> MemoryEvent:
+        """Transfer an actual canonical source row; never accept a supplied historical event.
 
-        Replay copies validated historical events before projecting any source rows,
-        so a new-contribution source check cannot run here. Generic append remains
-        closed to name-bearing markers and erasure fences.
+        A replayed WRITE may predate native pin seals, so only the storage-owned
+        source reader can grant this path. Privacy scrubbing remains limited to
+        marker payloads and cannot alter a WRITE binding.
         """
-        if event.seq is not None or self._mode is EventLogMode.EPHEMERAL:
+        from memspine.store.events import fingerprint_payload
+        from memspine.store.registry_evidence import scrub_registry_marker
+
+        if (
+            not isinstance(source, SqlStorage)
+            or source is self
+            or source_seq is None
+            or source_seq <= 0
+            or not event_id
+            or not namespace
+            or kind is None
+            or not fingerprint
+        ):
+            raise StorageError("replay requires a canonical source event")
+        fetched = await source.read_events(after_seq=source_seq - 1, limit=1)
+        if not fetched or fetched[0].seq != source_seq:
+            raise StorageError("canonical replay source sequence is unavailable")
+        original = fetched[0]
+        if (
+            original.event_id != event_id
+            or original.namespace != namespace
+            or original.kind is not kind
+            or original.fingerprint != fingerprint
+        ):
+            raise StorageError("canonical replay source identity changed")
+        if not original.payload.get("redacted") and original.fingerprint != fingerprint_payload(
+            original.payload
+        ):
+            raise StorageError("canonical replay source fingerprint differs")
+        if (
+            original.kind is EventKind.WRITE
+            and not original.payload.get("redacted")
+            and needs_pin_proof(original)
+            and original.payload.get("entity_pin_precondition") is not None
+        ):
+            proof = PinProof.from_event(original, accepted=True)
+            if proof is None:
+                raise StorageError("canonical replay pin seal is missing")
+            proof.check_event(original)
+        if original.kind is EventKind.WRITE and original.payload.get("redacted"):
+            snapshot = original.payload.get("record")
+            if not isinstance(snapshot, dict):
+                raise StorageError("canonical redacted WRITE is malformed")
+            record_id = snapshot.get("record_id")
+            if (
+                not isinstance(record_id, str)
+                or snapshot.get("namespace") != original.namespace
+                or snapshot.get("entity") is not None
+                or snapshot.get("tags") != []
+                or original.payload.get("entity_links", []) != []
+            ):
+                raise StorageError("canonical redacted WRITE is malformed")
+            async with source._client.engine.connect() as source_conn:
+                fenced = await source_conn.scalar(
+                    select(record_append_erasure_fence.c.record_id).where(
+                        record_append_erasure_fence.c.record_id == record_id
+                    )
+                )
+            if fenced is None:
+                raise StorageError("canonical redacted WRITE lacks an erasure fence")
+            if original.payload.get("entity_pin_precondition") is not None:
+                proof = PinProof.from_event(original, accepted=True)
+                if proof is None or proof.record_id != record_id or proof.namespace != namespace:
+                    raise StorageError("canonical redacted pin seal is malformed")
+        payload = dict(original.payload)
+        if scrub_erased:
+            if original.kind is not EventKind.MARKER:
+                raise StorageError("replay marker scrub cannot change a WRITE")
+            scrub_registry_marker(payload, scrub_erased)
+        event = original.model_copy(update={"seq": None, "payload": payload})
+        if self._mode is EventLogMode.EPHEMERAL:
             raise StorageError("replay requires a fresh event and persisted target log")
         async with self._client.engine.begin() as conn:
             await self._source_then_entity_lock(conn, None)
@@ -1477,13 +1769,15 @@ class SqlStorage(ServiceAdapter):
             raise StorageError("registry control events require their guarded append door")
         if self._mode is EventLogMode.EPHEMERAL:
             raise StorageError("append-plus-outbox needs a persisted event log (not ephemeral)")
-        stmt = self._event_insert(event)
         offsets: list[int] = []
         async with self._client.engine.begin() as conn:
             await self._source_then_entity_lock(conn, None)
             await self._guard_event_append(conn)
+            if needs_pin_proof(event):
+                await self._entity_lock(conn, event.namespace)
             await self._record_append_fence_on(conn, event)
-            result = await conn.execute(stmt)
+            event = await self._guard_pin_on(conn, event)
+            result = await conn.execute(self._event_insert(event))
             pk = result.inserted_primary_key
             if pk is None:
                 raise StorageError("insert into memory_events returned no primary key")
@@ -1601,6 +1895,24 @@ class SqlStorage(ServiceAdapter):
                 text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
                 {"key": _RECORDS_WRITER_LOCK},
             )
+
+    async def _ephemeral_next_seq_on(self, conn: AsyncConnection) -> int:
+        """Reserve one durable current-state seq under the existing native writer lock."""
+        stmt = self._insert(records_projection_state).values(id=1, cursor=0)
+        await conn.execute(stmt.on_conflict_do_nothing(index_elements=["id"]))
+        current = await conn.scalar(
+            select(records_projection_state.c.cursor)
+            .where(records_projection_state.c.id == 1)
+            .with_for_update()
+        )
+        assert current is not None
+        next_seq = int(current) + 1
+        await conn.execute(
+            records_projection_state.update()
+            .where(records_projection_state.c.id == 1)
+            .values(cursor=next_seq)
+        )
+        return next_seq
 
     async def _entity_state(self, conn: AsyncConnection) -> int:
         stmt = self._insert(entity_index_state).values(id=1, epoch=0, pruned_seq=0)
@@ -1976,22 +2288,64 @@ class SqlStorage(ServiceAdapter):
         self,
         event: MemoryEvent,
         apply_batch: Callable[[RecordsProjectionView, Sequence[MemoryEvent]], Awaitable[None]],
+        entity_apply: EntityIndexApplyBatch | None = None,
     ) -> MemoryEvent:
         if self._mode is not EventLogMode.EPHEMERAL or event.seq is not None:
             raise StorageError("ephemeral records door requires a fresh event in ephemeral mode")
+        if needs_pin_proof(event) and entity_apply is None:
+            raise PinPreconditionError("entity pin requires atomic entity projection")
         async with self._ephemeral_records_lock:
-            projected = event.model_copy(update={"seq": self._ephemeral_seq + 1})
             async with self._client.engine.begin() as conn:
                 await self._source_then_entity_lock(conn, None)
                 await self._guard_event_append(conn)
-                await self._record_append_fence_on(conn, projected)
+                if entity_apply is not None:
+                    await self._entity_lock(conn, event.namespace)
                 await self._records_writer_lock(conn)
+                projected = event.model_copy(
+                    update={"seq": await self._ephemeral_next_seq_on(conn)}
+                )
+                assert projected.seq is not None
+                await self._record_append_fence_on(conn, projected)
+                projected = await self._guard_pin_on(conn, projected)
+                assert projected.seq is not None
                 view = _SqlRecordsView(self, conn)
                 try:
                     await apply_batch(view, [projected])
                 finally:
                     view.close()
-            self._ephemeral_seq += 1
+                if entity_apply is not None:
+                    entity_view = _SqlEntityIndexView(
+                        self, conn, projected.namespace, self.entity_index_store()
+                    )
+                    effects = await entity_apply(entity_view, [projected])
+                    scan, cursor, revision = await self._entity_namespace(conn, projected.namespace)
+                    if scan > projected.seq or cursor > projected.seq:
+                        raise StorageError("ephemeral entity cursor exceeds accepted sequence")
+                    pending = await conn.scalar(
+                        select(func.min(entity_index_table.c.seq)).where(
+                            entity_index_table.c.namespace == projected.namespace,
+                            entity_index_table.c.kind == "pending_positive",
+                        )
+                    )
+                    if pending is not None:
+                        raise StorageError("ephemeral entity fold left an unbacked positive")
+                    stmt = self._insert(entity_index_namespaces).values(
+                        namespace=projected.namespace,
+                        scan_cursor=projected.seq,
+                        cursor=projected.seq,
+                        revision=revision + int(effects.changed),
+                    )
+                    await conn.execute(
+                        stmt.on_conflict_do_update(
+                            index_elements=["namespace"],
+                            set_={
+                                "scan_cursor": projected.seq,
+                                "cursor": projected.seq,
+                                "revision": revision + int(effects.changed),
+                            },
+                        )
+                    )
+            self._ephemeral_seq = projected.seq
             self._records_committed(view)
             return projected
 

@@ -328,19 +328,46 @@ async def test_trusted_replay_reconstructs_fence_without_cursor_poison(
 ) -> None:
     record = _record()
     payload = {"record": record.model_dump(mode="json")}
-    first = await storage._append_replayed_event(
-        MemoryEvent(kind=EventKind.WRITE, namespace="a", payload=payload)
-    )
-    await storage._append_replayed_event(
-        MemoryEvent(
-            kind=EventKind.FORGET,
-            namespace="a",
-            payload={"record_id": record.record_id, "hard": True},
-        )
-    )
-    later = await storage._append_replayed_event(
-        MemoryEvent(kind=EventKind.WRITE, namespace="a", payload=payload)
-    )
+    source_client = SQLiteClient(SQLiteSpec(":memory:"))
+    await source_client.open()
+    source = SQLiteStorage(source_client)
+    try:
+        await source.start()
+        # This fixture models historical canonical bytes, including a later
+        # rewrite that today's erasure fence would reject at a fresh write door.
+        historical = [
+            MemoryEvent(kind=EventKind.WRITE, namespace="a", payload=payload),
+            MemoryEvent(
+                kind=EventKind.FORGET,
+                namespace="a",
+                payload={"record_id": record.record_id, "hard": True},
+            ),
+            MemoryEvent(kind=EventKind.WRITE, namespace="a", payload=payload),
+        ]
+        async with source_client.engine.begin() as conn:
+            for event in historical:
+                await conn.execute(source._event_insert(event))
+        with pytest.raises(StorageError, match="canonical source event"):
+            await storage._append_replayed_event(historical[0])
+        canonical = await source.read_events(0, 3)
+
+        async def transfer(event: MemoryEvent) -> MemoryEvent:
+            assert event.seq is not None
+            return await storage._append_replayed_event(
+                source,
+                event.seq,
+                event_id=event.event_id,
+                namespace=event.namespace,
+                kind=event.kind,
+                fingerprint=event.fingerprint,
+            )
+
+        first = await transfer(canonical[0])
+        await transfer(canonical[1])
+        later = await transfer(canonical[2])
+    finally:
+        await source.stop()
+        await source_client.close()
     assert first.seq is not None and later.seq is not None
     receipt = await storage.advance_records(later.seq, 3, fold_records)
     assert (receipt.cursor, receipt.applied_count, receipt.complete) == (later.seq, 3, True)

@@ -13,7 +13,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from time import perf_counter
-from typing import Any
+from typing import Any, cast
 
 from memspine.config import constants
 from memspine.config.schema import FirewallConfig
@@ -39,6 +39,7 @@ from memspine.core.sensitivity import (
 from memspine.derive.budget import COVERS_SEQ
 from memspine.exceptions import (
     ConflictError,
+    MissingServiceError,
 )
 from memspine.ingest import role_wiring
 from memspine.ingest.index_view import PENDING_INDEX_PREFIX, compose_index_text
@@ -49,6 +50,8 @@ from memspine.ingest.message_helpers import (
     _turn_content,
 )
 from memspine.ingest.stamping import PENDING_STAMP, apply_stamp
+from memspine.memories.associative.entities import ENTITY_REF_TAG, subject_pin
+from memspine.memories.associative.entity_index import validate_subject_pin
 from memspine.memories.episodic.lifecycle import session_of
 from memspine.models.encoders.query.shape import (
     content_words,
@@ -68,6 +71,7 @@ from memspine.semantics.domains import TOPIC_TAG_PREFIX, atopic_tags, topic_hook
 from memspine.services.embedding.base import EmbeddingService
 from memspine.services.storage.records_port import RecordsStore
 from memspine.services.vector.base import VectorHit
+from memspine.store.entity_pin import PIN_INTENT_NEW_ID, PIN_INTENT_WITNESS, PinPreconditionError
 from memspine.store.events import EventKind, MemoryEvent, fingerprint_payload
 from memspine.store.records import (
     MemoryRecord,
@@ -81,6 +85,7 @@ from memspine.store.tri_temporal import derived_times, turn_times
 from memspine.store.visibility_policy import VISIBILITY_PREFIX
 from memspine.trust.firewall import FirewallVerdict
 from memspine.trust.pipeline import consent as trust_consent
+from memspine.trust.pipeline import gates
 from memspine.trust.pipeline.gates import GATE_HOLD
 from memspine.trust.redaction import find_pii, redact
 from memspine.trust.visibility import (
@@ -128,6 +133,74 @@ def _caller_tags(tags: Sequence[str] | None, ns: str) -> list[str]:
         dropped = sorted({tag for tag in tags or [] if reserved(tag)})
         _log.warning("memory.reserved_tags_dropped", namespace=ns, tags=dropped)
     return kept
+
+
+async def _preflight_subject_pin(
+    eng: Any, storage: RecordsStore, record: MemoryRecord, verb: str
+) -> None:
+    """Refuse an explicit subject binding before the caller's next WRITE side effect."""
+    if not any(tag == "entity_ref" or tag.startswith(ENTITY_REF_TAG) for tag in record.tags):
+        return
+    if eng._entity_index is None or eng._entity_policy is None:
+        raise MissingServiceError(
+            "associative entity identity",
+            hint="enable memories.associative with policies.entity_nodes: true",
+        )
+    try:
+        pin = subject_pin(record, eng._entity_policy)
+        if pin != "new":
+            await eng._authorize_identity_change(record.namespace, verb)
+        await validate_subject_pin(
+            storage,
+            record,
+            eng._entity_policy,
+            viewer_required=scope_guard.viewer_required(eng),
+        )
+    except ConflictError as exc:
+        if isinstance(exc, PinPreconditionError):
+            raise
+        if PIN_INTENT_WITNESS.get() is not None or PIN_INTENT_NEW_ID.get() is not None:
+            raise PinPreconditionError(str(exc)) from exc
+        raise
+
+
+async def _prescreen_subject_pin(eng: Any, record: MemoryRecord) -> MemoryRecord:
+    """Check deterministic pin holds before an episodic intake intent is committed.
+
+    The later write door still performs its complete, current screening. This
+    precheck uses no embedding or neighbour/history query; it cannot replace
+    the contextual firewall verdict. Governance may use the configured
+    sensitivity decider, exactly as the write door does.
+    """
+    fw = eng._config().firewall
+    screened = eng._redact_fields(record, fw)
+    screened = await eng._govern_write(screened)
+    if fw.enabled:
+        verdict = (
+            gates.assess_insert(eng._firewall, screened)
+            if gates.gates_on(eng)
+            else eng._firewall.assess(screened)
+        )
+        if verdict.quarantine or _static_firewall_reasons(screened, fw):
+            raise ConflictError("entity_ref cannot bind a quarantined write")
+    if eng._config().consent.enabled:
+        await trust_consent.ensure_registry(eng)
+        if trust_consent.store_denial(eng, screened) is not None:
+            raise ConflictError("entity_ref cannot bind a consent-denied write")
+    return cast(MemoryRecord, screened)
+
+
+def _static_firewall_reasons(record: MemoryRecord, fw: FirewallConfig) -> list[str]:
+    """Content-size and protected-key holds shared by preflight and the write door."""
+    if record.source.role in ("operator", "system"):
+        return []
+    key = f"{record.entity}.{record.attribute}" if record.entity else None
+    reasons: list[str] = []
+    if fw.max_content_chars is not None and len(record.content) > fw.max_content_chars:
+        reasons.append(f"size_anomaly({len(record.content)}>{fw.max_content_chars})")
+    if fw.protected_keys and (record.entity in fw.protected_keys or key in fw.protected_keys):
+        reasons.append(f"protected_key({key or record.entity})")
+    return reasons
 
 
 def _merge_correction_tags(old: Sequence[str], extra: Sequence[str] | None, ns: str) -> list[str]:
@@ -763,6 +836,7 @@ async def _write_locked_ex(
     record = await _stamp_derived_times(storage, record)
     record = _stamp_covers_seq(record)
     record, verdict = await eng._screen_write(record, trust_cap)
+    await _preflight_subject_pin(eng, storage, record, "write")
     if verdict.quarantine:
         # Quarantined content is stored inert: no dedup merging, no
         # conflict-ladder participation, no retrieval surface — but the
@@ -874,21 +948,7 @@ async def _screen_write(
     # deterministic trust/anomaly/instruction assessment BEFORE the door.
     if fw.enabled:
         verdict = await eng._assess_write(record)
-        privileged = record.source.role in ("operator", "system")
-        key = f"{record.entity}.{record.attribute}" if record.entity else None
-        extra: list[str] = []
-        if (
-            fw.max_content_chars is not None
-            and len(record.content) > fw.max_content_chars
-            and not privileged
-        ):
-            extra.append(f"size_anomaly({len(record.content)}>{fw.max_content_chars})")
-        if (
-            fw.protected_keys
-            and not privileged
-            and (record.entity in fw.protected_keys or key in fw.protected_keys)
-        ):
-            extra.append(f"protected_key({key or record.entity})")
+        extra = _static_firewall_reasons(record, fw)
         if extra:
             verdict = FirewallVerdict(
                 trust=verdict.trust,
@@ -1348,6 +1408,7 @@ async def correct(
             recorded_at=now,
         )
         incoming, verdict = await eng._screen_write(incoming, None)
+        await _preflight_subject_pin(eng, storage, incoming, "correct")
         correction = {"supersedes": existing.record_id, "actor": actor, "reason": reason}
         if verdict.quarantine:
             await eng._append_and_project(
@@ -1375,7 +1436,13 @@ async def correct(
                 "superseded_at": now,
                 "status": RecordStatus.ARCHIVED,
                 "evolve_to": incoming.record_id,
-                "tags": [t for t in existing.tags if t != "disputed"],
+                # This archival WRITE closes the old mention. Its previous pin
+                # remains in the original event; it is not a fresh binding request.
+                "tags": [
+                    t
+                    for t in existing.tags
+                    if t != "disputed" and t != "entity_ref" and not t.startswith(ENTITY_REF_TAG)
+                ],
             }
         )
         await eng._append_and_project(

@@ -178,8 +178,8 @@ async def test_record_upsert_get_round_trip_preserves_all_fields() -> None:
 
 
 async def test_ephemeral_offsets_never_touch_the_database_file(tmp_path: Path) -> None:
-    """Regression: ephemeral runs used to persist offsets, poisoning later
-    full-mode runs on the same file (stale high-water mark > real max seq)."""
+    """Generic offsets remain volatile; the durable ephemeral identity counter
+    makes a nonempty mode switch refuse before it can poison full replay."""
     db = tmp_path / "spine.db"
 
     client1 = SQLiteClient(SQLiteSpec(db))
@@ -200,16 +200,11 @@ async def test_ephemeral_offsets_never_touch_the_database_file(tmp_path: Path) -
     client2 = SQLiteClient(SQLiteSpec(db))
     await client2.open()
     full = SQLiteStorage(client2, mode=EventLogMode.FULL)
-    await full.start()
+    with pytest.raises(StorageError, match="ephemeral current state"):
+        await full.start()
+    assert not full._started
     assert await full.get_offset("dict") == 0  # ephemeral checkpoint did not leak to disk
-    assert await full.get_offset("records") == 0  # nothing leaked to disk
-    real_record = MemoryRecord(namespace="ns/a", memory_type="semantic", content="first real event")
-    e1 = await full.append_event(write_ev(real_record))
-    assert e1.seq == 1
-    applied = await full.advance_records(e1.seq, 1, fold_records)
-    assert applied.applied_count == 1  # the first full-mode event is projected
-    assert await full.get_offset("records") == 1
-    assert await full.get_record(real_record.record_id) is not None
+    assert await full.get_offset("records") == 0  # no false replay checkpoint was persisted
     await client2.close()
 
 

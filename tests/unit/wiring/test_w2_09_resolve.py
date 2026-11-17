@@ -607,9 +607,26 @@ async def test_replay_sanitizes_interrupted_registry_erasure(
         if fence_timing != "before":
             append = target._append_replayed_event
 
-            async def fence_after_marker(event: MemoryEvent) -> MemoryEvent:
-                copied = await append(event)
-                if event.payload.get("name") == "Erased Name":
+            async def fence_after_marker(
+                source_store: SQLiteStorage,
+                source_seq: int,
+                *,
+                event_id: str,
+                namespace: str,
+                kind: EventKind,
+                fingerprint: str,
+                scrub_erased: set[str] | None = None,
+            ) -> MemoryEvent:
+                copied = await append(
+                    source_store,
+                    source_seq,
+                    event_id=event_id,
+                    namespace=namespace,
+                    kind=kind,
+                    fingerprint=fingerprint,
+                    scrub_erased=scrub_erased,
+                )
+                if copied.payload.get("name") == "Erased Name":
                     await source.begin_registry_erasure("t/ilse", ["s"])
                 return copied
 
@@ -1852,11 +1869,20 @@ async def test_hard_forget_prunes_registry_markers_and_preserves_second_source(
             "context": "local context",
         }
         for namespace, payload in (("other/ns", foreign_marker), ("t/ilse", local_legacy)):
-            await storage._append_replayed_event(
-                MemoryEvent(
-                    kind=EventKind.MARKER, namespace=namespace, actor="resolver", payload=payload
+            # Model old canonical resolver markers as out-of-band fixture rows.
+            # The production replay door no longer accepts raw caller events.
+            assert isinstance(storage, SQLiteStorage)
+            async with storage._client.engine.begin() as conn:
+                await conn.execute(
+                    storage._event_insert(
+                        MemoryEvent(
+                            kind=EventKind.MARKER,
+                            namespace=namespace,
+                            actor="resolver",
+                            payload=payload,
+                        )
+                    )
                 )
-            )
             stage.registry.apply(payload, namespace=namespace)
         entity_id = next(m["entity"] for m in markers if erased in m.get("source_ids", ()))
         stage.registry.add_alias(

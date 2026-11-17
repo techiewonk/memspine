@@ -28,15 +28,23 @@ what incremental projection built.
 from __future__ import annotations
 
 import re
-import unicodedata
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
 import fastuuid
 
-from memspine.config.constants import CUE_TAG, ENTITY_NODE_BLOCKLIST
-from memspine.store.events import fingerprint_payload
+from memspine.config.constants import ENTITY_NODE_BLOCKLIST
+from memspine.exceptions import ConflictError
+from memspine.store.entity_pin import (
+    canonical_entity,
+    entity_role_fillers,
+    entity_source_eligible,
+    name_fingerprint,
+    parse_entity_node,
+    record_link_types,
+)
+from memspine.store.entity_resolution import types_compatible
 from memspine.store.records import MemoryRecord
 
 __all__ = [
@@ -61,6 +69,7 @@ __all__ = [
     "record_entity_names",
     "record_name_types",
     "role_fillers",
+    "subject_pin",
     "surface_node_id",
     "types_compatible",
 ]
@@ -88,14 +97,6 @@ ENTITY_SURFACE_LABEL = "entity_surface"
 #: The tag an edge fact carries for its destination entity (GP-1).
 _DST_TAG = "dst:"
 
-_SPACE = re.compile(r"\s+")
-
-
-def canonical_entity(name: str) -> str:
-    """NFKC, casefolded, whitespace-collapsed ``name``."""
-    return _SPACE.sub(" ", unicodedata.normalize("NFKC", name).casefold()).strip()
-
-
 _WORD = re.compile(r"\w+")
 
 
@@ -120,30 +121,34 @@ def is_entity_node(node_id: str) -> bool:
     return parse_entity_node(node_id) is not None
 
 
-def parse_entity_node(node_id: str) -> tuple[str, str] | None:
-    """``(namespace, local id)`` of a canonical entity node id, else None. Namespaces never
-    contain ``:`` (``core.namespace``) and neither does the local id, so a surface id or any
-    other colon-bearing id never parses. The local id is opaque: a name comes from the index."""
-    if not node_id.startswith(ENTITY_PREFIX):
+def subject_pin(record: MemoryRecord, policy: EntityPolicy | None) -> str | None:
+    """Parse one explicit subject binding, refusing declarations that cannot bind.
+
+    The suffix of an ``ent:`` id is opaque; parsing its shape does not authorize it.
+    """
+    if "entity_ref" in record.tags:
+        raise ConflictError("one nonempty entity_ref subject pin is required")
+    pins = [
+        tag[len(ENTITY_REF_TAG) :].strip() for tag in record.tags if tag.startswith(ENTITY_REF_TAG)
+    ]
+    if not pins:
         return None
-    namespace, sep, local = node_id[len(ENTITY_PREFIX) :].partition(":")
-    return (namespace, local) if sep and namespace and local and ":" not in local else None
-
-
-def name_fingerprint(canonical: str) -> str:
-    """The key a WRITE event's entity link names its mention by (the name itself stays out of
-    the link, so a redacted record leaves no name behind in its links)."""
-    return fingerprint_payload({"entity_name": canonical})
-
-
-def _type(raw: object) -> str | None:
-    value = canonical_entity(str(raw)) if raw is not None else ""
-    return None if value in ("", "unknown", "none") else value
-
-
-def types_compatible(a: str | None, b: str | None) -> bool:
-    """RM-130: the same entity type, or either side untyped / unknown."""
-    return a is None or b is None or a == b
+    if len(pins) != 1 or not pins[0]:
+        raise ConflictError("one nonempty entity_ref subject pin is required")
+    pin = pins[0]
+    if pin != "new":
+        parsed = parse_entity_node(pin)
+        if parsed is None or parsed[0] != record.namespace:
+            raise ConflictError("no such entity in namespace")
+    subject = canonical_entity(record.entity or "")
+    if (
+        policy is None
+        or not subject
+        or subject not in record_entity_names(record, policy)
+        or not entity_source_eligible(record)
+    ):
+        raise ConflictError("entity_ref needs an eligible subject entity")
+    return pin
 
 
 def role_fillers(record: MemoryRecord) -> list[tuple[str, str, str | None]]:
@@ -151,63 +156,14 @@ def role_fillers(record: MemoryRecord) -> list[tuple[str, str, str | None]]:
     canonical claim ``record`` stores (``fingerprint.envelope``), in binding order. Text,
     number and temporal fillers name no entity; a redacted record (its envelope gone)
     names none."""
-    raw = record.fingerprint.envelope
-    bindings = raw.get("role_bindings") if isinstance(raw, Mapping) else None
-    if not isinstance(bindings, list):
-        return []
-    out: list[tuple[str, str, str | None]] = []
-    for item in bindings:
-        if not isinstance(item, Mapping) or item.get("value_kind") != "entity":
-            continue
-        role, value = item.get("role_name"), item.get("value")
-        if isinstance(role, str) and isinstance(value, str) and value.strip():
-            out.append((role, value, _type(item.get("entity_type"))))
-    return out
+    return entity_role_fillers(record)
 
 
 def record_name_types(record: MemoryRecord, names: Iterable[str]) -> dict[str, str | None]:
     """The entity type of each canonical name ``record`` mentions: the subject's from an
     ``entity_type:`` tag, the object's from ``dst_type:``, a role filler's from its binding
     (RM-157), else the label of a bound mention whose surface is that name (None: untyped)."""
-    subject = canonical_entity(record.entity or "")
-    dsts = {canonical_entity(t[len(_DST_TAG) :]) for t in record.tags if t.startswith(_DST_TAG)}
-    tagged_subject = next(
-        (_type(t[len(ENTITY_TYPE_TAG) :]) for t in record.tags if t.startswith(ENTITY_TYPE_TAG)),
-        None,
-    )
-    tagged_dst = next(
-        (_type(t[len(DST_TYPE_TAG) :]) for t in record.tags if t.startswith(DST_TYPE_TAG)), None
-    )
-    labels: dict[str, str | None] = {}
-    envelope = record.fingerprint.envelope
-    raw_registry = envelope.get("registry") if isinstance(envelope, Mapping) else None
-    registry = raw_registry if isinstance(raw_registry, Mapping) else None
-    if registry is not None:
-        # The canonical claim is the authority for explicit types. Only entity-valued
-        # objects qualify; text, number and temporal values cannot become nodes by type.
-        tagged_subject = _type(registry.get("subject_type"))
-        tagged_dst = (
-            _type(registry.get("object_entity_type"))
-            if registry.get("object_kind") == "entity"
-            else None
-        )
-    for _, surface, entity_type in role_fillers(record):
-        if entity_type is not None:
-            labels.setdefault(canonical_entity(surface), entity_type)
-    if registry is None:
-        for mention in record.fingerprint.entity_mentions:
-            labels.setdefault(canonical_entity(mention.text), _type(mention.label))
-    out: dict[str, str | None] = {}
-    for name in names:
-        if name == subject and tagged_subject is not None:
-            out[name] = tagged_subject
-        elif name in dsts and registry is not None and registry.get("object_kind") != "entity":
-            out[name] = None
-        elif name in dsts and tagged_dst is not None:
-            out[name] = tagged_dst
-        else:
-            out[name] = labels.get(name)
-    return out
+    return record_link_types(record, list(names))
 
 
 @dataclass(frozen=True)
@@ -257,7 +213,7 @@ def record_entity_names(record: MemoryRecord, policy: EntityPolicy) -> list[str]
     and shared bookkeeping mention nothing. A destination equal to the source is a
     self-edge: it adds no second mention.
     """
-    if CUE_TAG in record.tags or record.memory_type == "shared":
+    if not entity_source_eligible(record):
         return []
     raw: list[str] = []
     if record.entity:

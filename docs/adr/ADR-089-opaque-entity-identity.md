@@ -47,3 +47,49 @@ through the name index (RM-110 cache) instead of parsing node ids.
   clash, which gives a new provisional entity.
 - Auto-link never crosses namespaces. Grantee merges (RM-55, F13) keep their visibility
   rules.
+
+## Amendment 2026-11-17 (existing subject pin tags)
+
+An eligible subject may carry exactly one `entity_ref:new` or
+`entity_ref:ent:<same-namespace>:<opaque-id>` tag. `new` mints one identity in the
+accepted WRITE payload; an existing id binds only when its index row has current,
+visible, live backing and its type is compatible with the incoming subject.
+An explicit request with an empty, malformed, foreign, missing, hidden, erased,
+or conflicting target fails the write. A pin without an eligible subject fails.
+An already linked record keeps its subject on rewrite; a conflicting pin does
+not reassign it. Retries and replay use committed links rather than minting ids.
+The `ent_` resolver handle and `surface:`/`mention:` ids are not graph pins.
+This amendment describes the existing write tag, not a separate pin verb.
+
+The chosen target backing record is checked again in the native accepted-WRITE
+transaction. It is an acceptance witness only. After acceptance, the pinning
+record independently contributes the same opaque identity. Erasing or hiding
+the old witness later does not remove that contribution; erasing or withdrawing
+the pinning record does. Internal archival and metadata rewrites preserve the
+committed subject binding without repeating the historical witness check.
+The accepted WRITE also checks every secondary entity link against the complete
+current ADR-089 name/type decision in the same native transaction. A fresh
+secondary link must carry the selector's exact basis, provisional status,
+representative, and sorted candidates; a minting branch may use only its
+prepared absent ID. A prior committed same-record secondary link instead keeps
+its exact historical ID and decision metadata through a lawful rewrite, even
+if today's name groups have changed. A changed fresh decision refuses the
+native append and permits bounded re-preparation outside the transaction with
+the same subject ID, intake identity, and chosen witness. Persistent movement
+leaves an episodic intent resumable. The pin tag still applies only to its
+subject. Mongo pin admission writes the existing
+entity-index state guard in its accepted-WRITE transaction before witness reads,
+so concurrent projection or purge changes conflict with a stale decision.
+The native seal also refuses cue/shared bookkeeping records and nonpositive
+trust as sources of fresh pinned entity effects. Configurable name filters
+(blocklist, allowed names, and turn mentions) remain Engine policy: native
+storage has no policy authority and does not certify that exact configured
+name set for a direct raw caller. A canonical entity role binding supplies a
+name only when `role_name` is a nonblank string and its entity `value` is a
+nonblank string; ordinary and native parsers use the same source-shape rule.
+Fresh pin requests cannot use the historical replay door: transfer reads exact
+canonical source events, while current WRITE append doors require a native
+accepted pin seal. Lawfully redacted history retains its original event
+fingerprint and projects no positive link. Ephemeral mode folds records and
+entity links in one transaction, retains only current state, and cannot rebuild
+or silently switch a nonempty database to a retained event-log mode.

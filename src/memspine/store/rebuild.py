@@ -117,12 +117,16 @@ class ReplayBuilder:
                     # as each is copied.
                     await _scrub_target_registry(self._target, event.namespace, erased)
                     erased_by_namespace.setdefault(event.namespace, set()).update(erased)
-                payload = dict(event.payload)
                 current_erased = erased_by_namespace.get(event.namespace)
-                if event.kind is EventKind.MARKER and current_erased:
-                    scrub_registry_marker(payload, current_erased)
-                lifted = event.model_copy(update={"seq": None, "payload": payload})
-                await self._target._append_replayed_event(lifted)
+                await self._target._append_replayed_event(
+                    self._source,
+                    event.seq,
+                    event_id=event.event_id,
+                    namespace=event.namespace,
+                    kind=event.kind,
+                    fingerprint=event.fingerprint,
+                    scrub_erased=current_erased if event.kind is EventKind.MARKER else None,
+                )
                 if event.kind is EventKind.REGISTRY_ERASURE_FENCE:
                     copied_fence_seqs.add(event.seq)
                 report.events_written += 1
@@ -139,7 +143,12 @@ class ReplayBuilder:
             if not source_event or source_event[0].seq != seq:
                 raise RebuildUnavailableError("registry erasure fence changed during replay")
             await self._target._append_replayed_event(
-                source_event[0].model_copy(update={"seq": None})
+                self._source,
+                seq,
+                event_id=source_event[0].event_id,
+                namespace=source_event[0].namespace,
+                kind=source_event[0].kind,
+                fingerprint=source_event[0].fingerprint,
             )
             copied_fence_seqs.add(seq)
             report.events_read += 1

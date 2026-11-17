@@ -535,6 +535,7 @@ class RecordsProjectionPort(Protocol):
         self,
         event: MemoryEvent,
         apply_batch: Callable[[RecordsProjectionView, Sequence[MemoryEvent]], Awaitable[None]],
+        entity_apply: EntityIndexApplyBatch | None = None,
     ) -> MemoryEvent:
         """Allocate an ephemeral seq and fold that event in one native writer tx.
 
@@ -542,7 +543,10 @@ class RecordsProjectionPort(Protocol):
         not persisted, so a separate append-then-project sequence cannot recover
         from cancellation. Generic ephemeral append must refuse record-affecting
         kinds and erasure markers; they use this door. Other projectors and
-        observers run after this transaction commits.
+        observers run after this transaction commits. When an entity callback is
+        supplied it folds the same accepted event against the current entity
+        view in this transaction. A pin-bearing WRITE requires that callback;
+        its absence or failure aborts the record and link together.
         """
         ...
 

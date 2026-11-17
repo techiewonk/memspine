@@ -310,8 +310,12 @@ async def test_native_suffix_rejects_marker_not_bound_to_canonical_claim(
                 "payload": payload,
             }
         )
-        await storage._append_replayed_event(forged)
+        # Out-of-band test corruption retains the adversarial lagged canonical
+        # marker. The replay API itself now refuses caller-supplied events.
+        assert isinstance(storage, SqlStorage)
         assert eng._sql is not None
+        async with eng._sql.engine.begin() as conn:
+            await conn.execute(storage._event_insert(forged))
         assert eng._windows is not None and eng._windows._resolver is not None
         warm_before = set(eng._windows._resolver._projection_events)
         async with eng._sql.engine.connect() as conn:

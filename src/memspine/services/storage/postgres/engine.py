@@ -44,6 +44,7 @@ class PostgresStorage(SqlStorage):
 
     async def start(self) -> None:
         # ADR-081: always Alembic (no create_all path; outbox tables come from pg0008).
+        await self._guard_event_log_mode_before_start()
         await asyncio.to_thread(self._migrate)
         self._started = True
 

@@ -7,6 +7,25 @@ tours are in [`examples/`](../examples).
 
 For *what* each feature is, see [`FEATURES.md`](./FEATURES.md).
 
+With associative entity nodes enabled, a WRITE subject can use
+`tags=["entity_ref:new"]` for a distinct identity or
+`tags=[f"entity_ref:{entity_id}"]` to bind a same-namespace graph entity.
+The latter id must have live backing visible to the current principal and a
+compatible type. Invalid or conflicting pins fail the write. Without a pin,
+exact unique-name linking follows ADR-089. This tag applies to the `entity=`
+subject only; it is not an identity reassignment or a standalone API.
+The target must still be eligible when the WRITE commits. Once accepted, the
+new record independently supports that same identity; later erasure of the
+original backing alone does not move or remove it. An episodic request that
+passes intake but loses its target before WRITE acceptance retains a failed
+intake receipt for audit, with no pin record. Ephemeral event mode retains
+current records and entity links but has no replayable log; switching a
+nonempty ephemeral database to full or rolling mode is refused.
+For episodic pinned writes, clear firewall or consent holds are rejected before
+an intake intent is stored. The write door still performs its complete screen
+after intake, using current neighbours, history, and grants; a hold that arises
+then fails the intent rather than creating a bound record.
+
 ---
 
 ## Install

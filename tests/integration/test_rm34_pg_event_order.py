@@ -17,7 +17,9 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from memspine.clients.postgres import PostgresClient, PostgresSpec
+from memspine.clients.sqlite import SQLiteClient, SQLiteSpec
 from memspine.services.storage.postgres.engine import PostgresStorage
+from memspine.services.storage.sqlite.engine import SQLiteStorage
 from memspine.store.events import EventKind, MemoryEvent
 
 pytest.importorskip("psycopg")
@@ -204,6 +206,16 @@ def test_pg_global_commit_order_precedes_scoped_head(
 
 async def _mixed_path_case(target: PgTarget, monkeypatch: pytest.MonkeyPatch, path: str) -> None:
     async with _independent_stores(target) as (first, second):
+        replay_client: SQLiteClient | None = None
+        replay_source: SQLiteStorage | None = None
+        if path == "replay":
+            replay_client = SQLiteClient(SQLiteSpec(":memory:"))
+            await replay_client.open()
+            replay_source = SQLiteStorage(replay_client)
+            await replay_source.start()
+            replay_event = await replay_source.append_event(
+                MemoryEvent(kind=EventKind.FORGET, namespace="a", payload={"record_id": "replay"})
+            )
         allocated, release = asyncio.Event(), asyncio.Event()
         first_engine = first._client.engine
         original_begin = AsyncEngine.begin
@@ -249,11 +261,15 @@ async def _mixed_path_case(target: PgTarget, monkeypatch: pytest.MonkeyPatch, pa
             elif path == "fence":
                 task_b = asyncio.create_task(second.begin_registry_erasure("a", ["source-id"]))
             else:
+                assert replay_source is not None
                 task_b = asyncio.create_task(
                     second._append_replayed_event(
-                        MemoryEvent(
-                            kind=EventKind.FORGET, namespace="a", payload={"record_id": "replay"}
-                        )
+                        replay_source,
+                        1,
+                        event_id=replay_event.event_id,
+                        namespace=replay_event.namespace,
+                        kind=replay_event.kind,
+                        fingerprint=replay_event.fingerprint,
                     )
                 )
             try:
@@ -270,6 +286,10 @@ async def _mixed_path_case(target: PgTarget, monkeypatch: pytest.MonkeyPatch, pa
             await asyncio.wait_for(task_a, 8)
             if task_b is not None:
                 await asyncio.wait_for(task_b, 8)
+            if replay_source is not None:
+                await replay_source.stop()
+            if replay_client is not None:
+                await replay_client.close()
         events, head = await second.read_scoped_events(
             "a",
             [EventKind.FORGET, EventKind.MARKER, EventKind.REGISTRY_ERASURE_FENCE],

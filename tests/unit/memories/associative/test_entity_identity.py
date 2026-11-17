@@ -20,6 +20,7 @@ from memspine.memories.associative.entity_index import (
 )
 from memspine.services.storage.entity_index_tables import entity_index_store_of
 from memspine.services.storage.entity_projection_memory import MemoryEntityIndexProjection
+from memspine.store.entity_pin import PinProof, seal_event
 from memspine.store.events import EventKind, MemoryEvent
 from memspine.store.records import MemoryRecord, RecordFingerprint
 
@@ -35,6 +36,11 @@ class _Log:
 
     async def append(self, event: MemoryEvent) -> MemoryEvent:
         event = await with_entity_links(self.storage, event, ON, projector=self.index)
+        if event.payload.get("entity_pin_precondition") is not None:
+            proof = PinProof.from_event(event, accepted=False)
+            assert proof is not None
+            proof.check_event(event)
+            event = seal_event(event, proof)  # the fake models an accepted native WRITE
         event = self.storage.append(event)
         await self.index.apply(event)
         return event

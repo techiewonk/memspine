@@ -17,6 +17,7 @@ venv/
 htmlcov/
 .mypy_cache/
 .ruff_cache/
+tests/verification-results/rm145-pin-validation-20261117/
 
 # memspine local stores (never commit data)
 *.db

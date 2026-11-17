@@ -44,7 +44,7 @@ from uuid import uuid4
 from memspine.config import constants
 from memspine.derive import role_filter
 from memspine.derive.intent import DerivationIntent
-from memspine.exceptions import ConfigError
+from memspine.exceptions import ConfigError, ConflictError
 from memspine.ingest import intake_store as store
 from memspine.ingest import role_wiring
 from memspine.ingest import write as ingest_write
@@ -65,9 +65,12 @@ from memspine.ingest.message_helpers import (
     deterministic_skip_reason,
 )
 from memspine.ingest.message_schema import ValidatedMessageBatch
+from memspine.memories.associative.entities import new_entity_id, subject_pin
+from memspine.memories.associative.entity_index import capture_pin_witness
 from memspine.memories.procedural.skills import make_skill_record
 from memspine.observability import tap
 from memspine.observability.logging import get_logger
+from memspine.read.pipeline import scope_guard
 from memspine.schemas.durable.ingestion import RequiredDerivation
 from memspine.schemas.public import QuotaExceeded, WaitResult
 from memspine.schemas.public.errors import QuotaExceededError
@@ -78,6 +81,14 @@ from memspine.services.storage.intake_port import (
     IntakeLedger,
     intake_ledger_of,
 )
+from memspine.store.entity_pin import (
+    PIN_INTENT_NEW_ID,
+    PIN_INTENT_WITNESS,
+    PinPreconditionError,
+    PinProof,
+    PinWitness,
+)
+from memspine.store.events import EventKind
 from memspine.store.records import (
     MemoryRecord,
     PiiTier,
@@ -85,7 +96,9 @@ from memspine.store.records import (
     SourceInfo,
     new_record_id,
 )
+from memspine.store.replay import catch_up
 from memspine.store.scope import validate_namespace
+from memspine.trust.visibility import visibility_tag
 
 __all__ = [
     "GatewayResult",
@@ -537,16 +550,31 @@ class IntakeGateway:
         except Exception as exc:
             from memspine.ingest.message_parent import ReplyParentUnavailable
 
-            if not isinstance(exc, ReplyParentUnavailable) or payload["adapter"] != "messages":
+            parent_unavailable = (
+                isinstance(exc, ReplyParentUnavailable) and payload["adapter"] == "messages"
+            )
+            pin_unavailable = (
+                isinstance(exc, PinPreconditionError) and payload["adapter"] == "write"
+            )
+            if not parent_unavailable and not pin_unavailable:
                 raise
             # A previous apply attempt may have written a valid prefix before a
             # crash. Reconcile by immutable write IDs, then settle only this
             # permanently unavailable suffix; transient failures still replay.
             fresh_wids = [f["wid"] for f in payload["fresh"]]
-            expected = {
-                f["wid"]: f["turn"]["_message_envelope"]["message_id"] for f in payload["fresh"]
-            }
+            expected = (
+                {f["wid"]: f["turn"]["_message_envelope"]["message_id"] for f in payload["fresh"]}
+                if parent_unavailable
+                else {f["wid"]: payload["args"]["record_id"] for f in payload["fresh"]}
+            )
             namespace = payload["namespace"]
+            accepted_pin_record: str | None = None
+            if pin_unavailable:
+                storage = self.eng._require_started()
+                fixed_id = payload["args"]["record_id"]
+                if await self._canonical_pin_landed(storage, namespace, fixed_id):
+                    await catch_up(storage, list(self.eng._projectors))
+                    accepted_pin_record = fixed_id
             # Forget/quarantine take this same short namespace lock. Do not
             # reattach a prefix that became unavailable between the prefix
             # scan and the durable terminal transition.
@@ -554,6 +582,8 @@ class IntakeGateway:
                 known = await store.record_ids(db, skey, fresh_wids)
                 scanned = await self._scan_landed(namespace, "episodic", fresh_wids)
                 candidates = {**known, **scanned}
+                if accepted_pin_record is not None:
+                    candidates.update({wid: accepted_pin_record for wid in fresh_wids})
                 storage = self.eng._require_started()
                 real: dict[str, str] = {}
                 for wid, rid in candidates.items():
@@ -564,41 +594,57 @@ class IntakeGateway:
                         and record.namespace == namespace
                         and record.status is RecordStatus.ACTIVATED
                         and not record.quarantined
-                        and source is not None
-                        and source.get("message_id") == expected[wid]
+                        and (
+                            (source is not None and source.get("message_id") == expected[wid])
+                            if parent_unavailable
+                            else record.record_id == expected[wid]
+                        )
                     ):
                         real[wid] = rid
-                row = (await store.intents_by_id(db, [intent_id]))[intent_id]
-                receipt = Receipt.model_validate_json(row["receipt"])
-                readiness = Readiness.model_validate_json(row["readiness"])
-                readiness = readiness.model_copy(
-                    update={
-                        name: "failed" if readiness.get(name) != "unavailable" else "unavailable"
-                        for name in CAPABILITIES
-                    }
-                )
-                receipt = receipt.model_copy(
-                    update={
-                        "record_ids": [real[w] for w in payload["order"] if w in real],
-                        "readiness": readiness,
-                    }
-                )
-                manifest = RequiredDerivation.model_validate_json(row["required_derivation"])
-                await store.failed_intent(
-                    db,
-                    intent_id=intent_id,
-                    skey=skey,
-                    source_id=payload["source_id"],
-                    real_ids=real,
-                    receipt=receipt,
-                    readiness=readiness,
-                    required_derivation=manifest.model_copy(
+                if pin_unavailable and all(wid in real for wid in fresh_wids):
+                    # The native commit landed; only the response was lost. Settle
+                    # the verified IDs directly after releasing the namespace lock.
+                    landed_after_error = real
+                else:
+                    landed_after_error = None
+                if landed_after_error is None:
+                    row = (await store.intents_by_id(db, [intent_id]))[intent_id]
+                    receipt = Receipt.model_validate_json(row["receipt"])
+                    readiness = Readiness.model_validate_json(row["readiness"])
+                    readiness = readiness.model_copy(
                         update={
-                            "source_record_ids": tuple(
-                                real[w] for w in manifest.source_write_ids if w in real
-                            )
+                            name: "failed"
+                            if readiness.get(name) != "unavailable"
+                            else "unavailable"
+                            for name in CAPABILITIES
                         }
-                    ),
+                    )
+                    receipt = receipt.model_copy(
+                        update={
+                            "record_ids": [real[w] for w in payload["order"] if w in real],
+                            "readiness": readiness,
+                        }
+                    )
+                    manifest = RequiredDerivation.model_validate_json(row["required_derivation"])
+                    await store.failed_intent(
+                        db,
+                        intent_id=intent_id,
+                        skey=skey,
+                        source_id=payload["source_id"],
+                        real_ids=real,
+                        receipt=receipt,
+                        readiness=readiness,
+                        required_derivation=manifest.model_copy(
+                            update={
+                                "source_record_ids": tuple(
+                                    real[w] for w in manifest.source_write_ids if w in real
+                                )
+                            }
+                        ),
+                    )
+            if landed_after_error is not None:
+                return await self._mark_applied(
+                    db, intent_id, payload, landed_after_error, resume=True
                 )
             self.last_receipt = receipt
             # The valid landed prefix remains derivation-eligible. The ledger
@@ -623,6 +669,18 @@ class IntakeGateway:
                         error=type(discovery_exc).__name__,
                     )
             raise
+        return await self._mark_applied(db, intent_id, payload, landed, resume=resume)
+
+    async def _mark_applied(
+        self,
+        db: IntakeLedger,
+        intent_id: str,
+        payload: dict[str, Any],
+        landed: dict[str, str],
+        *,
+        resume: bool,
+    ) -> tuple[Receipt, dict[str, str]]:
+        skey = payload["skey"]
         self._boundary("pre_mark")
         rows = await store.intents_by_id(db, [intent_id])
         row = rows[intent_id]
@@ -706,6 +764,31 @@ class IntakeGateway:
                 if tag.startswith(prefix) and tag[len(prefix) :] in want:
                     found[tag[len(prefix) :]] = rec.record_id
         return found
+
+    @staticmethod
+    async def _canonical_pin_landed(storage: Any, namespace: str, record_id: str) -> bool:
+        """Find the exact native-sealed WRITE after an ambiguous append response."""
+        after = 0
+        while True:
+            batch = await storage.read_events(after_seq=after, limit=256)
+            if not batch:
+                return False
+            for event in batch:
+                raw = event.payload.get("record")
+                if (
+                    event.kind is EventKind.WRITE
+                    and event.namespace == namespace
+                    and isinstance(raw, dict)
+                    and raw.get("record_id") == record_id
+                ):
+                    if event.payload.get("redacted"):
+                        return False
+                    proof = PinProof.from_event(event, accepted=True)
+                    if proof is None:
+                        return False
+                    proof.check_event(event)
+                    return proof.record_id == record_id
+            after = int(batch[-1].seq or after)
 
     async def _apply(self, payload: dict[str, Any], *, resume: bool) -> dict[str, str]:
         if payload["adapter"] == "messages":
@@ -809,18 +892,36 @@ class IntakeGateway:
         door under the record id fixed in its intent. A resume finds a landed record by that id
         (the caller's tags stay exactly as given)."""
         eng = self.eng
+        ns = p["namespace"]
         landed: dict[str, str] = {}
         results = _WRITE_RESULTS.get()
         storage = eng._require_started()
         for f in p["fresh"]:
             kwargs = _write_kwargs(p["args"])
+            if (
+                resume
+                and (
+                    p["args"].get("_pin_witness") is not None
+                    or p["args"].get("_pin_new_id") is not None
+                )
+                and await storage.get_record(kwargs["record_id"]) is None
+                and await self._canonical_pin_landed(storage, ns, kwargs["record_id"])
+            ):
+                await catch_up(storage, list(eng._projectors))
             if resume and await storage.get_record(kwargs["record_id"]) is not None:
                 landed[f["wid"]] = kwargs["record_id"]
                 continue
             token = INTAKE_LANDED.set({})
+            witness_raw = p["args"].get("_pin_witness")
+            witness_token = PIN_INTENT_WITNESS.set(
+                PinWitness.from_payload(witness_raw) if witness_raw is not None else None
+            )
+            new_id_token = PIN_INTENT_NEW_ID.set(p["args"].get("_pin_new_id"))
             try:
                 record = await ingest_write.write(eng, **kwargs)
             finally:
+                PIN_INTENT_NEW_ID.reset(new_id_token)
+                PIN_INTENT_WITNESS.reset(witness_token)
                 INTAKE_LANDED.reset(token)
             if results is not None:
                 results[f["wid"]] = (record, eng._last_write_action)
@@ -1124,7 +1225,10 @@ async def recover(eng: Any) -> int:
                 from memspine.ingest.message_parent import ReplyParentUnavailable
 
                 settled = (await store.intents_by_id(db, [row["intent_id"]]))[row["intent_id"]]
-                if not isinstance(exc, ReplyParentUnavailable) or settled["status"] != "failed":
+                if (
+                    not isinstance(exc, (ReplyParentUnavailable, PinPreconditionError))
+                    or settled["status"] != "failed"
+                ):
                     raise
             done += 1
     # A crash after settling an applied intent or a failed intent with a landed
@@ -1163,6 +1267,8 @@ def _write_args(kwargs: Mapping[str, Any]) -> dict[str, Any]:
 def _write_kwargs(args: Mapping[str, Any]) -> dict[str, Any]:
     """Rebuild the ``Engine.write`` keyword arguments from :func:`_write_args`."""
     out = dict(args)
+    out.pop("_pin_witness", None)
+    out.pop("_pin_new_id", None)
     out["source"] = (
         SourceInfo.model_validate(out["source"]) if out.get("source") is not None else None
     )
@@ -1188,6 +1294,38 @@ async def submit_write(eng: Any, kwargs: Mapping[str, Any]) -> MemoryRecord:
     # The record id is fixed before the intent commits, so a resume can tell a landed write.
     args = _write_args({**kwargs, "namespace": ns, "record_id": new_record_id()})
     source = kwargs.get("source")
+    raw_tags = list(kwargs.get("tags") or ())
+    if kwargs.get("visibility") is not None:
+        raw_tags.append(visibility_tag(kwargs["visibility"]))
+    if kwargs.get("extraction_hint"):
+        raw_tags.append(constants.EXTRACTION_HINT_PREFIX + str(kwargs["extraction_hint"]).strip())
+    tags = ingest_write._caller_tags(raw_tags, ns)
+    if any(tag == "entity_ref" or tag.startswith("entity_ref:") for tag in tags):
+        prepared = MemoryRecord(
+            record_id=args["record_id"],
+            namespace=ns,
+            memory_type="episodic",
+            content=kwargs["content"],
+            source=source or SourceInfo(role=kwargs.get("actor", "user")),
+            pii_tier=kwargs.get("pii_tier", PiiTier.NONE),
+            entity=kwargs.get("entity"),
+            attribute=kwargs.get("attribute"),
+            tags=tags,
+        )
+        prepared = await ingest_write._prescreen_subject_pin(eng, prepared)
+        await ingest_write._preflight_subject_pin(eng, eng._require_started(), prepared, "write")
+        if subject_pin(prepared, eng._entity_policy) is None:
+            raise ConflictError("entity_ref was removed by write screening")
+        witness = await capture_pin_witness(
+            eng._require_started(),
+            prepared,
+            eng._entity_policy,
+            viewer_required=scope_guard.viewer_required(eng),
+        )
+        if witness is not None:
+            args["_pin_witness"] = witness.to_payload()
+        elif subject_pin(prepared, eng._entity_policy) == "new":
+            args["_pin_new_id"] = new_entity_id(ns)
     role = source.role if source is not None else kwargs.get("actor", "user")
     session = kwargs.get("ledger_id") or kwargs.get("session_id")
     env = SourceEnvelope(

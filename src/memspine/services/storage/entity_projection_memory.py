@@ -113,6 +113,10 @@ class MemoryEntityIndexProjection:
     def entity_index_store(self) -> MemoryEntityIndexStore:
         return self.index
 
+    async def get_record(self, record_id: str) -> MemoryRecord | None:
+        """Current source backing for the model-free identity authority check."""
+        return self.records.get(record_id)
+
     async def initialize_entity_index(self) -> None:
         self.marks.setdefault("entity_index", 0)
 

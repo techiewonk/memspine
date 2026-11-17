@@ -25,6 +25,7 @@ from memspine.memories.associative.entity_index import (
 )
 from memspine.services.storage.entity_index_tables import entity_index_store_of
 from memspine.services.storage.entity_projection_memory import MemoryEntityIndexProjection
+from memspine.store.entity_pin import PinProof, seal_event
 from memspine.store.events import EventKind, MemoryEvent
 from memspine.store.records import MemoryRecord
 
@@ -79,6 +80,10 @@ class _Process:
         return await with_entity_links(self.log, event, ON, projector=self.index)
 
     async def commit(self, event: MemoryEvent) -> MemoryEvent:
+        if event.payload.get("entity_pin_precondition") is not None:
+            proof = PinProof.from_event(event, accepted=False)
+            assert proof is not None
+            event = seal_event(event, proof)  # this fake models the native accepted-WRITE door
         appended = self.log.append(event)
         await self.index.apply(appended)
         if any(lk.get("new") for lk in appended.payload.get(LINKS_KEY, ())):
