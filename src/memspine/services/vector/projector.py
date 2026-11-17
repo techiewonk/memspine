@@ -6,6 +6,8 @@ cache makes that cheap when content is unchanged).
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from memspine.services.embedding.base import EmbeddingService
 from memspine.services.vector.base import VectorStore
 from memspine.store.events import EventKind, MemoryEvent
@@ -39,6 +41,20 @@ class VectorProjector(Projector):
 
     async def reset(self) -> None:
         await self._store.delete_all()
+
+    async def apply_replay_batch(self, events: Sequence[MemoryEvent]) -> None:
+        scope_factory = getattr(self._store, "replay_scope", None)
+        if scope_factory is not None:
+            await self._apply_scoped_replay_batch(events, scope_factory)
+            return
+        # Old defer_writes/flush hooks have no ownership contract. In particular
+        # we cannot end a pre-existing opaque hold and then acknowledge its rows.
+        if getattr(self._store, "defer_writes", None) is not None:
+            raise RuntimeError(
+                "Vector store has legacy deferral hooks without replay_scope; "
+                "provide an owned durable scope or a guarded immediate scope"
+            )
+        await super().apply_replay_batch(events)
 
     def begin_batch(self) -> None:
         # RM-160: stores that can hold their rows until a read or flush() (LanceDB) write

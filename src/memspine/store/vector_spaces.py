@@ -25,14 +25,17 @@ Pure Python over a small backend protocol; no I/O except the optional JSON state
 
 from __future__ import annotations
 
+import asyncio
+import contextvars
 import inspect
 import json
 import os
 import tempfile
 from collections import Counter
-from collections.abc import Awaitable, Callable, Iterable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from memspine.observability import tap
 from memspine.store.events import fingerprint_payload
@@ -208,6 +211,16 @@ async def _maybe_await(value: Any) -> Any:
     return await value if inspect.isawaitable(value) else value
 
 
+@dataclass
+class _ReplayFrame:
+    owner: asyncio.Task[Any]
+    children: dict[int, tuple[SpaceBackend, AbstractAsyncContextManager[None] | None]] = field(
+        default_factory=dict
+    )
+    state: Literal["OPEN", "CLOSING", "CLOSED"] = "OPEN"
+    violation: RuntimeError | None = None
+
+
 class VersionedSpaceStore:
     """A ``VectorStore`` over one backend per vector space, with per-namespace active-space routing.
 
@@ -228,6 +241,9 @@ class VersionedSpaceStore:
         self._spaces: dict[str, VectorSpace] = {}
         self._active: dict[str, str] = {}
         self._cursors: dict[str, dict[str, Any]] = {}
+        self._replay_frames: contextvars.ContextVar[tuple[_ReplayFrame, ...]] = (
+            contextvars.ContextVar("memspine_versioned_space_replay_frames", default=())
+        )
         self._load()
         self._current = self.register_space(current)
 
@@ -242,6 +258,7 @@ class VersionedSpaceStore:
         self._cursors = {str(k): dict(v) for k, v in (data.get("cursors") or {}).items()}
 
     def _save(self) -> None:
+        self._guard_access("save vector space state")
         self._state_store.save(
             {
                 "spaces": {sid: sp.to_dict() for sid, sp in self._spaces.items()},
@@ -252,10 +269,12 @@ class VersionedSpaceStore:
 
     @property
     def current(self) -> VectorSpace:
+        self._guard_access("read current vector space")
         return self._current
 
     def register_space(self, space: VectorSpace) -> VectorSpace:
         """Make ``space`` known (idempotent). It does not become anyone's active space."""
+        self._guard_access("register a vector space")
         if space.id not in self._spaces:
             self._spaces[space.id] = space
             self._save()
@@ -263,19 +282,138 @@ class VersionedSpaceStore:
 
     def set_current(self, space: VectorSpace) -> None:
         """The embedder changed: new writes go to ``space``; reads stay on each active space."""
+        self._guard_access("change the current vector space")
         self._current = self.register_space(space)
 
     def spaces(self) -> list[VectorSpace]:
+        self._guard_access("list vector spaces")
         return list(self._spaces.values())
 
     def active_space(self, namespace: str) -> VectorSpace | None:
+        self._guard_access("read the active vector space")
         sid = self._active.get(namespace)
         return self._spaces.get(sid) if sid is not None else None
 
     def _backend(self, space: VectorSpace) -> SpaceBackend:
+        self._guard_access("construct a vector backend")
         backend = self._backends.get(space.id)
         if backend is None:
             backend = self._backends[space.id] = self._factory(space)
+        return backend
+
+    def _reject_closing_frame(self, action: str) -> tuple[_ReplayFrame, ...]:
+        frames = self._replay_frames.get()
+        for frame in reversed(frames):
+            if frame.state == "CLOSING":
+                violation = RuntimeError(
+                    f"Versioned vector replay scope is closing; cannot {action}"
+                )
+                if frame.violation is None:
+                    frame.violation = violation
+                else:
+                    frame.violation.add_note(f"Another cleanup reentry: {action}")
+                raise violation
+        return frames
+
+    def _guard_access(self, action: str) -> _ReplayFrame | None:
+        frames = self._reject_closing_frame(action)
+        if not frames:
+            return None
+        frame = frames[-1]
+        if frame.state == "CLOSED":
+            raise RuntimeError("Versioned vector replay scope is closed; start a new scope")
+        try:
+            caller = asyncio.current_task()
+        except RuntimeError:
+            caller = None
+        if frame.owner is not caller:
+            raise RuntimeError(
+                "Versioned vector replay scope belongs to another task; start an owned scope"
+            )
+        return frame
+
+    def replay_scope(self) -> AbstractAsyncContextManager[None]:
+        """Hold each routed child backend once per caller-owned replay page.
+
+        Child scopes are entered lazily: spaces created during this page and old
+        registered spaces reached by delete are covered. A nested page enrolls
+        only in its own frame and leaves the inherited native holds intact.
+        """
+
+        @asynccontextmanager
+        async def scope() -> AsyncIterator[None]:
+            self._reject_closing_frame("start a nested replay scope")
+            owner = asyncio.current_task()
+            assert owner is not None
+            frame = _ReplayFrame(owner)
+            token = self._replay_frames.set((*self._replay_frames.get(), frame))
+            primary: BaseException | None = None
+            try:
+                try:
+                    yield
+                except BaseException as exc:
+                    primary = exc
+                    raise
+            finally:
+                frame.state = "CLOSING"  # close routing before child exits can reenter
+                cleanup_error: BaseException | None = None
+                try:
+                    for _, child_scope in reversed(list(frame.children.values())):
+                        if child_scope is None:
+                            continue
+                        try:
+                            await child_scope.__aexit__(
+                                type(primary) if primary is not None else None,
+                                primary,
+                                primary.__traceback__ if primary is not None else None,
+                            )
+                        except BaseException as exc:
+                            if cleanup_error is None:
+                                cleanup_error = exc
+                            else:
+                                cleanup_error.add_note(
+                                    f"Another child replay cleanup failed: {exc!r}"
+                                )
+                    if frame.violation is not None:
+                        if cleanup_error is None:
+                            cleanup_error = frame.violation
+                        elif cleanup_error is not frame.violation:
+                            cleanup_error.add_note(
+                                f"Replay cleanup reentry also occurred: {frame.violation!r}"
+                            )
+                    if cleanup_error is not None:
+                        if primary is not None:
+                            primary.add_note(f"Child replay cleanup also failed: {cleanup_error!r}")
+                        else:
+                            raise cleanup_error
+                finally:
+                    frame.state = "CLOSED"
+                    self._replay_frames.reset(token)
+
+        return scope()
+
+    async def _backend_for_operation(self, space: VectorSpace) -> SpaceBackend:
+        frame = self._guard_access("route a vector backend")
+        if frame is None:
+            return self._backend(space)
+        backend = self._backend(space)
+        key = id(backend)
+        if key not in frame.children:
+            scope_factory = getattr(backend, "replay_scope", None)
+            if scope_factory is not None:
+                child_scope = scope_factory()
+                await child_scope.__aenter__()
+            elif (
+                getattr(backend, "defer_writes", None) is not None
+                or getattr(backend, "defer_commits", None) is not None
+            ):
+                raise RuntimeError(
+                    "Versioned vector child has legacy deferral hooks without replay_scope; "
+                    "provide an owned durable scope or a guarded immediate scope"
+                )
+            else:
+                child_scope = None  # hook-free provider: immediate ordered apply
+            frame.children[key] = (backend, child_scope)
         return backend
 
     def _space_for_model(self, embedder_id: str) -> VectorSpace | None:
@@ -290,6 +428,7 @@ class VersionedSpaceStore:
     async def upsert(
         self, record_id: str, namespace: str, embedder_id: str, vector: list[float]
     ) -> None:
+        self._guard_access("upsert a vector")
         space = self._space_for_model(embedder_id)
         if space is None:
             raise ValueError(f"no vector space registered for embedder {embedder_id!r}")
@@ -297,10 +436,11 @@ class VersionedSpaceStore:
             raise ValueError(
                 f"vector of dim {len(vector)} does not belong to space {space.id} (dim {space.dim})"
             )
+        backend = await self._backend_for_operation(space)
         if namespace not in self._active:
             self._active[namespace] = space.id
             self._save()
-        await self._backend(space).upsert(record_id, namespace, space.qualified_id, vector)
+        await backend.upsert(record_id, namespace, space.qualified_id, vector)
         tap.event(
             "store.vector.space",
             op="write",
@@ -315,6 +455,7 @@ class VersionedSpaceStore:
         """Search the namespace's active space. A query from another space returns nothing: vectors
         of different spaces are never compared (embed the query with the active space's embedder, or
         use ``search_text``)."""
+        self._guard_access("query vectors")
         active = self.active_space(namespace)
         if active is None:
             tap.event("store.vector.space", op="read", active="none", hit=False, mismatch=False)
@@ -329,7 +470,8 @@ class VersionedSpaceStore:
                 mismatch=True,
             )
             return []
-        hits = await self._backend(active).query(namespace, vector, active.qualified_id, top_k)
+        backend = await self._backend_for_operation(active)
+        hits = await backend.query(namespace, vector, active.qualified_id, top_k)
         tap.event("store.vector.space", op="read", active=active.id, mismatch=False, hits=len(hits))
         return hits
 
@@ -346,6 +488,7 @@ class VersionedSpaceStore:
         top_k: int = 8,
     ) -> list[Any]:
         """Embed ``text`` with the active space's own embedder (``embedders``: model id to it)."""
+        self._guard_access("search vector text")
         active = self.active_space(namespace)
         if active is None or active.model_id not in embedders:
             return []
@@ -354,16 +497,22 @@ class VersionedSpaceStore:
 
     async def delete(self, record_id: str) -> None:
         """Erasure finds the row in every space, old ones included."""
+        self._guard_access("delete a vector")
         for space in self._spaces.values():
-            await self._backend(space).delete(record_id)
+            backend = await self._backend_for_operation(space)
+            await backend.delete(record_id)
 
     async def delete_all(self) -> None:
+        self._guard_access("delete all vectors")
         for space in self._spaces.values():
-            await self._backend(space).delete_all()
+            backend = await self._backend_for_operation(space)
+            await backend.delete_all()
 
     async def exists(self, record_id: str) -> bool:
+        self._guard_access("check vector existence")
         for space in self._spaces.values():
-            if await self._backend(space).exists(record_id):
+            backend = await self._backend_for_operation(space)
+            if await backend.exists(record_id):
                 return True
         return False
 
@@ -386,6 +535,7 @@ class VersionedSpaceStore:
         lands; then the active space flips in one state save. The old space is not deleted (see
         ``drop_space``).
         """
+        self._guard_access("reembed vector space")
         space = self.register_space(target or self._current)
         if batch < 1:
             raise ValueError("batch must be >= 1")
@@ -395,7 +545,7 @@ class VersionedSpaceStore:
         if cursor is None or cursor.get("target") != space.id:
             cursor = {"target": space.id, "offset": 0}
         offset = int(cursor["offset"])
-        backend = self._backend(space)
+        backend = await self._backend_for_operation(space)
         batches = records = 0
         done = False
         while budget is None or batches < budget:
@@ -437,15 +587,18 @@ class VersionedSpaceStore:
         return ReembedReport(namespace, space.id, batches, records, offset, done, switched)
 
     def in_flight(self, namespace: str) -> dict[str, Any] | None:
+        self._guard_access("read reembed cursor")
         return dict(self._cursors[namespace]) if namespace in self._cursors else None
 
     async def drop_space(self, space_id: str) -> bool:
         """Remove a space and its vectors. Refused while any namespace still reads from it."""
+        self._guard_access("drop a vector space")
         if space_id not in self._spaces or space_id in self._active.values():
             return False
         if self._current.id == space_id:
             return False
-        await self._backend(self._spaces[space_id]).delete_all()
+        backend = await self._backend_for_operation(self._spaces[space_id])
+        await backend.delete_all()
         self._backends.pop(space_id, None)
         del self._spaces[space_id]
         self._cursors = {ns: c for ns, c in self._cursors.items() if c.get("target") != space_id}

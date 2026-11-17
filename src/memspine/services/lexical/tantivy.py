@@ -35,7 +35,8 @@ length/term-bounded before it ever reaches the index.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
@@ -173,6 +174,19 @@ class TantivyLexical:
             else:
                 # Commits every held document too: committing early is always safe.
                 self._conn.commit()
+
+    def replay_scope(self) -> AbstractAsyncContextManager[None]:
+        """Explicit replay capability: one nestable, caller-owned commit barrier."""
+
+        @asynccontextmanager
+        async def scope() -> AsyncIterator[None]:
+            self.defer_commits()
+            try:
+                yield
+            finally:
+                await self.flush()
+
+        return scope()
 
     def defer_commits(self) -> None:
         """Hold the commit of documents this caller indexes until :meth:`flush` or a read.

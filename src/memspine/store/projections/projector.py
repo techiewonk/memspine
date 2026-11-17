@@ -9,7 +9,10 @@ rebuild raises :class:`~memspine.exceptions.RebuildUnavailableError`.
 
 from __future__ import annotations
 
+import asyncio
 from abc import ABC, abstractmethod
+from collections.abc import Callable, Sequence
+from contextlib import AbstractAsyncContextManager
 
 from memspine.store.events import MemoryEvent
 
@@ -48,3 +51,60 @@ class Projector(ABC):
         """Make every apply since :meth:`begin_batch` durable and end the batch.
         Default: applies are durable when they return."""
         return None
+
+    async def apply_replay_batch(self, events: Sequence[MemoryEvent]) -> None:
+        """Apply one bounded log page in order, durably before returning.
+
+        The default preserves immediate per-event persistence for custom providers.
+        Native projectors may opt in to an explicit store replay scope.
+        """
+        for event in events:
+            await self.apply(event)
+
+    async def _apply_scoped_replay_batch(
+        self,
+        events: Sequence[MemoryEvent],
+        scope_factory: Callable[[], AbstractAsyncContextManager[None]],
+    ) -> None:
+        """Drain an owned native page despite repeated caller cancellation.
+
+        The worker owns both the context-local hold and its release. The caller
+        receives cancellation only after native I/O, bookkeeping and cleanup end;
+        replay then cannot checkpoint a cancelled page.
+        """
+
+        async def owned() -> None:
+            scope = scope_factory()
+            await scope.__aenter__()
+            primary: BaseException | None = None
+            try:
+                for event in events:
+                    await self.apply(event)
+            except BaseException as exc:
+                primary = exc
+            try:
+                await scope.__aexit__(
+                    type(primary) if primary is not None else None,
+                    primary,
+                    primary.__traceback__ if primary is not None else None,
+                )
+            except BaseException as cleanup_exc:
+                if primary is None:
+                    raise
+                primary.add_note(f"Replay scope cleanup also failed: {cleanup_exc!r}")
+            if primary is not None:
+                raise primary
+
+        task = asyncio.create_task(owned())
+        cancelled = False
+        while True:
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError:
+                cancelled = True
+                if not task.done():
+                    continue
+            break
+        task.result()
+        if cancelled:
+            raise asyncio.CancelledError

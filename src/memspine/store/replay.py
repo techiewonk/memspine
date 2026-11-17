@@ -63,11 +63,19 @@ async def catch_up(storage: ReplayableStorage, projectors: list[Projector]) -> d
             events = await storage.read_events(after_seq=offset, limit=REPLAY_BATCH_SIZE)
             if not events:
                 break
-            for event in events:
-                await projector.apply(event)
-                assert event.seq is not None  # events out of the log always carry seq
-                offset = event.seq
-                count += 1
+            if projector.name == "records":
+                # The native record fold owns its per-event cursor and writes it
+                # atomically with each row; preserve that path exactly.
+                for event in events:
+                    await projector.apply(event)
+                    assert event.seq is not None
+                    offset = event.seq
+                    count += 1
+            else:
+                await projector.apply_replay_batch(events)
+                assert events[-1].seq is not None
+                offset = events[-1].seq
+                count += len(events)
             if projector.name != "records":
                 # The native record fold commits its own cursor with the rows.
                 await storage.set_offset(projector.name, offset)

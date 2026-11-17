@@ -14,7 +14,8 @@ table list, so nothing depends on in-process state.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from typing import Any
 
 import xxhash
@@ -52,6 +53,19 @@ class PerNamespaceVectorStore:
         store = self._stores[suffix] = self._make(suffix)
         store.share_deferral(self._deferral)
         return store
+
+    def replay_scope(self) -> AbstractAsyncContextManager[None]:
+        """One replay hold shared with tables opened during this page."""
+
+        @asynccontextmanager
+        async def scope() -> AsyncIterator[None]:
+            self.defer_writes()
+            try:
+                yield
+            finally:
+                await self.flush()
+
+        return scope()
 
     def defer_writes(self) -> None:
         """RM-160: hold this caller's upserts in every namespace table until :meth:`flush`."""

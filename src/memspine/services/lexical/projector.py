@@ -8,6 +8,8 @@ ONLY when hybrid retrieval is enabled, so rebuild() replays it and the
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from memspine.services.lexical.base import LexicalStore
 from memspine.store.events import EventKind, MemoryEvent
 from memspine.store.projections.projector import Projector
@@ -43,6 +45,18 @@ class LexicalProjector(Projector):
 
     async def reset(self) -> None:
         await self._store.clear()
+
+    async def apply_replay_batch(self, events: Sequence[MemoryEvent]) -> None:
+        scope_factory = getattr(self._store, "replay_scope", None)
+        if scope_factory is not None:
+            await self._apply_scoped_replay_batch(events, scope_factory)
+            return
+        if getattr(self._store, "defer_commits", None) is not None:
+            raise RuntimeError(
+                "Lexical store has legacy deferral hooks without replay_scope; "
+                "provide an owned durable scope or a guarded immediate scope"
+            )
+        await super().apply_replay_batch(events)
 
     def begin_batch(self) -> None:
         # Stores that can hold their commit until a read or flush() (Tantivy)

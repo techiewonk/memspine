@@ -13,7 +13,8 @@ import json
 import re
 import threading
 import warnings
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import timedelta
 from typing import Any, TypeVar
 
@@ -269,6 +270,19 @@ class LanceDBVectorStore:
             if self._deferral.active():
                 return
             await self._write_pending(table)
+
+    def replay_scope(self) -> AbstractAsyncContextManager[None]:
+        """Explicit replay capability: one caller-owned, nestable durable barrier."""
+
+        @asynccontextmanager
+        async def scope() -> AsyncIterator[None]:
+            self.defer_writes()
+            try:
+                yield
+            finally:
+                await self.flush()
+
+        return scope()
 
     def defer_writes(self) -> None:
         """RM-160: hold the rows this caller upserts until :meth:`flush` or a read.
