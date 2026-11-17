@@ -56,14 +56,19 @@ def _scrub_entries(
 
 
 async def scrub_profile_cards(
-    eng: Any, namespace: str, record_ids: Sequence[str], hard: bool
+    eng: Any,
+    namespace: str,
+    record_ids: Sequence[str],
+    hard: bool,
+    *,
+    storage: Any | None = None,
 ) -> dict[str, object]:
     """Drop forgotten support from the namespace's current card (lock held by the caller)."""
     if not eng._config().offline.profile_card:
         return {"status": "off"}
     if eng._config().event_log.mode is EventLogMode.EPHEMERAL:
         return {"status": "skipped", "reason": "no durable log for the card"}
-    storage = eng._require_started()
+    storage = storage if storage is not None else eng._require_started()
     index = SessionIndex()
     await index.refresh(storage)
     raw = index.profile_cards.get(namespace)

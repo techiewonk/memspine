@@ -171,7 +171,11 @@ def sleep_stage_order(ctx: PipelineContext) -> tuple[str, ...]:
         order = (*order[:at], COMPILE_EDGES_STAGE, *order[at:])
     if ctx.config.privacy.erasure_rederive:
         order = (ERASURE_REDERIVE_STAGE, *order)
-    if ctx.config.retention.classes or ctx.config.retention.profile:
+    if (
+        ctx.config.retention.classes
+        or ctx.config.retention.profile
+        or ctx.config.retention.semantic_caps
+    ):
         order = (RETENTION_STAGE, *order)
     return order
 

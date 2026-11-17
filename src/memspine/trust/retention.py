@@ -235,6 +235,7 @@ class RetentionRecord(_Frozen):
     seq: int | None = Field(default=None, ge=0)  # event-log position, when the record is an event
     legal_hold: bool = False
     pending: bool = False  # pending derivation work depends on it; pruning is blocked (ER-27)
+    semantic_cap_days: int | None = Field(default=None, strict=True, gt=0)
 
     @field_validator("created_at")
     @classmethod
@@ -521,16 +522,28 @@ def retention_plan(
             held.append(PlanHold(record_id=rec.id, reason="hold_class"))
             continue
         dur = rule.duration
-        if dur is None:
+        if dur is None and rec.semantic_cap_days is None:
             retained.append(rec.id)
             continue
-        expires_at = dur.add_to(rec.created_at)
+        class_expires_at = dur.add_to(rec.created_at) if dur is not None else None
+        cap_expires_at = (
+            rec.created_at + timedelta(days=rec.semantic_cap_days)
+            if rec.semantic_cap_days is not None
+            else None
+        )
+        expires_at = min(
+            deadline for deadline in (class_expires_at, cap_expires_at) if deadline is not None
+        )
         if expires_at <= now:
             expire.append(
                 PlannedExpiry(
                     record_id=rec.id,
                     layer=rec.layer,
-                    retention_class=rule.name,
+                    retention_class=(
+                        "semantic_cap"
+                        if cap_expires_at is not None and expires_at == cap_expires_at
+                        else rule.name
+                    ),
                     expires_at=expires_at,
                 )
             )

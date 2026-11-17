@@ -13,26 +13,106 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from typing import Any, Protocol
 
-from sqlalchemy import and_, delete, select
+from sqlalchemy import and_, delete, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from memspine.schemas.durable.common import Fingerprint
 from memspine.schemas.durable.evidence import Span
 from memspine.schemas.durable.lineage import LineageEdge
 from memspine.services.storage.sqlite.schema import lineage
+from memspine.store.semantic_cap import (
+    SEMANTIC_CAP_LINEAGE_MAX_DEPTH,
+    SEMANTIC_CAP_LINEAGE_MAX_EDGES,
+    SemanticCapLineageSnapshot,
+    lineage_closure_from_edges,
+    lineage_snapshot_from_rows,
+)
 
 __all__ = [
     "SqlLineageGraph",
     "add_edges",
     "children_of",
     "delete_edges",
+    "lineage_closure_on",
+    "lineage_snapshot_on",
+    "lineage_writer_guard_on",
     "load_edges",
     "parents_of",
 ]
 
 _CHUNK = 400  # stay under SQLite's bound-parameter limit
+_LINEAGE_CAP_LOCK = "lineage:semantic-cap:global"
+
+
+async def lineage_writer_guard_on(conn: AsyncConnection) -> None:
+    """Serialize direct lineage mutations with conditional native cap acceptance."""
+    if conn.dialect.name == "postgresql":
+        await conn.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": _LINEAGE_CAP_LOCK}
+        )
+
+
+async def lineage_closure_on(
+    conn: AsyncConnection, roots: tuple[str, ...]
+) -> tuple[LineageEdge, ...]:
+    """Read the exact stored closure on the caller's guarded transaction."""
+    rows = (await conn.execute(select(lineage))).all()
+    return lineage_closure_from_edges(tuple(_row_to_edge(row) for row in rows), roots)
+
+
+async def lineage_snapshot_on(
+    conn: AsyncConnection, roots: tuple[str, ...], namespace: str
+) -> SemanticCapLineageSnapshot:
+    """Read only the complete bounded up/down closure in one caller transaction."""
+    seen: dict[tuple[str, str, str], Any] = {}
+    frontier_up = frontier_down = set(roots)
+    visited_up: set[str] = set()
+    visited_down: set[str] = set()
+    for _ in range(SEMANTIC_CAP_LINEAGE_MAX_DEPTH):
+        todo_up = sorted(frontier_up - visited_up)
+        todo_down = sorted(frontier_down - visited_down)
+        if not todo_up and not todo_down:
+            break
+        next_up: set[str] = set()
+        next_down: set[str] = set()
+        for column, ids, next_ids, next_column in (
+            (lineage.c.child_id, todo_up, next_up, "parent_id"),
+            (lineage.c.parent_id, todo_down, next_down, "child_id"),
+        ):
+            for index in range(0, len(ids), _CHUNK):
+                batch = (
+                    await conn.execute(
+                        select(lineage)
+                        .where(column.in_(ids[index : index + _CHUNK]))
+                        .limit(SEMANTIC_CAP_LINEAGE_MAX_EDGES + 1)
+                    )
+                ).all()
+                if len(batch) > SEMANTIC_CAP_LINEAGE_MAX_EDGES:
+                    raise ValueError("lineage closure exceeds its complete-read budget")
+                for row in batch:
+                    if row.namespace != namespace:
+                        raise ValueError("lineage closure crosses the claim namespace")
+                    key = (row.child_id, row.parent_id, row.role)
+                    seen[key] = row
+                    next_ids.add(getattr(row, next_column))
+                if len(seen) > SEMANTIC_CAP_LINEAGE_MAX_EDGES:
+                    raise ValueError("lineage closure exceeds its complete-read budget")
+        visited_up.update(todo_up)
+        visited_down.update(todo_down)
+        frontier_up = next_up - visited_up
+        frontier_down = next_down - visited_down
+        if not frontier_up and not frontier_down:
+            break
+    else:
+        if frontier_up or frontier_down:
+            raise ValueError("lineage closure exceeds the certified depth")
+    return lineage_snapshot_from_rows(
+        tuple((_row_to_edge(row), row.namespace, int(row.created_seq)) for row in seen.values()),
+        roots,
+        namespace,
+    )
 
 
 class LineagePorts(Protocol):
@@ -77,6 +157,9 @@ async def add_edges(
     insert = pg_insert if postgres else sqlite_insert
     added = 0
     async with engine.begin() as conn:
+        if not postgres:
+            await conn.exec_driver_sql("BEGIN IMMEDIATE")
+        await lineage_writer_guard_on(conn)
         for e in edges:
             stmt = (
                 insert(lineage)
@@ -106,6 +189,9 @@ async def delete_edges(engine: AsyncEngine, edges: Sequence[LineageEdge]) -> int
     """Remove the given (child, parent, role) edges (erasure, T5-04). Returns rows removed."""
     removed = 0
     async with engine.begin() as conn:
+        if conn.dialect.name != "postgresql":
+            await conn.exec_driver_sql("BEGIN IMMEDIATE")
+        await lineage_writer_guard_on(conn)
         for e in edges:
             stmt = delete(lineage).where(
                 and_(

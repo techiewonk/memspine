@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, field_validator
 
 from memspine.config.schema.base import ConfigModel
+from memspine.semantics.sensitivity import SENSITIVITY_LABELS, SensitivityLabel
 
 
 class RetentionClassConfig(ConfigModel):
@@ -34,6 +35,21 @@ class RetentionConfig(ConfigModel):
     #: T5-05: a named LIB-41 template (assistant, coding, ephemeral, multi_agent, regulated)
     #: whose classes apply besides ``classes``. None: ``classes`` only.
     profile: Literal["assistant", "coding", "ephemeral", "multi_agent", "regulated"] | None = None
+    #: RM-52: explicit, opt-in maximum lifetime for canonical registry-typed claims.
+    #: A registry label selects a cap; it never grants deletion authority by itself.
+    semantic_caps: dict[SensitivityLabel, int] = Field(default_factory=dict)
+
+    @field_validator("semantic_caps", mode="before")
+    @classmethod
+    def _strict_semantic_caps(cls, value: object) -> object:
+        if not isinstance(value, dict):
+            raise ValueError("semantic_caps must be a mapping")
+        for label, days in value.items():
+            if label not in SENSITIVITY_LABELS or not isinstance(label, str):
+                raise ValueError(f"unknown semantic retention label: {label!r}")
+            if type(days) is not int or days <= 0:
+                raise ValueError("semantic_caps days must be positive integers")
+        return value
 
 
 class AuditConfig(ConfigModel):

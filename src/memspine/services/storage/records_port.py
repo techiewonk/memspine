@@ -55,6 +55,14 @@ from memspine.schemas.durable.lineage import LineageEdge
 from memspine.services.storage.graph_rebuild_port import GraphRoutePort
 from memspine.store.events import EventKind, EventLogMode, MemoryEvent
 from memspine.store.records import MemoryRecord
+from memspine.store.semantic_cap import (
+    SemanticCapAcceptance,
+    SemanticCapAuditSidecar,
+    SemanticCapCompletion,
+    SemanticCapLineageSnapshot,
+    SemanticCapPolicyDecision,
+    SemanticCapPrecondition,
+)
 
 if TYPE_CHECKING:
     from memspine.services.storage.entity_index_tables import EntityIndexRow
@@ -562,11 +570,33 @@ class LineagePort(Protocol):
         self, parent_ids: Sequence[str], roles: Sequence[str] | None = None
     ) -> dict[str, list[LineageEdge]]: ...
 
+    async def lineage_snapshot(
+        self, roots: tuple[str, ...], namespace: str
+    ) -> SemanticCapLineageSnapshot: ...
+
     async def delete_lineage(self, edges: Sequence[LineageEdge]) -> int: ...
 
 
 @runtime_checkable
 class ErasurePort(Protocol):
+    async def accept_semantic_cap_erasure(
+        self,
+        precondition: SemanticCapPrecondition,
+        event: MemoryEvent,
+        completion: SemanticCapCompletion,
+        audit: SemanticCapAuditSidecar | None = None,
+        *,
+        current_caps: Mapping[str, int],
+        current_policy_holds: tuple[tuple[str, tuple[str, ...]], ...],
+        current_policy_decision: SemanticCapPolicyDecision,
+    ) -> SemanticCapAcceptance:
+        """Conditionally commit a manifest, audit and fold at one native boundary.
+
+        A stale result commits no erasure effect. Repeated exact operation IDs
+        return the committed marker and audit, even after the row was deleted.
+        """
+        ...
+
     async def begin_registry_erasure(self, namespace: str, source_ids: Sequence[str]) -> None:
         """Commit an ID-only erasure barrier after authorization and before deletion."""
         ...

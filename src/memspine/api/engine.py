@@ -306,6 +306,7 @@ from memspine.store.records import (
 from memspine.store.replay import catch_up
 from memspine.store.replay import rebuild as replay_rebuild
 from memspine.store.scope import validate_namespace
+from memspine.store.semantic_cap import SemanticCapAcceptance, SemanticCapAttempt
 from memspine.trust.audit import IntegrityReport, TaintReport
 from memspine.trust.erasure import redact_record
 from memspine.trust.firewall import Firewall, FirewallSignals, FirewallVerdict, QueryHistory
@@ -451,6 +452,8 @@ def _hard_forget_pinned[**P, R](
             result = await fn(engine, *args, **kwargs)
         hard = kwargs.get("hard", args[2] if len(args) > 2 else False)
         if hard and engine._sql is not None:
+            if isinstance(result, SemanticCapAcceptance) and result.status == "stale":
+                return result
             await engine._sql.checkpoint()
         return result
 
@@ -747,6 +750,9 @@ class Engine:
             await self._release_startup_admission()
             return started
         except BaseException as startup_error:
+            windows = self._windows
+            if windows is not None and windows._startup_forget_wakes_deferred:
+                windows.end_startup_forget_cleanup(completed=False)
             try:
                 await self._release_startup_admission()
             except BaseException as release_error:
@@ -1209,19 +1215,48 @@ class Engine:
             outbox = self._windows._outbox
             if isinstance(outbox, TemporalOutboxRunner):
                 outbox.bind(runner)
-        await runner.start()
+        # 5.(minimal)/6. Catch up before remote workers or typed resolver replay.
+        # A native cap manifest may have committed while its process failed before
+        # content cleanup. Complete that accepted work under startup admission
+        # while public readiness is still false.
+        storage = self._storage
+        assert storage is not None
 
-        # 5.(minimal)/6. catch-up from high-water marks; rolling mode prunes on
-        # boot via the pipeline (continuous scheduling joins the P3 sleep cycle).
-        if self._graph_gate is None:
-            await catch_up(self._storage, list(self._projectors))
-            if self._windows is not None:
-                await self._windows.recover_inline_resolver()
-        else:
-            async with self._graph_gate.hold("mutation"):
-                await catch_up(self._storage, list(self._projectors))
-                if self._windows is not None:
-                    await self._windows.recover_inline_resolver()
+        async def complete_accepted_cap_cleanup() -> None:
+            await catch_up(storage, list(self._projectors))
+            await trust_erasure_state.load(self)
+            await trust_erasure_state.resume_conditional_caps(self, storage)
+            erasure_state = self.__dict__.get("_erasure_state")
+            if self._graph is not None and erasure_state is not None and erasure_state.lost:
+                for record_id in erasure_state.lost:
+                    await self._graph.delete_node(record_id)
+                if self._graph_gate is not None and self._entity_index is not None:
+                    for namespace in await storage.list_namespaces():
+                        await self._entity_index.purge_records(namespace, erasure_state.lost)
+
+        windows = self._windows
+        if windows is not None:
+            windows.begin_startup_forget_cleanup()
+        try:
+            if self._graph_gate is None:
+                await complete_accepted_cap_cleanup()
+            else:
+                async with self._graph_gate.hold("mutation"):
+                    await complete_accepted_cap_cleanup()
+            await runner.start()
+            if windows is not None:
+                if self._graph_gate is None:
+                    await windows.recover_inline_resolver()
+                else:
+                    async with self._graph_gate.hold("mutation"):
+                        await windows.recover_inline_resolver()
+        except BaseException:
+            if windows is not None:
+                windows.end_startup_forget_cleanup(completed=False)
+            raise
+
+        # Rolling mode prunes on boot via the pipeline (continuous scheduling
+        # joins the P3 sleep cycle).
         if config.event_log.mode is EventLogMode.ROLLING:
             stats = await self._runner.run("event_log_prune", self._pipeline_ctx())  # type: ignore[union-attr]  # CI-GREEN: pre-existing typing debt
             if stats.get("pruned"):
@@ -1293,23 +1328,9 @@ class Engine:
             seams.tap = self._tap_lease.value
             if self._otel is not None:
                 seams.tap_sinks.append(self._otel)  # this Engine's exporter only
-        await trust_erasure_state.load(self)
-        # Canonical WRITE events for hidden dependants remain replayable. A fresh
-        # graph generation can therefore project them during catch-up; reapply
-        # the durable erasure overlay before this Engine serves any read.
-        erasure_state = self.__dict__.get("_erasure_state")
-        if self._graph is not None and erasure_state is not None and erasure_state.lost:
-            if self._graph_gate is None:
-                for record_id in erasure_state.lost:
-                    await self._graph.delete_node(record_id)
-            else:
-                async with self._graph_gate.hold("mutation"):
-                    for record_id in erasure_state.lost:
-                        await self._graph.delete_node(record_id)
-                    if self._entity_index is not None:
-                        for namespace in await self._storage.list_namespaces():
-                            await self._entity_index.purge_records(namespace, erasure_state.lost)
         self._started = True
+        if windows is not None:
+            windows.end_startup_forget_cleanup(completed=True)
         # A crash after an owner-source erase but before cross-namespace copy
         # cleanup leaves a typed assertion row. Reconcile it before any read.
         await shared_identity.cleanup_invalid_assertions(self)
@@ -4194,7 +4215,8 @@ class Engine:
         *,
         actor: str = "user",
         reason: str | None = None,
-    ) -> None:
+        semantic_cap_attempt: SemanticCapAttempt | None = None,
+    ) -> SemanticCapAcceptance | None:
         """Forget one memory (M7).
 
         Soft (default): FORGET event → status=DELETED in the read model,
@@ -4218,14 +4240,30 @@ class Engine:
         if hard and self._graph_gate is not None:
             # Keep the privacy plan and its source writes on one generation.
             async with self._graph_gate.hold("mutation"):
-                await trust_erasure.forget(
-                    self, record_id, namespace, hard, cascade, actor=actor, reason=reason
+                result = await trust_erasure.forget(
+                    self,
+                    record_id,
+                    namespace,
+                    hard,
+                    cascade,
+                    actor=actor,
+                    reason=reason,
+                    semantic_cap_attempt=semantic_cap_attempt,
                 )
         else:
-            await trust_erasure.forget(
-                self, record_id, namespace, hard, cascade, actor=actor, reason=reason
+            result = await trust_erasure.forget(
+                self,
+                record_id,
+                namespace,
+                hard,
+                cascade,
+                actor=actor,
+                reason=reason,
+                semantic_cap_attempt=semantic_cap_attempt,
             )
-        await shared_identity.cleanup_invalid_assertions(self)
+        if not isinstance(result, SemanticCapAcceptance) or result.status != "stale":
+            await shared_identity.cleanup_invalid_assertions(self)
+        return result
 
     @_graph_mutation_pinned
     async def erase_subject(
@@ -4345,7 +4383,12 @@ class Engine:
         await retract_after_forget(self, namespace, record_ids)
 
     async def _scrub_profile_cards(
-        self, namespace: str, record_ids: Sequence[str], hard: bool
+        self,
+        namespace: str,
+        record_ids: Sequence[str],
+        hard: bool,
+        *,
+        storage: RecordsStore | None = None,
     ) -> None:
         """FU-CLOSE (``offline.profile_card``): a forgotten turn leaves the current profile
         card now (a new card marker), and on a hard forget its entry text is redacted from the
@@ -4354,7 +4397,7 @@ class Engine:
             return
         from memspine.derive.pipeline.stages.profile_erasure import scrub_profile_cards
 
-        await scrub_profile_cards(self, namespace, record_ids, hard)
+        await scrub_profile_cards(self, namespace, record_ids, hard, storage=storage)
 
     async def _purge_caches(self, texts: Sequence[str]) -> None:
         """#43: drop the embedding and extraction cache entries of erased texts, and
@@ -4645,6 +4688,7 @@ class Engine:
         erased ids never do. Returns how many were released."""
         return await trust_erasure_state.release(self, record_ids, namespace)
 
+    @_graph_mutation_pinned
     async def erasure_resume_purges(self) -> list[str]:
         """T5-04: re-run every purge job that is not done; returns the manifest ids now done."""
         return await trust_erasure_state.resume_purges(self)
@@ -6692,6 +6736,45 @@ class Engine:
             inspect_obs.note_event(appended)
         if self._query_encoder is not None:
             self._evict_from_encoder(event)
+
+    async def _project_committed_semantic_cap(self, receipt: SemanticCapAcceptance) -> None:
+        """Project a native accepted manifest and audit without appending them again."""
+        assert self._storage is not None
+        for event in (receipt.event, receipt.audit_event):
+            if event is None:
+                continue
+            if event.seq is None:
+                raise MemspineError("native semantic cap receipt lacks a committed sequence")
+            snapshot = _READ_SNAPSHOT.get()
+            if snapshot:
+                snapshot.clear()
+            if self._freshness_tracker is not None:
+                read_freshness.note_event(self._freshness_tracker, event)
+            read_request._bump_generations(self, event)
+            for projector in self._projectors:
+                if projector.name == "records":
+                    continue  # the native acceptance already folded its full event batch
+                if (
+                    projector is not self._entity_index
+                    and (await self._storage.get_offset(projector.name)) >= event.seq
+                ):
+                    continue  # an exact retry after a lost commit response
+                try:
+                    await projector.apply(event)
+                except EntityIndexProjectionIncomplete:
+                    if projector is not self._entity_index:
+                        raise
+                    continue
+                if projector is self._entity_index:
+                    continue
+                if self._batch_offsets is not None:
+                    self._batch_offsets[projector.name] = event.seq
+                else:
+                    await self._storage.set_offset(projector.name, event.seq)
+            if inspect_obs.inspect_enabled():
+                inspect_obs.note_event(event)
+            if self._query_encoder is not None:
+                self._evict_from_encoder(event)
 
     def _evict_from_encoder(self, event: MemoryEvent) -> None:
         return read_legs._evict_from_encoder(self, event)

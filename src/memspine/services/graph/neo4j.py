@@ -85,7 +85,11 @@ from memspine.services.graph.qualifiers import (
     sanitize_qualifiers,
 )
 from memspine.services.storage.graph_admission import GraphAdmissionGate, current_graph_token
-from memspine.services.storage.graph_rebuild_port import GraphRebuildOperation, GraphRoutePort
+from memspine.services.storage.graph_rebuild_port import (
+    GraphRebuildOperation,
+    GraphRouteCertificate,
+    GraphRoutePort,
+)
 
 if TYPE_CHECKING:
     from memspine.clients.neo4j import Neo4jClient
@@ -356,6 +360,23 @@ class DriverExecutor:
         # The driver belongs to the connector; its owner closes it.
         return None
 
+    async def retired_scope_count(self, op: str) -> int:
+        """Inspect an owned retired label in a Neo4j read transaction only."""
+        if op not in {"node_count", "retired_rel_count", "retired_foreign_rel_count"}:
+            raise ValueError("unsupported retired graph inspection")
+        query = CYPHER[op].format(**self._fmt)
+
+        async def read(tx: Any) -> int:
+            result = await tx.run(query, {})
+            rows = [dict(record) async for record in result]
+            if len(rows) != 1 or type(rows[0].get("c")) is not int or rows[0]["c"] < 0:
+                raise ConfigError("retired graph inspection returned an invalid count")
+            return int(rows[0]["c"])
+
+        async with asyncio.timeout(self._timeout):
+            async with self._driver.session(database=self._database) as session:
+                return int(await session.execute_read(read))
+
 
 def connector_executor(
     connector: Neo4jClient, *, node_label: str = "MemNode", rel_type: str = "MemRel"
@@ -548,6 +569,76 @@ class Neo4jGraphStore:
     async def clear(self) -> None:
         await self._run("clear")
         tap.event("graph.neo4j.clear")
+
+    def assert_current_physical_scope(self, route: GraphRouteCertificate) -> None:
+        """Check the live handle's sealed owner without opening another provider."""
+        generation = (
+            "active" if route.generation_id == "active" else f"graph.primary:{route.generation_id}"
+        )
+        digest = hashlib.sha256(f"{route.deployment_id}:graph:{generation}".encode()).hexdigest()[
+            :24
+        ]
+        scope = self._physical_scope
+        if (
+            scope is None
+            or scope.deployment_id != route.deployment_id
+            or scope.physical_generation_id != generation
+            or scope.target_fingerprint != route.target_fingerprint
+            or scope.node_label != f"MemNode_{digest}"
+            or getattr(self._ex, "_database", None) != scope.database
+            or getattr(self._ex, "_fmt", {}).get("N") != scope.node_label
+        ):
+            raise ConfigError("current graph handle does not match its durable route")
+
+    async def inspect_retired_owned(
+        self, operation: GraphRebuildOperation, *, copy_kind: str
+    ) -> str:
+        """Inspect a retired physical scope through the live connector using reads only.
+
+        This constructs no provider service and performs no schema operation.
+        The eventual delete repeats the full ownership and holder checks.
+        """
+        if copy_kind == "source" and operation.state == "active":
+            generation_id = operation.source.generation_id
+        elif copy_kind == "failed_target" and operation.state in {"failed", "aborted"}:
+            generation_id = operation.target_generation_id
+        else:
+            raise ConfigError("retired graph copy is not quiescent")
+        physical_generation = (
+            "active" if generation_id == "active" else f"graph.primary:{generation_id}"
+        )
+        suffix = hashlib.sha256(
+            f"{operation.deployment_id}:graph:{physical_generation}".encode()
+        ).hexdigest()[:24]
+        if not isinstance(self._ex, DriverExecutor) or self._physical_scope is None:
+            raise ConfigError("retired graph scope cannot be inspected without an owned connector")
+        live = self._physical_scope
+        if (
+            live.deployment_id != operation.deployment_id
+            or live.target_fingerprint != operation.source.target_fingerprint
+            or live.database != self._ex._database
+        ):
+            raise ConfigError("retired graph endpoint differs from its active owner")
+        reader = DriverExecutor(
+            self._ex._driver,
+            database=live.database,
+            node_label=f"MemNode_{suffix}",
+            rel_type=f"MemRel_{suffix}",
+            request_timeout_s=self._ex._timeout,
+        )
+        if await reader.retired_scope_count("retired_foreign_rel_count"):
+            raise ConfigError("retired graph scope has cross-label relationships")
+        # These reads also prove the configured database/label is inspectable.
+        for op in ("node_count", "retired_rel_count"):
+            await reader.retired_scope_count(op)
+        identity = {
+            "deployment_id": operation.deployment_id,
+            "generation_id": physical_generation,
+            "target_fingerprint": operation.source.target_fingerprint,
+            "database": live.database,
+            "node_label": f"MemNode_{suffix}",
+        }
+        return hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
 
     async def delete_retired_owned(
         self,

@@ -11,7 +11,11 @@ from memspine.store.events import EventLogMode
 
 async def retention_expire(ctx: PipelineContext) -> dict[str, object]:
     """#48: expire records past their ``retention.classes`` TTL (hard forget)."""
-    if not ctx.config.retention.classes and not ctx.config.retention.profile:
+    if (
+        not ctx.config.retention.classes
+        and not ctx.config.retention.profile
+        and not ctx.config.retention.semantic_caps
+    ):
         return {"status": "skipped", "reason": "no retention.classes"}
     if ctx.expire_retention is None:
         return {"status": "skipped", "reason": "no engine forget path in this context"}

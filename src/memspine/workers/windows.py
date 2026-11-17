@@ -877,6 +877,8 @@ class WindowPipeline:
         self._readiness_stages: dict[str, asyncio.Task[None]] = {}
         self._stop_task: asyncio.Task[None] | None = None
         self._wake_tasks: set[asyncio.Task[Any]] = set()
+        self._startup_forget_wakes_deferred = False
+        self._deferred_forget_wake_namespaces: set[str] = set()
         #: W2-06a: only present with the base extraction envelope.
         self._env = envelope if "facts" in self.sections else None
         self._staged: list[tuple[str, dict[str, Any]]] = []
@@ -3025,12 +3027,34 @@ class WindowPipeline:
         if self._async and self._outbox is not None:
             # The survivor intent is durable already; wake reconciliation after the forget hook
             # returns so it can become a job without holding the namespace write lock.
-            task = asyncio.get_running_loop().create_task(
-                self._outbox.drain(self._scope(namespace)),
-                context=background_admission_context(),
-            )
-            self._wake_tasks.add(task)
-            task.add_done_callback(self._wake_tasks.discard)
+            if self._startup_forget_wakes_deferred:
+                self._deferred_forget_wake_namespaces.add(namespace)
+            else:
+                self._wake_after_forget(namespace)
+
+    def begin_startup_forget_cleanup(self) -> None:
+        """Keep survivor reconciliation asleep until accepted cap cleanup is complete."""
+        if self._startup_forget_wakes_deferred:
+            raise RuntimeError("window startup forget cleanup is already active")
+        self._startup_forget_wakes_deferred = True
+
+    def end_startup_forget_cleanup(self, *, completed: bool) -> None:
+        """Release durable survivor work only after the startup cleanup barrier."""
+        self._startup_forget_wakes_deferred = False
+        namespaces = tuple(sorted(self._deferred_forget_wake_namespaces))
+        self._deferred_forget_wake_namespaces.clear()
+        if completed:
+            for namespace in namespaces:
+                self._wake_after_forget(namespace)
+
+    def _wake_after_forget(self, namespace: str) -> None:
+        assert self._outbox is not None
+        task = asyncio.get_running_loop().create_task(
+            self._outbox.drain(self._scope(namespace)),
+            context=background_admission_context(),
+        )
+        self._wake_tasks.add(task)
+        task.add_done_callback(self._wake_tasks.discard)
 
     async def _forget_in_stored_draft(self, namespace: str, record_id: str) -> None:
         """ADR-095 (window drafts): delete every stored draft row of the turn (its id, content

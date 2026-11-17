@@ -19,6 +19,7 @@ from memspine.services.storage.records_port import RecordsStore
 from memspine.store.events import EventKind, MemoryEvent
 from memspine.store.records import MemoryRecord, RecordStatus
 from memspine.store.scope import validate_namespace
+from memspine.store.semantic_cap import SemanticCapAcceptance, SemanticCapAttempt
 from memspine.trust.erasure import redact_record, retained_fields
 from memspine.trust.pipeline import erasure_state as erasure
 from memspine.trust.pipeline.state import _as_options_dict
@@ -35,7 +36,8 @@ async def forget(
     *,
     actor: str = "user",
     reason: str | None = None,
-) -> None:
+    semantic_cap_attempt: SemanticCapAttempt | None = None,
+) -> SemanticCapAcceptance | None:
     """Forget one memory (M7).
 
     Soft (default): FORGET event → status=DELETED in the read model,
@@ -57,7 +59,17 @@ async def forget(
     under ``audit.actions``.
     """
     if hard:  # Hard erasure always plans over lineage, hides and purges.
-        return await erasure.forget(eng, record_id, namespace, cascade, actor=actor, reason=reason)
+        return await erasure.forget(
+            eng,
+            record_id,
+            namespace,
+            cascade,
+            actor=actor,
+            reason=reason,
+            semantic_cap_attempt=semantic_cap_attempt,
+        )
+    if semantic_cap_attempt is not None:
+        raise ValueError("semantic cap acceptance requires a hard forget")
     storage = eng._require_started()
     ns = validate_namespace(namespace)
     # Same per-namespace lock as write(): a hard delete's read-hold-check-
@@ -71,6 +83,7 @@ async def forget(
             ids.extend(await _sole_source_window_facts(storage, ns, record_id))
         await eng._forget_many(storage, ns, ids, hard)
     await eng._audit_action("forget", ns, ids, actor=actor, reason=reason, hard=hard)
+    return None
 
 
 async def _sole_source_window_facts(storage: RecordsStore, ns: str, record_id: str) -> list[str]:
@@ -291,7 +304,9 @@ async def _forget_many(
         )
     for rid in ids:
         await eng._forget_locked(storage, ns, rid, hard, redact=False)
-    await eng._scrub_profile_cards(ns, ids, hard)  # FU-CLOSE: card entries leave with their turn
+    await eng._scrub_profile_cards(
+        ns, ids, hard, storage=storage
+    )  # FU-CLOSE: card entries leave with their turn
     if not hard:
         return
     names = [*subject_names, *(r.entity for r in records if r is not None and r.entity)]

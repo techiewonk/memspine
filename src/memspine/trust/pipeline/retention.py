@@ -21,13 +21,21 @@ walking ``retention.classes`` by hand:
 
 from __future__ import annotations
 
+import hashlib
 from datetime import UTC, datetime
 from typing import Any
+
+import orjson
 
 from memspine.exceptions import ConflictError, MemspineError
 from memspine.observability import tap
 from memspine.schemas.durable.common import OwnerScope
 from memspine.schemas.durable.erasure import RetentionBoundary
+from memspine.store.semantic_cap import (
+    SemanticCapAttempt,
+    SemanticCapPolicyDecision,
+    SemanticCapRecordPin,
+)
 from memspine.trust.consent import tier_from_pii
 from memspine.trust.pipeline import erasure_state as erasure
 from memspine.trust.privacy import matching_class
@@ -37,8 +45,9 @@ from memspine.trust.retention import (
     retention_plan,
 )
 from memspine.trust.retention_profile import build_profile, class_rule
+from memspine.trust.semantic_retention import semantic_cap_days
 
-__all__ = ["boundary", "expire", "plan_namespace"]
+__all__ = ["boundary", "current_cap_policy_decision", "expire", "plan_namespace"]
 
 
 def _aware(dt: datetime) -> datetime:
@@ -51,7 +60,14 @@ def boundary(eng: Any, namespace: str = "default") -> RetentionBoundary | None:
     return got.get(namespace)
 
 
-def _record_of(eng: Any, record: Any, mode: str, pending: set[str]) -> RetentionRecord:
+def _record_of(
+    eng: Any,
+    record: Any,
+    mode: str,
+    pending: set[str],
+    records_by_id: dict[str, Any],
+    caps: dict[str, int],
+) -> RetentionRecord:
     policy = eng._retention(record)
     layer = record.layer
     if layer == "L0" and mode != "full":
@@ -65,6 +81,57 @@ def _record_of(eng: Any, record: Any, mode: str, pending: set[str]) -> Retention
         created_at=_aware(record.recorded_at),
         legal_hold=not policy.may_delete(record),
         pending=record.record_id in pending,
+        semantic_cap_days=semantic_cap_days(record, records_by_id, caps),
+    )
+
+
+def current_cap_policy_decision(
+    eng: Any,
+    record: Any,
+    records_by_id: dict[str, Any],
+    now: datetime,
+) -> SemanticCapPolicyDecision:
+    """Re-select one claim's actual retention deadline without mutating boundaries.
+
+    This is called once for the proposed native erasure and again immediately
+    before its acceptance. The native store compares the decision with the
+    pinned one while it holds its committed-head and record guards.
+    """
+    config = eng._config()
+    profile = build_profile(config)
+    selected = matching_class(record, config.retention.classes)
+    if selected is not None:
+        index = config.retention.classes.index(selected)
+        profile = profile.model_copy(
+            update={"classes": (class_rule(index, selected.ttl_days), *profile.classes)}
+        )
+    pending = set(erasure.state(eng).hidden) | {
+        str(item["record_id"]) for item in erasure.queue(eng)
+    }
+    row = _record_of(
+        eng,
+        record,
+        profile.event_log_mode,
+        pending,
+        records_by_id,
+        config.retention.semantic_caps,
+    )
+    decision = retention_plan(
+        [row],
+        _aware(now),
+        profile,
+        scope=OwnerScope(tenant=record.namespace, owner=record.namespace),
+    )
+    expiry = decision.expire[0] if decision.expire else None
+    held = decision.held[0] if decision.held else None
+    policy_digest = hashlib.sha256(
+        orjson.dumps(config.model_dump(mode="json"), option=orjson.OPT_SORT_KEYS)
+    ).hexdigest()
+    return SemanticCapPolicyDecision(
+        policy_digest=policy_digest,
+        selected_class=expiry.retention_class if expiry is not None else None,
+        expires_at=expiry.expires_at if expiry is not None else None,
+        held_reason=held.reason if held is not None else None,
     )
 
 
@@ -77,13 +144,23 @@ def plan_namespace(
     profile = build_profile(config)
     classes = config.retention.classes
     pending = set(erasure.state(eng).hidden) | {str(i["record_id"]) for i in erasure.queue(eng)}
+    records_by_id = {record.record_id: record for record in records}
     groups: dict[int | None, list[RetentionRecord]] = {}
     for rec in records:
         if rec.memory_type == "shared":
             continue  # grants and subscriptions are authorization state, not memory
         cls = matching_class(rec, classes)
         key = None if cls is None else classes.index(cls)
-        groups.setdefault(key, []).append(_record_of(eng, rec, profile.event_log_mode, pending))
+        groups.setdefault(key, []).append(
+            _record_of(
+                eng,
+                rec,
+                profile.event_log_mode,
+                pending,
+                records_by_id,
+                config.retention.semantic_caps,
+            )
+        )
     if not groups:
         groups[None] = []
     previous = boundary(eng, ns)
@@ -116,6 +193,10 @@ async def expire(eng: Any, now: datetime | None = None) -> dict[str, object]:
     l0_protected = 0
     rebuild = "full"
     for ns in await storage.list_namespaces():
+        # Capture the committed head before any planning read. A native cap
+        # acceptance refuses that head if a correction commits in between.
+        event_head = await storage.event_head_seq()
+        records_cursor = await storage.get_offset("records")
         records = await storage.list_records(ns)
         by_id = {r.record_id: r for r in records}
         plans, class_of = plan_namespace(eng, ns, records, clock)
@@ -141,17 +222,32 @@ async def expire(eng: Any, now: datetime | None = None) -> dict[str, object]:
         for rid in todo:
             if rid in expired:
                 continue
+            cap_attempt = (
+                SemanticCapAttempt(
+                    target=SemanticCapRecordPin.of(by_id[rid]),
+                    event_head_seq=event_head,
+                    records_cursor=records_cursor,
+                    planned_at=clock,
+                )
+                if class_of.get(rid) == "semantic_cap" and records_cursor >= event_head
+                else None
+            )
+            if class_of.get(rid) == "semantic_cap" and cap_attempt is None:
+                continue
             group = [rid]
             try:
-                await eng.forget(
+                receipt = await eng.forget(
                     rid,
                     namespace=ns,
                     hard=True,
                     actor="system",
                     reason=f"retention:{class_of.get(rid, 'class')}",
+                    semantic_cap_attempt=cap_attempt,
                 )
             except (MemspineError, ConflictError) as exc:
                 errors.append(f"{rid}: {exc}")
+                continue
+            if cap_attempt is not None and receipt.status != "accepted":
                 continue
             expired.extend(group)
             tombstones += 1
