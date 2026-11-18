@@ -880,12 +880,17 @@ class OpenAICompatReader:
         sampler: SamplerConfig | None = None,
         guard: CtxGuard | None = None,
         empty_context_prompt: str | None = None,
+        *,
+        trust_env: bool = True,
     ) -> None:
         try:
             import httpx
         except ImportError as exc:  # pragma: no cover - needs the dependency
             raise RuntimeError("OpenAICompatReader needs httpx — `uv pip install httpx`") from exc
         self._httpx = httpx
+        if type(trust_env) is not bool:
+            raise ValueError("trust_env must be a boolean")
+        self.trust_env = trust_env
         self.model = model
         self.base_url = base_url.rstrip("/")
         self.reader_id = reader_id or f"openai-compat:{model}"
@@ -915,6 +920,7 @@ class OpenAICompatReader:
             "temperature": self.temperature,
             "max_tokens": self.max_tokens,
             "sampler": self.sampler.describe(),
+            **({"trust_env": False} if not self.trust_env else {}),
             **prompt_describe(self.prompt),
             **({"empty_context_prompt": True} if self.empty_context_prompt else {}),
             **(
@@ -948,7 +954,11 @@ class OpenAICompatReader:
             "messages": messages,
         }
         started = time.perf_counter()
-        client = _shared_client(self._httpx, self.timeout)
+        client = (
+            _shared_client(self._httpx, self.timeout)
+            if self.trust_env
+            else _shared_client(self._httpx, self.timeout, trust_env=False)
+        )
         response = await client.post(
             f"{self.base_url}/chat/completions", json=payload, headers=self._headers
         )
@@ -983,13 +993,15 @@ class OpenAICompatReader:
         )
 
 
-#: loop -> {(httpx module, timeout): client}. Weak on the loop so an entry dies with its loop;
+#: loop -> {(httpx module, timeout, proxy policy): client}. Weak on the loop;
 #: keying by ``id()`` let a recycled address hand a new loop or fake module a stale client.
-_CLIENTS: weakref.WeakKeyDictionary[Any, dict[tuple[Any, float], Any]] = weakref.WeakKeyDictionary()
+_CLIENTS: weakref.WeakKeyDictionary[Any, dict[tuple[Any, float, bool], Any]] = (
+    weakref.WeakKeyDictionary()
+)
 
 
-def _shared_client(httpx: Any, timeout: float) -> Any:
-    """One pooled ``httpx.AsyncClient`` per event loop and timeout.
+def _shared_client(httpx: Any, timeout: float, *, trust_env: bool = True) -> Any:
+    """One pooled ``httpx.AsyncClient`` per loop, timeout, and proxy policy.
 
     A new client per call paid ~130 ms of connection and TLS-context setup on every reader
     and judge request (measured on Windows, 2026-10-09: 0.67 s of model time per call), so
@@ -998,11 +1010,17 @@ def _shared_client(httpx: Any, timeout: float) -> Any:
     """
     import asyncio
 
+    if type(trust_env) is not bool:
+        raise ValueError("trust_env must be a boolean")
     per_loop = _CLIENTS.setdefault(asyncio.get_running_loop(), {})
-    key = (httpx, float(timeout))
+    key = (httpx, float(timeout), trust_env)
     client = per_loop.get(key)
     if client is None or getattr(client, "is_closed", False):
-        client = per_loop[key] = httpx.AsyncClient(timeout=timeout)
+        client = per_loop[key] = (
+            httpx.AsyncClient(timeout=timeout)
+            if trust_env
+            else httpx.AsyncClient(timeout=timeout, trust_env=False)
+        )
     return client
 
 
@@ -1014,8 +1032,15 @@ def openai_compat_chat(
     timeout: float = 120.0,
     sampler: SamplerConfig | None = None,
     guard: CtxGuard | None = None,
+    *,
+    max_tokens: int | None = None,
+    trust_env: bool = True,
 ) -> Any:
     """A bare ``async (prompt) -> str`` callable, for ``LLMJudge``."""
+    if max_tokens is not None and (type(max_tokens) is not int or max_tokens <= 0):
+        raise ValueError("max_tokens must be a positive integer")
+    if type(trust_env) is not bool:
+        raise ValueError("trust_env must be a boolean")
     import httpx
 
     sampler = sampler or SamplerConfig()
@@ -1024,7 +1049,11 @@ def openai_compat_chat(
         messages = [{"role": "user", "content": prompt}]
         if system is not None:
             messages.insert(0, {"role": "system", "content": system})
-        client = _shared_client(httpx, timeout)
+        client = (
+            _shared_client(httpx, timeout)
+            if trust_env
+            else _shared_client(httpx, timeout, trust_env=False)
+        )
         response = await client.post(
             f"{base_url.rstrip('/')}/chat/completions",
             json={
@@ -1032,6 +1061,7 @@ def openai_compat_chat(
                 "temperature": temperature,
                 **sampler.payload(),
                 **thinking_off(model),
+                **({"max_tokens": max_tokens} if max_tokens is not None else {}),
                 "messages": messages,
             },
             headers={"Authorization": f"Bearer {api_key}"},
@@ -1054,8 +1084,9 @@ def openai_compat_chat(
         "endpoint": "openai-compat",
         "base_url": base_url,
         "temperature": temperature,
-        "max_tokens": None,
+        "max_tokens": max_tokens,
         "sampler": sampler.describe(),
+        **({"trust_env": False} if not trust_env else {}),
     }
     chat.guard = guard  # type: ignore[attr-defined]
     chat.server_timings = []  # type: ignore[attr-defined]  # D5: per-call server timings

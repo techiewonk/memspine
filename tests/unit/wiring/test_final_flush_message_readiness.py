@@ -10,6 +10,7 @@ from typing import Any, cast
 import pytest
 
 from memspine import Engine
+from memspine.ingest import gateway as intake_gateway
 
 
 def _source_is_this_worktree() -> None:
@@ -283,5 +284,203 @@ async def test_final_flush_two_cuts_leave_later_discovery_and_window_suffixes(
         assert outbox.store.last_offset(scope, "window") == cuts["window"] + 1
         assert outbox.pending_items(scope, "window.discovery")[-1][0] == 1
         assert outbox.pending_items(scope, "window")[-1][0] == cuts["window"] + 1
+    finally:
+        await eng.stop()
+
+
+_EXCLUSION_NAMESPACE = "exclusion-readiness"
+_ORDINARY = {"message_id": "ordinary", "role": "user", "content": "Mira lives in Leeds."}
+_FLAGGED = {
+    "message_id": "flagged",
+    "role": "user",
+    "content": "I will take the bus from now on.",
+}
+_REQUESTED = ("raw_search", "facts", "graph", "summaries")
+
+
+@pytest.mark.parametrize("mixed", [False, True], ids=["flagged-only", "mixed"])
+async def test_firewall_exclusion_settles_public_receipt_after_restart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mixed: bool
+) -> None:
+    _source_is_this_worktree()
+    db = tmp_path / "exclude.db"
+    ns = _EXCLUSION_NAMESPACE
+    messages = [_ORDINARY, _FLAGGED] if mixed else [_FLAGGED]
+    ids = [message["message_id"] for message in messages]
+    eng = _engine(db)
+    await eng.start()
+    try:
+        assert eng._windows is not None
+        windows = eng._windows
+        original_prepare = windows._prepare_records
+        prepared: list[str] = []
+
+        async def capture_input(namespace: str, job: Any, records: list[Any], **kwargs: Any) -> Any:
+            prepared.extend(record.content for record in records)
+            return await original_prepare(namespace, job, records, **kwargs)
+
+        monkeypatch.setattr(windows, "_prepare_records", capture_input)
+        records = await eng.ingest_messages(messages, namespace=ns, session_id="source-session")
+        assert len(records) == len(ids)
+        assert [record.source.message["message_id"] for record in records] == ids
+        assert [record.instruction_flag for record in records] == (
+            [False, True] if mixed else [True]
+        )
+        assert all(not record.quarantined for record in records)
+        if mixed:
+            waiting = await eng.wait_for_derivation(ids, ns, capabilities=_REQUESTED, timeout_s=1)
+            assert set(waiting) == set(ids)
+            assert all(row.readiness.raw_search == "ready" for row in waiting.values())
+            assert all(row.readiness.facts == "pending" for row in waiting.values())
+
+        flush = await eng.flush_windows(ns, final=True)
+        assert "frontier_pending" not in flush
+        if mixed:
+            assert prepared and set(prepared) == {_ORDINARY["content"]}
+        else:
+            assert prepared == []
+            assert flush["windows_processed"] == 0
+        assert not any(eng.model_calls().values())
+    finally:
+        await eng.stop()
+
+    # First successful public wait should find durable evidence after restart.
+    reopened = _engine(db)
+    await reopened.start()
+    try:
+        waited = await reopened.wait_for_derivation(ids, ns, capabilities=_REQUESTED, timeout_s=1)
+        statuses = await reopened.ingestion_status(ids, ns)
+        assert list(waited) == list(statuses) == ids
+        assert len({row.intent_id for row in statuses.values()}) == 1
+        for mid in ids:
+            assert not waited[mid].timed_out
+            assert waited[mid].readiness.raw_search == "ready"
+            assert waited[mid].readiness.facts == "ready"
+            assert statuses[mid].layers["L1"] == "done"
+            assert statuses[mid].failure_class is None
+
+        replay = await reopened.ingest_messages(messages, namespace=ns, session_id="source-session")
+        assert [record.record_id for record in replay] == [record.record_id for record in records]
+
+        await reopened.forget(records[-1].record_id, namespace=ns, hard=True)
+        with pytest.raises(KeyError, match=_FLAGGED["message_id"]):
+            await reopened.ingestion_status([_FLAGGED["message_id"]], ns)
+        with pytest.raises(KeyError, match=_FLAGGED["message_id"]):
+            await reopened.wait_for_derivation([_FLAGGED["message_id"]], ns)
+    finally:
+        await reopened.stop()
+
+
+@pytest.mark.parametrize("change", ["version", "content", "flag", "policy"])
+async def test_flagged_source_change_during_wait_does_not_settle_receipt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    _source_is_this_worktree()
+    ns = _EXCLUSION_NAMESPACE
+    eng = _engine(tmp_path / "changed.db")
+    await eng.start()
+    try:
+        (accepted,) = await eng.ingest_messages([_FLAGGED], namespace=ns, session_id="changed")
+        assert accepted.instruction_flag
+        await eng.flush_windows(ns, final=True)
+        assert eng._windows is not None
+        windows = eng._windows
+        original_readiness = windows.readiness
+        original_get = windows._get
+        original_policy = intake_gateway._policy_revision
+        crossed = False
+
+        async def drain_then_change(*args: Any, **kwargs: Any) -> Any:
+            nonlocal crossed
+            outcome = await original_readiness(*args, **kwargs)
+            crossed = True
+            return outcome
+
+        async def current_record(record_id: str) -> Any:
+            found = await original_get(record_id)
+            if (
+                found is None
+                or record_id != accepted.record_id
+                or not crossed
+                or change == "policy"
+            ):
+                return found
+            updates = {
+                "version": {"version": accepted.version + 1},
+                "content": {"content": "I will take the train from now on."},
+                "flag": {"instruction_flag": False},
+            }
+            return found.model_copy(update=updates[change])
+
+        def current_policy(engine: Engine) -> str:
+            return "invented-next-policy" if crossed else original_policy(engine)
+
+        with monkeypatch.context() as faults:
+            faults.setattr(windows, "readiness", drain_then_change)
+            faults.setattr(windows, "_get", current_record)
+            if change == "policy":
+                faults.setattr(intake_gateway, "_policy_revision", current_policy)
+            (result,) = (
+                await eng.wait_for_derivation(
+                    [_FLAGGED["message_id"]], ns, capabilities=_REQUESTED, timeout_s=1
+                )
+            ).values()
+            assert crossed
+            assert result.readiness.raw_search == "ready"
+            assert result.readiness.facts == "pending" and result.timed_out
+        (settled,) = (
+            await eng.wait_for_derivation(
+                [_FLAGGED["message_id"]], ns, capabilities=_REQUESTED, timeout_s=1
+            )
+        ).values()
+        assert settled.readiness.facts == "ready" and not settled.timed_out
+    finally:
+        await eng.stop()
+
+
+@pytest.mark.parametrize("fault", ["missing-membership", "failed-work"])
+async def test_flagged_source_cannot_mask_missing_or_failed_eligible_work(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    _source_is_this_worktree()
+    ns = _EXCLUSION_NAMESPACE
+    eng = _engine(tmp_path / "failed.db")
+    await eng.start()
+    try:
+        assert eng._windows is not None
+        windows = eng._windows
+        original_observe = windows.observe
+
+        async def omit_ordinary(record: Any, session: str | None) -> None:
+            if record.instruction_flag:
+                await original_observe(record, session)
+
+        async def fail_extraction(*args: Any, **kwargs: Any) -> Any:
+            raise RuntimeError("invented eligible window failure")
+
+        if fault == "missing-membership":
+            monkeypatch.setattr(windows, "observe", omit_ordinary)
+        else:
+            monkeypatch.setattr(windows, "_prepare_records", fail_extraction)
+        records = await eng.ingest_messages(
+            [_ORDINARY, _FLAGGED], namespace=ns, session_id="failed"
+        )
+        assert [record.instruction_flag for record in records] == [False, True]
+        await eng.flush_windows(ns, final=True)
+        outbox = windows._outbox
+        assert outbox is not None
+        scope = windows._scope(ns)
+        if fault == "missing-membership":
+            assert outbox.book.progress(scope, "window.discovery").watermark == 0
+            assert outbox.source_snapshots(scope, "window", [records[0].record_id]) == []
+        else:
+            progress = outbox.book.progress(scope, "window")
+            assert any(not hole.waived for hole in progress.holes)
+        ids = [_ORDINARY["message_id"], _FLAGGED["message_id"]]
+        waited = await eng.wait_for_derivation(ids, ns, capabilities=_REQUESTED, timeout_s=1)
+        assert list(waited) == ids
+        for row in waited.values():
+            assert row.readiness.raw_search == "ready"
+            assert row.readiness.facts == "pending" and row.timed_out
     finally:
         await eng.stop()

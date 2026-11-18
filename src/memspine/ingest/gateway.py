@@ -18,10 +18,10 @@ Commit order (every arrow is a crash boundary, tested):
 * After the mark a retry is a pure replay: the original receipt, no new record.
 
 Receipt readiness is honest: ``raw_search`` becomes ``ready`` only once the records exist. ``facts``,
-``graph`` and ``summaries`` are ``pending`` only when the window pipeline that produces them is
-configured, and become ``ready`` only when the F-04 outbox barrier covers the intent's turns and none
-of them still sits in an open window; without the outbox they stay ``pending`` (the engine cannot
-prove them). ``profile`` is ``unavailable``: no per-write step produces it.
+``graph`` and ``summaries`` are ``pending`` when their configured window pipeline has derivation to
+prove. They become ``ready`` when the outbox barrier covers the completed effects for eligible turns
+and discovery has settled any sources with a durable policy exclusion. Without the outbox they
+stay ``pending``. ``profile`` is ``unavailable``: no per-write step produces it.
 
 Names from the plan: ``IdempotencyKey`` and ``SourceVersioner`` are defined here;
 ``DerivationIntent`` is ``memspine.derive.intent``.
@@ -111,7 +111,7 @@ from memspine.store.records import (
 from memspine.store.replay import catch_up
 from memspine.store.scope import validate_namespace
 from memspine.trust.visibility import visibility_tag, visible_to
-from memspine.workers.windows import DISCOVERY_STAGE, WINDOW_STAGE
+from memspine.workers.windows import DISCOVERY_STAGE, WindowPipeline
 
 __all__ = [
     "GatewayResult",
@@ -712,6 +712,15 @@ class IntakeGateway:
                 "readiness": readiness,
             }
         )
+        pipeline = getattr(self.eng, "_windows", None)
+        if (
+            landed
+            and payload["adapter"] in ("messages", "write")
+            and pipeline is not None
+            and getattr(pipeline, "_outbox", None) is not None
+            and readiness.pending(["facts", "graph", "summaries"])
+        ):
+            await self._mark_receipt_exclusions(pipeline, manifest, landed)
         await store.applied_intent(
             db,
             intent_id=intent_id,
@@ -737,7 +746,6 @@ class IntakeGateway:
         # recover()'s). The records are durable and the intent is applied, so a discovery
         # failure must not fail the write (a caller retry would duplicate it): it is logged
         # and left to reconciliation, which finds the undiscovered intent at the next start.
-        pipeline = getattr(self.eng, "_windows", None)
         if pipeline is not None and getattr(pipeline, "_outbox", None) is not None:
             try:
                 await discover_committed_derivations(
@@ -769,6 +777,40 @@ class IntakeGateway:
         self._boundary("post_mark")
         self.last_receipt = receipt
         return receipt, landed
+
+    async def _mark_receipt_exclusions(
+        self, pipeline: WindowPipeline, manifest: RequiredDerivation, landed: Mapping[str, str]
+    ) -> None:
+        """Bind a policy exclusion to records landed by this raw acceptance."""
+        ns = manifest.namespace
+        try:
+            storage = self.eng._require_started()
+            async with self.eng._write_locks.setdefault(ns, asyncio.Lock()):
+                records = await storage.get_records(list(landed.values()))
+                excluded = [
+                    record
+                    for wid, rid in landed.items()
+                    if (record := records.get(rid)) is not None
+                    and record.namespace == ns
+                    and (record.instruction_flag or record.quarantined)
+                    and f"{constants.IDEM_TAG_PREFIX}{wid}" in record.tags
+                ]
+                if excluded and _policy_revision(self.eng) == manifest.policy_revision:
+                    hidden = await storage.hidden_or_erased_record_ids(
+                        ns, [record.record_id for record in excluded]
+                    )
+                    await pipeline.mark_receipt_exclusions(
+                        ns,
+                        [record for record in excluded if record.record_id not in hidden],
+                        manifest.policy_revision,
+                    )
+        except Exception as exc:
+            # Raw acceptance survives a failed derivation handoff. Coverage requires the seal.
+            _log.warning(
+                "window.exclusion_seal_failed",
+                intent_id=manifest.intent_id,
+                error=type(exc).__name__,
+            )
 
     async def _finalize_pin(
         self,
@@ -1582,6 +1624,16 @@ class IntakeGateway:
             waited_ms=max(0, round((time.monotonic() - started) * 1000)),
         )
 
+    async def _receipt_exclusions_current(
+        self, namespace: str, exclusions: Mapping[str, str], policy_revision: str
+    ) -> bool:
+        if not exclusions:
+            return True
+        hidden = await self.eng._require_started().hidden_or_erased_record_ids(
+            namespace, list(exclusions)
+        )
+        return not hidden and policy_revision == _policy_revision(self.eng)
+
     async def _window_progress(
         self,
         ns: str,
@@ -1612,12 +1664,15 @@ class IntakeGateway:
         )
         if before is None:
             return {}
-        out = await pipeline.readiness(
-            ns, (DISCOVERY_STAGE, WINDOW_STAGE), timeout, targets=before["targets"]
-        )
-        if out is None or not {DISCOVERY_STAGE, WINDOW_STAGE}.issubset(out.ready):
+        if not await self._receipt_exclusions_current(
+            ns, before["exclusions"], manifest.policy_revision
+        ):
             return {}
-        if any(out.holes.get(stage) for stage in (DISCOVERY_STAGE, WINDOW_STAGE)):
+        targets = before["targets"]
+        out = await pipeline.readiness(ns, tuple(targets), timeout, targets=targets)
+        if out is None or not targets.keys() <= set(out.ready):
+            return {}
+        if any(out.holes.get(stage) for stage in targets):
             return {}  # a failed durable item is settled, but never successful derivation
         row_after = (await store.intents_by_id(db, [receipt.intent_id])).get(receipt.intent_id)
         if (
@@ -1628,16 +1683,18 @@ class IntakeGateway:
         after_offset = await store.discovery_offset(db, receipt.intent_id, DISCOVERY_STAGE)
         if after_offset != discovery_offset:
             return {}  # policy activation requeued this accepted obligation during the wait
-        if (
-            await pipeline.receipt_coverage(
-                ns,
-                receipt.record_ids,
-                discovery_offset,
-                pending,
-                manifest.policy_revision,
-                prior=before,
-            )
-            is None
+        after = await pipeline.receipt_coverage(
+            ns,
+            receipt.record_ids,
+            discovery_offset,
+            pending,
+            manifest.policy_revision,
+            prior=before,
+        )
+        if after is None:
+            return {}
+        if not await self._receipt_exclusions_current(
+            ns, after["exclusions"], manifest.policy_revision
         ):
             return {}
         return dict.fromkeys(pending, "ready")

@@ -81,6 +81,15 @@ class ProviderCredentialError(RuntimeError):
     """
 
 
+class _FailFastQueryError(Exception):
+    """Carry the failed question's canonical row with its original error."""
+
+    def __init__(self, cause: Exception, row: ResultRow) -> None:
+        super().__init__(str(cause))
+        self.cause = cause
+        self.row = row
+
+
 class _Abort(Exception):
     """Internal: carries the partial rows and the unrun schedule up to ``run``."""
 
@@ -867,9 +876,15 @@ class EvalRunner:
             UnexpectedModelCall,
             ProviderCredentialError,
             ServerContextExceeded,
+            _FailFastQueryError,
         ) as exc:
+            cause: Exception = exc
+            if isinstance(exc, _FailFastQueryError):
+                rows.append(exc.row)
+                done.add(exc.row.query_id)
+                cause = exc.cause
             raise _Abort(
-                cause=exc,
+                cause=cause,
                 item=item,
                 rows=rows,
                 remaining=[q for q in scheduled if q.query_id not in done],
@@ -1284,17 +1299,18 @@ class EvalRunner:
                     f"{self.system.system_id}.answer: credentials rejected "
                     f"({type(exc).__name__}: {str(exc)[:300]})"
                 ) from exc
-            if self.config.fail_fast:
-                raise
             # A failed question stays in the file and in the denominator. It is
             # not scored as wrong: an error is a missing measurement, and the
             # two are only the same if you never look.
-            return self._blank_row(
+            row = self._blank_row(
                 item,
                 query,
                 status=RowStatus.ERROR.value,
                 error=f"{type(exc).__name__}: {exc}",
             )
+            if self.config.fail_fast:
+                raise _FailFastQueryError(exc, row) from exc
+            return row
 
 
 def _adversarial_split(rows: Sequence[ResultRow], scale: str) -> dict[str, Any] | None:

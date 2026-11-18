@@ -1,7 +1,7 @@
 """I4 (isolation review 2026-10-08): one LanceDB table per namespace.
 
 ``vector.isolation: per_namespace`` routes every vector operation of a namespace to its
-own table (``memspine_<embedder>__ns_<hash>``), so a search never touches another
+own table (with suffix ``__ns_<hash>``), so a search never touches another
 user's rows, and a user's vectors can be dropped by dropping one table. The default
 ``shared`` keeps one table per embedder with a namespace prefilter (unchanged).
 
@@ -14,6 +14,7 @@ table list, so nothing depends on in-process state.
 from __future__ import annotations
 
 import asyncio
+import re
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from typing import Any
@@ -29,10 +30,13 @@ from memspine.store.projections.deferral import CommitDeferral
 
 __all__ = ["PerNamespaceVectorStore", "namespace_suffix"]
 
+_NAMESPACE_TAG = "__ns_"
+_NAMESPACE_SUFFIX = re.compile(rf"{_NAMESPACE_TAG}[0-9a-f]{{16}}\Z")
+
 
 def namespace_suffix(namespace: str) -> str:
     """The table-name suffix of a namespace (hashed: namespaces may hold ``/`` or ``:``)."""
-    return "__ns_" + xxhash.xxh64_hexdigest(namespace.encode())
+    return _NAMESPACE_TAG + xxhash.xxh64_hexdigest(namespace.encode())
 
 
 class PerNamespaceVectorStore:
@@ -86,12 +90,13 @@ class PerNamespaceVectorStore:
 
     async def _all(self) -> list[LanceDBVectorStore]:
         """Every namespace table of this embedder in the database, opened lazily."""
-        prefix = _table_name(self._embedder.embedder_id) + "__ns_"
+        embedder_id = self._embedder.embedder_id
         names = await asyncio.to_thread(lambda: list(self._client.db.table_names()))
         for name in names:
-            if name.startswith(prefix):
-                suffix = name[len(prefix) - len("__ns_") :]
-                if suffix not in self._stores:
+            match = _NAMESPACE_SUFFIX.search(name)
+            if match is not None:
+                suffix = match.group()
+                if suffix not in self._stores and name == _table_name(embedder_id, suffix):
                     self._adopt(suffix)
         return list(self._stores.values())
 
@@ -149,7 +154,7 @@ class PerNamespaceVectorStore:
     async def drop_namespace(self, namespace: str) -> None:
         """Remove one namespace's whole table (erasure of a user's vectors)."""
         suffix = namespace_suffix(namespace)
-        name = _table_name(self._embedder.embedder_id) + suffix
+        name = _table_name(self._embedder.embedder_id, suffix)
         self._stores.pop(suffix, None)
         names = await asyncio.to_thread(lambda: list(self._client.db.table_names()))
         if name in names:

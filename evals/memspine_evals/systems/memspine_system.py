@@ -12,8 +12,10 @@ need none of them, could not be run either.
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import logging
+import math
 import re
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, tzinfo
@@ -768,14 +770,26 @@ class MemspineSystem:
             meta=meta,
         )
 
-    async def build(self) -> DepositResult:
+    async def build(self, *, completion_deadline: float | None = None) -> DepositResult:
         """After the history is in: run the sleep cycle when ``build_sleep`` is on.
 
         Its model calls (one per session per LLM stage) are measured and land in
         the synthesise (K) bucket; queries pinned mid-stream run before it.
         """
+        if completion_deadline is not None:
+            if (
+                not math.isfinite(completion_deadline)
+                or completion_deadline <= asyncio.get_running_loop().time()
+            ):
+                raise ValueError("completion deadline has expired")
         flushed = await self.flush()
-        windows = await self._flush_windows(final=True)
+        if completion_deadline is None:
+            windows = await self._flush_windows(final=True)
+        else:
+            remaining = completion_deadline - asyncio.get_running_loop().time()
+            if remaining <= 0:
+                raise TimeoutError("completion deadline expired before final window flush")
+            windows = await self._flush_windows(final=True, timeout_s=remaining)
         if windows is not None:  # W1: call 1 of the window write, billed with the write cost
             flushed = DepositResult(
                 n_records=flushed.n_records,
@@ -884,7 +898,9 @@ class MemspineSystem:
         write = self.config.get("write") or {}
         return bool(self._engine is not None and write.get("window_extract", "off") != "off")
 
-    async def _flush_windows(self, *, final: bool) -> DepositResult | None:
+    async def _flush_windows(
+        self, *, final: bool, timeout_s: float | None = None
+    ) -> DepositResult | None:
         """W1 (``write.window_extract``): run the window calls (call 1) the ingest queued.
 
         Before a mid-stream query only the closed windows run (``final=False``); at ``build``
@@ -901,7 +917,12 @@ class MemspineSystem:
         usage_before = self._usage()
         prompts_before = self._prompt_usage()
         with self._scope(phase="flush_windows"):
-            stats = dict(await flush(self.namespace, final=final))
+            if timeout_s is None:
+                stats = dict(await flush(self.namespace, final=final))
+            else:
+                if timeout_s <= 0:
+                    raise TimeoutError("completion deadline expired before final window flush")
+                stats = dict(await flush(self.namespace, final=final, timeout_s=timeout_s))
         after = self._calls()
         meta: dict[str, Any] = {"window_extract": stats}
         engine_llm = self._usage_delta(usage_before, self._usage())

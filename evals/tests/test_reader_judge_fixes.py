@@ -2,14 +2,25 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
+from unittest.mock import patch
 
 import failure_buckets as fb
+import httpx
+import memspine_evals.readers as readers_mod
+import pytest
 from memspine_evals.contracts import Query, ReaderAnswer
 from memspine_evals.experiments import C01Config, build_judge
 from memspine_evals.judge import GuardedJudge
 from memspine_evals.judge_prompts import JUDGE_PROMPTS, RoutedLLMJudge
-from memspine_evals.readers import QA_PROMPTS, ScriptedReader
+from memspine_evals.readers import (
+    QA_PROMPTS,
+    OpenAICompatReader,
+    SamplerConfig,
+    ScriptedReader,
+    openai_compat_chat,
+)
 from memspine_evals.refusal import DENIAL, REFUSAL, RefusalRetryReader, is_refusal
 
 CONTEXT = "[2023-05-25] Caroline: I went hiking last Friday [= 2023-05-19]"
@@ -184,3 +195,111 @@ def test_cli_flags_reach_the_parser() -> None:
 
 def test_scripted_reader_unaffected() -> None:
     assert ScriptedReader({}).describe()["reader_id"] == "scripted"
+
+
+async def test_judge_chat_optional_output_cap_reaches_wire_and_params(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: list[dict[str, Any]] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        return httpx.Response(200, json={"choices": [{"message": {"content": "CORRECT"}}]})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(respond))
+    monkeypatch.setattr(
+        readers_mod, "_shared_client", lambda _httpx, _timeout, *, trust_env=True: client
+    )
+    try:
+        capped = openai_compat_chat("qwen3.5:9b", max_tokens=512, sampler=SamplerConfig(seed=0))
+        assert await capped("grade this", "be exact") == "CORRECT"
+        assert capped.params["max_tokens"] == 512
+        assert sent[0]["max_tokens"] == 512
+        assert sent[0]["model"] == "qwen3.5:9b"
+        assert sent[0]["reasoning_effort"] == "none"
+        assert sent[0]["seed"] == 0 and sent[0]["temperature"] == 0.0
+        assert sent[0]["messages"] == [
+            {"role": "system", "content": "be exact"},
+            {"role": "user", "content": "grade this"},
+        ]
+
+        ordinary = openai_compat_chat("m")
+        assert await ordinary("ordinary prompt") == "CORRECT"
+        assert ordinary.params["max_tokens"] is None
+        assert "max_tokens" not in sent[1]
+        assert sent[1]["messages"] == [{"role": "user", "content": "ordinary prompt"}]
+    finally:
+        await client.aclose()
+
+
+@pytest.mark.parametrize("invalid", [0, -1, True, False, 1.0, "512"])
+def test_judge_chat_rejects_invalid_output_cap(invalid: Any) -> None:
+    with pytest.raises(ValueError, match="max_tokens must be a positive integer"):
+        openai_compat_chat("qwen3.5:9b", max_tokens=invalid)
+
+
+@pytest.mark.parametrize("first_direct", [True, False])
+async def test_shared_client_proxy_policy_isolated_both_creation_orders(
+    monkeypatch: pytest.MonkeyPatch, first_direct: bool
+) -> None:
+    """Inspect HTTPX pools for a loopback URL without sending a request."""
+    monkeypatch.setenv("HTTP_PROXY", "http://proxy.invalid:5432")
+    monkeypatch.delenv("NO_PROXY", raising=False)
+    url = httpx.URL("http://127.0.0.1:11434/v1/chat/completions")
+    clients: dict[bool, httpx.AsyncClient] = {}
+    try:
+        with patch("httpx._utils.getproxies", return_value={"http": "http://proxy.invalid:5432"}):
+            for policy in (False, True) if first_direct else (True, False):
+                client = readers_mod._shared_client(httpx, 120.0, trust_env=policy)
+                assert readers_mod._shared_client(httpx, 120.0, trust_env=policy) is client
+                clients[policy] = client
+            assert clients[False] is not clients[True]
+            assert (
+                type(clients[False]._transport_for_url(url)._pool).__name__ == "AsyncConnectionPool"
+            )
+            assert type(clients[True]._transport_for_url(url)._pool).__name__ == "AsyncHTTPProxy"
+    finally:
+        for client in clients.values():
+            await client.aclose()
+
+
+async def test_direct_reader_and_judge_wire_requests_do_not_use_proxy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: list[tuple[str, dict[str, Any]]] = []
+
+    async def fake_post(self: httpx.AsyncClient, url: str, **kwargs: Any) -> httpx.Response:
+        route = type(self._transport_for_url(httpx.URL(url))._pool).__name__
+        sent.append((route, kwargs["json"]))
+        reply = "CORRECT" if len(sent) == 2 else "invented answer"
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": reply}}], "usage": {}},
+            request=httpx.Request("POST", url),
+        )
+
+    monkeypatch.setenv("HTTP_PROXY", "http://proxy.invalid:5432")
+    monkeypatch.delenv("NO_PROXY", raising=False)
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+    sampler = SamplerConfig(seed=0)
+    with patch("httpx._utils.getproxies", return_value={"http": "http://proxy.invalid:5432"}):
+        reader = OpenAICompatReader("qwen3.5:9b", sampler=sampler, trust_env=False)
+        chat = openai_compat_chat("qwen3.5:9b", sampler=sampler, max_tokens=512, trust_env=False)
+        await reader.answer("invented question", "invented context")
+        await chat("invented grading prompt")
+        assert reader.describe()["trust_env"] is False
+        assert chat.params["trust_env"] is False
+        assert [route for route, _ in sent] == ["AsyncConnectionPool", "AsyncConnectionPool"]
+        assert all(body["max_tokens"] == 512 for _, body in sent)
+        await readers_mod._shared_client(httpx, 120.0, trust_env=False).aclose()
+
+
+def test_default_proxy_identity_and_invalid_policy() -> None:
+    reader = OpenAICompatReader("m")
+    chat = openai_compat_chat("m")
+    assert "trust_env" not in reader.describe()
+    assert "trust_env" not in chat.params
+    with pytest.raises(ValueError, match="trust_env"):
+        OpenAICompatReader("m", trust_env="false")  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="trust_env"):
+        openai_compat_chat("m", trust_env="false")  # type: ignore[arg-type]

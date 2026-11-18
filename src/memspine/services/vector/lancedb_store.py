@@ -9,6 +9,7 @@ startup guess. One table per embedder id keeps model swaps clean.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import re
 import threading
@@ -30,6 +31,7 @@ __all__ = ["LanceDBVectorStore"]
 _log = get_logger(__name__)
 
 _T = TypeVar("_T")
+_MAX_TABLE_NAME_BYTES = 128
 
 #: LanceDB's UserWarning for ``optimize(cleanup_older_than=0)``. Silenced only for
 #: the two zero-age calls below, after :class:`_VersionGate` has excluded every
@@ -99,8 +101,20 @@ class _VersionGate:
                 self._cond.notify_all()
 
 
-def _table_name(embedder_id: str) -> str:
-    return "memspine_" + re.sub(r"[^a-zA-Z0-9_]", "_", embedder_id)
+def _table_name(embedder_id: str, suffix: str = "") -> str:
+    """Name the table for an embedder or qualified space and its optional suffix."""
+    legacy = "memspine_" + re.sub(r"[^a-zA-Z0-9_]", "_", embedder_id) + suffix
+    if len(legacy.encode()) <= _MAX_TABLE_NAME_BYTES:
+        return legacy
+
+    # Hash the raw, unambiguously framed identity before sanitization can merge keys.
+    # The hyphenated prefix is distinct from every legacy "memspine_" table.
+    identity = json.dumps([embedder_id, suffix]).encode()
+    compact = "memspine-h-" + hashlib.sha256(identity).hexdigest()
+    # Keep namespace suffixes visible for table discovery.
+    if len((compact + suffix).encode()) <= _MAX_TABLE_NAME_BYTES:
+        return compact + suffix
+    return compact
 
 
 def _record_ids(table: Any) -> set[str]:
@@ -164,7 +178,7 @@ class LanceDBVectorStore:
         #: I1 (isolation review): keep a BITMAP scalar index on ``namespace`` so the
         #: per-user prefilter reads one user's rows instead of scanning the column.
         self._namespace_index = namespace_index
-        #: I4: a per-namespace table is named ``<embedder table><table_suffix>``.
+        #: I4: the namespace suffix participates in the final table name.
         self._table_suffix = table_suffix
         #: MD-02: the pinned embedding profile, written into the table's schema metadata at
         #: creation (the sidecar file is the authoritative pin; this describes the table).
@@ -221,7 +235,7 @@ class LanceDBVectorStore:
                         schema = schema.with_metadata(
                             {"memspine.embedding_profile": json.dumps(self._profile_meta)}
                         )
-                    name = _table_name(self._embedder.embedder_id) + self._table_suffix
+                    name = _table_name(self._embedder.embedder_id, self._table_suffix)
                     seen = self._client.write_epoch(name)  # before the open: never too new
                     # ``exist_ok=True`` makes create-or-open one atomic call on
                     # LanceDB's side: a check-then-act (table_names() then
@@ -675,11 +689,10 @@ class LanceDBVectorStore:
         await self._commit_pending()
         await self._ensure_table()
         escaped = record_id.replace("'", "''")
-        name = _table_name(self._embedder.embedder_id) + self._table_suffix
 
         def _scan() -> bool | None:
             # A separate handle: checkout() would pin the shared one to the past.
-            handle = self._client.db.open_table(name)
+            handle = self._client.db.open_table(self._name)
             versions = handle.list_versions()
             if len(versions) > constants.LANCE_VERIFY_MAX_VERSIONS:
                 return None
