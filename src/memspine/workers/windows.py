@@ -1992,6 +1992,54 @@ class WindowPipeline:
             hole.offset <= through and not hole.waived for hole in progress.holes
         )
 
+    @staticmethod
+    def _receipt_exclusion_reason(record: MemoryRecord) -> str | None:
+        if record.memory_type != "episodic":
+            return None
+        if record.status is RecordStatus.QUARANTINED and record.quarantined:
+            return "quarantined"
+        if record.status is RecordStatus.ACTIVATED and record.instruction_flag:
+            return "instruction"
+        return None
+
+    @classmethod
+    def _exclusion_snapshot(
+        cls, record: MemoryRecord, policy_revision: str, reason: str
+    ) -> dict[str, Any]:
+        return {
+            **cls._source_of(record),
+            # The discovery-source row seals the raw snapshot and its policy disposition.
+            "content_hash": fingerprint_payload(
+                {
+                    "binding": source_binding(record).binding_hash,
+                    "source_seq": record.fingerprint.source_seq,
+                    "status": record.status.value,
+                    "quarantined": record.quarantined,
+                    "instruction_flag": record.instruction_flag,
+                    "policy_revision": policy_revision,
+                    "reason": reason,
+                }
+            ),
+        }
+
+    async def mark_receipt_exclusions(
+        self, namespace: str, records: Sequence[MemoryRecord], policy_revision: str
+    ) -> None:
+        """Seal policy-skipped raw sources at intake, before their discovery job is published."""
+        outbox = self._outbox
+        assert outbox is not None
+        scope = self._scope(namespace)
+        sources = [
+            self._exclusion_snapshot(record, policy_revision, reason)
+            for record in records
+            if record.namespace == namespace
+            and (reason := self._receipt_exclusion_reason(record)) is not None
+            and not outbox.has_source(scope, DISCOVERY_STAGE, record.record_id)
+            and not outbox.store.erased_sources(scope, WINDOW_STAGE, [record.record_id])
+        ]
+        if sources:
+            await outbox.mark_sources(scope, DISCOVERY_STAGE, sources)
+
     async def receipt_coverage(
         self,
         namespace: str,
@@ -2002,12 +2050,13 @@ class WindowPipeline:
         *,
         prior: Mapping[str, Any] | None = None,
     ) -> dict[str, Any] | None:
-        """Bind a receipt's current sources to fixed D/W targets and completed effects.
+        """Bind a receipt's current sources to fixed targets and their durable dispositions.
 
         Membership alone is not completion: it is published after durable handoff,
         but a source can still be open, staged, pending, failed, or changed.
         Historical completed effects survive item pruning and remain valid under
-        their unchanged source fence.
+        their unchanged source fence. A policy-excluded raw source needs an accepted
+        discovery seal and settled discovery, with no window work for that source.
         """
         outbox = self._outbox
         if (
@@ -2021,33 +2070,51 @@ class WindowPipeline:
             return None
         ids = set(record_ids)
         scope = self._scope(namespace)
-        rows = outbox.source_snapshots(scope, WINDOW_STAGE, list(record_ids))
-        if len(rows) != len(record_ids):
+        needed = {"facts": "facts", "graph": "graph_mentions", "summaries": "summaries"}
+        if any(capability not in needed for capability in layers):
             return None
-        snapshots: list[tuple[str, str, int, str, int]] = []
-        for record_id, row in zip(record_ids, rows, strict=True):
+        expected: dict[str, dict[str, dict[str, Any]]] = {WINDOW_STAGE: {}, DISCOVERY_STAGE: {}}
+        exclusions: dict[str, str] = {}
+        for record_id in record_ids:
             record = await self._get(record_id)
-            if (
-                record is None
-                or record.status is not RecordStatus.ACTIVATED
-                or record.namespace != namespace
-                or row.get("namespace") != namespace
-                or row.get("record_id") != record_id
-                or row.get("source_id") != record_id
-                or row.get("source_version") != record.version
-                or row.get("content_hash") != self._source_of(record)["content_hash"]
-                or type(row.get("erasure_generation")) is not int
-            ):
+            if record is None or record.namespace != namespace or record.record_id != record_id:
                 return None
-            snapshots.append(
-                (
+            reason = self._receipt_exclusion_reason(record)
+            if reason is not None:
+                exclusions[record_id] = reason
+                expected[DISCOVERY_STAGE][record_id] = self._exclusion_snapshot(
+                    record, policy_revision, reason
+                )
+            elif record.status is RecordStatus.ACTIVATED:
+                expected[WINDOW_STAGE][record_id] = self._source_of(record)
+            else:
+                return None
+        if exclusions and (
+            outbox.store.erased_sources(scope, WINDOW_STAGE, list(exclusions))
+            or any(outbox.has_source(scope, WINDOW_STAGE, record_id) for record_id in exclusions)
+        ):
+            return None
+        snapshots: dict[str, tuple[str, str, int, str, int]] = {}
+        for stage, sources in expected.items():
+            if not sources:
+                continue
+            rows = outbox.source_snapshots(scope, stage, list(sources))
+            if len(rows) != len(sources):
+                return None
+            for (record_id, source), row in zip(sources.items(), rows, strict=True):
+                if (
+                    row.get("namespace") != namespace
+                    or any(row.get(key) != value for key, value in source.items())
+                    or type(row.get("erasure_generation")) is not int
+                ):
+                    return None
+                snapshots[record_id] = (
                     record_id,
                     str(row["source_id"]),
-                    record.version,
+                    row["source_version"],
                     str(row["content_hash"]),
                     row["erasure_generation"],
                 )
-            )
         store = self._stores.get(namespace)
         if store is not None and any(turn.record_id in ids for turn in store.segmenter.open_turns):
             return None
@@ -2071,51 +2138,53 @@ class WindowPipeline:
             if isinstance(payload.get("manifest"), dict)
             and ids.intersection(payload["manifest"].get("source_record_ids", ()))
         ]
-        window_pending = [
-            offset
-            for offset, payload in outbox.pending_items(scope, WINDOW_STAGE)
-            if ids.intersection(payload.get("record_ids", ()))
-        ]
+        window_pending: list[int] = []
+        for offset, payload in outbox.pending_items(scope, WINDOW_STAGE):
+            pending_ids = ids.intersection(payload.get("record_ids", ()))
+            if pending_ids.intersection(exclusions):
+                return None
+            if pending_ids:
+                window_pending.append(offset)
         d_progress = outbox.book.progress(scope, DISCOVERY_STAGE).watermark
-        w_progress = outbox.book.progress(scope, WINDOW_STAGE).watermark
         if discovery_offset > max(outbox.store.last_offset(scope, DISCOVERY_STAGE), d_progress):
             return None
-        d_target = max([discovery_offset, *discovery_pending])
+        targets = {DISCOVERY_STAGE: max([discovery_offset, *discovery_pending])}
         prior_targets = prior.get("targets") if prior is not None else None
         if prior is not None and not isinstance(prior_targets, Mapping):
             return None
-        w_base = (
-            prior_targets.get(WINDOW_STAGE, -1)
-            if isinstance(prior_targets, Mapping)
-            else w_progress
-        )
-        w_target = max([w_base, *window_pending])
-        if w_target < 0:
-            return None  # another receipt's empty namespace barrier is not source coverage
-        signature = tuple(snapshots)
+        if expected[WINDOW_STAGE]:
+            w_base = (
+                prior_targets.get(WINDOW_STAGE, -1)
+                if isinstance(prior_targets, Mapping)
+                else outbox.book.progress(scope, WINDOW_STAGE).watermark
+            )
+            w_target = max([w_base, *window_pending])
+            if w_target < 0:
+                return None  # another receipt's empty namespace barrier is not source coverage
+            targets[WINDOW_STAGE] = w_target
+        signature = tuple(snapshots[record_id] for record_id in record_ids)
         if prior is not None:
-            if signature != prior.get("snapshots") or policy_revision != prior.get(
-                "accepted_policy_revision"
+            assert isinstance(prior_targets, Mapping)
+            if (
+                signature != prior.get("snapshots")
+                or exclusions != prior.get("exclusions")
+                or policy_revision != prior.get("accepted_policy_revision")
+                or targets.keys() != prior_targets.keys()
             ):
                 return None
-            targets = prior.get("targets")
-            if not isinstance(targets, Mapping):
-                return None
-            if d_target > targets.get(DISCOVERY_STAGE, -1) or w_target > targets.get(
-                WINDOW_STAGE, -1
+            if any(
+                target > prior_targets[stage]
+                or not self._frontier_settled(namespace, stage, prior_targets[stage])
+                for stage, target in targets.items()
             ):
                 return None
-            if not self._frontier_settled(namespace, DISCOVERY_STAGE, targets[DISCOVERY_STAGE]):
-                return None
-            if not self._frontier_settled(namespace, WINDOW_STAGE, targets[WINDOW_STAGE]):
-                return None
-            effects = outbox.effect_status(scope)
-            needed = {"facts": "facts", "graph": "graph_mentions", "summaries": "summaries"}
+            targets = dict(prior_targets)
+            effects = outbox.effect_status(scope) if expected[WINDOW_STAGE] else ()
             for record_id, source_id, version, content_hash, generation in signature:
+                if record_id in exclusions:
+                    continue
                 for capability in layers:
-                    layer = needed.get(capability)
-                    if layer is None:
-                        return None
+                    layer = needed[capability]
                     if not any(
                         effect.get("stage") == WINDOW_STAGE
                         and effect.get("state") == "complete"
@@ -2135,15 +2204,11 @@ class WindowPipeline:
                         for effect in effects
                     ):
                         return None
-            return {
-                "targets": dict(targets),
-                "snapshots": signature,
-                "accepted_policy_revision": policy_revision,
-            }
         return {
-            "targets": {DISCOVERY_STAGE: d_target, WINDOW_STAGE: w_target},
+            "targets": targets,
             "snapshots": signature,
             "accepted_policy_revision": policy_revision,
+            "exclusions": exclusions,
         }
 
     async def close_session(self, namespace: str, session_id: str | None = None) -> dict[str, Any]:
@@ -3344,6 +3409,8 @@ class WindowPipeline:
             # Advance the fence before touching queues or in-flight flags.  A
             # worker returning from inference can no longer authorize effects.
             await self._outbox.erase_source(self._scope(namespace), WINDOW_STAGE, record_id)
+            if self._outbox.has_source(self._scope(namespace), DISCOVERY_STAGE, record_id):
+                await self._outbox.erase_source(self._scope(namespace), DISCOVERY_STAGE, record_id)
             self._staged = [
                 (ns, self._forget_in_item(payload, record_id) or payload)
                 if ns == namespace

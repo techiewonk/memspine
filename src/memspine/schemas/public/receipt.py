@@ -27,8 +27,12 @@ CAPABILITIES: tuple[str, ...] = ("raw_search", "facts", "graph", "summaries", "p
 
 
 class Readiness(PublicModel):
-    """State of each capability for a write. A capability that is not configured is ``unavailable``,
-    never ``pending`` (S7)."""
+    """State of each capability for a write.
+
+    Configured window derivation is ``ready`` after eligible sources complete their effects and any
+    source excluded by the accepted policy settles with zero output. A capability without a
+    configured producer is ``unavailable`` (S7).
+    """
 
     __semver__: ClassVar[str] = "1.0.0"
 

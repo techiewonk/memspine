@@ -1,0 +1,57 @@
+{
+  "kind": "LOCAL_QWEN_PROFILE_PROPOSAL_V1",
+  "status": "proposal_only",
+  "name": "LOCAL_QWEN_CPU_F32_QWEN35_9B",
+  "root_verified_stack_sha256": "c66531b15f60380a928b21eee17e0d2fd2b9ebe02aba651ab8d7d3629293240b",
+  "embedding": {
+    "provider": "st",
+    "logical_model_id": "Qwen/Qwen3-Embedding-0.6B",
+    "snapshot_revision": "97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3",
+    "actual_model_path": "C:\\Users\\hembad\\.cache\\huggingface\\hub\\models--Qwen--Qwen3-Embedding-0.6B\\snapshots\\97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3",
+    "dimension": 1024,
+    "device": "cpu",
+    "dtype": "float32",
+    "provider_constructor_dtype": "float32",
+    "normalisation": "l2",
+    "query_instruction": "Instruct: Given a question about a user's past conversations, retrieve memories that answer it\nQuery: ",
+    "query_instruction_sha256": "d4c01bd5091b0ca7bb734d9d267ccdffcae768ab0e0e757506096eaf2fd8a9bc",
+    "profile_version_hash": "0d4203e075d76258",
+    "trust_remote_code": false
+  },
+  "memory": {
+    "template": "base",
+    "generative_roles": [],
+    "rerank_chain": [],
+    "deterministic_derivation": true,
+    "read_mode": "replay",
+    "fresh_store_required": true
+  },
+  "reader_judge": {
+    "model": "qwen3.5:9b",
+    "model_digest": "56671c2ab9385f9cfcb404638e32cd62d88e3501d44822208363c010179a3c90",
+    "endpoint": "http://127.0.0.1:11434/v1",
+    "literal_key": "not-needed",
+    "reasoning_effort": "none",
+    "temperature": 0,
+    "top_p": 1,
+    "presence_penalty": 0,
+    "frequency_penalty": 0,
+    "seed": 0,
+    "max_output_tokens": 512,
+    "timeout_seconds": 120,
+    "concurrency": 1,
+    "retries": 0
+  },
+  "pilot": {
+    "selected_factual_queries": 8,
+    "arms": [
+      "verbatim-bm25",
+      "LOCAL_QWEN_CPU_F32_QWEN35_9B"
+    ],
+    "reader_attempts_max": 16,
+    "judge_attempts_max": 16,
+    "generation_attempts_max": 32
+  },
+  "runtime_binding": null,
+  "cache_file_pins": null
+}

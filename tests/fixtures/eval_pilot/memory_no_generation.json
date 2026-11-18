@@ -1,0 +1,18 @@
+{
+  "arm": "base-bge-small-no-rerank-no-generative",
+  "template": "base",
+  "overlay": {
+    "dotenv_path": null,
+    "data_profile": "off",
+    "model": {
+      "embedding": {"provider": "onnx", "settings": {"model": "BAAI/bge-small-en-v1.5", "download": false}},
+      "rerank": {"chain": []},
+      "llm": {},
+      "placement": {"tiers": false, "catalogue": [], "catalogue_rerankers": "none", "detect_gpus": false},
+      "extraction": {"semantic": null, "prepass": null, "topic": null, "sensitivity": null},
+      "decider": {}
+    },
+    "read": {"default_mode": "replay", "record_access": false},
+    "storage": {"records": {"provider": "sqlite", "settings": {"path": "tempdir", "busy_timeout_s": 5.0}}}
+  }
+}
