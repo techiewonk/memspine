@@ -38,6 +38,7 @@ from .contracts import (
     Reader,
     SystemAdapter,
     Turn,
+    sha256_text,
     visible_evidence,
 )
 from .credentials import is_auth_error
@@ -1032,7 +1033,10 @@ class EvalRunner:
             set_query_id = getattr(self.system, "set_query_id", None)
             if set_query_id is not None:
                 set_query_id(query.query_id)  # D7: forensics rows join on it
-            context = await self.system.query(query.text, protocol.budget_tokens, protocol.top_k)
+            with trace_full.capture(self.config.trace_full) as context_observations:
+                context = await self.system.query(
+                    query.text, protocol.budget_tokens, protocol.top_k
+                )
             latency_retrieve = (time.perf_counter() - started) * 1000
             cached = self._cache_since(mark)
             served = self._served(cached)
@@ -1091,11 +1095,10 @@ class EvalRunner:
             self._account_model_calls(query_calls, f"{self.system.system_id}.query")
             self.ledger.add(Stage.COMPOSE, prompt_tokens=context.tokens)
 
-            if self.config.retrieval_only:
-                return self._coverage_row(item, query, context, latency_retrieve, spend_before)
-
-            if query.meta.get("abstention") and not getattr(
-                self.judge, "handles_abstention", False
+            if (
+                not self.config.retrieval_only
+                and query.meta.get("abstention")
+                and not getattr(self.judge, "handles_abstention", False)
             ):
                 # R3-1: an unanswerable question's gold is a refusal; a judge that
                 # only compares strings cannot grade it, and must not be asked to.
@@ -1103,6 +1106,32 @@ class EvalRunner:
                     f"judge {self.judge.spec.judge_id!r} cannot grade abstention questions; "
                     "exclude them (--categories) or use an abstention-aware judge"
                 )
+
+            if context_observations is not None and (trace_dir := self.trace_dir) is not None:
+                trace_full.write_context(
+                    trace_dir,
+                    {
+                        "run_id": self.config.run_id,
+                        "system_id": self.system.system_id,
+                        "item_id": item.item_id,
+                        "query_id": query.query_id,
+                        "reader_context": {
+                            "status": "retrieval_only"
+                            if self.config.retrieval_only
+                            else "reader_input",
+                            "text": context.text,
+                            "turn_ids": [e.turn_id for e in context.evidence],
+                            "sha256": sha256_text(context.text),
+                            "tokens": tokens,
+                            "token_counter_id": self.counter.counter_id,
+                            "budget_tokens": protocol.budget_tokens,
+                            "truncated": context.truncated,
+                        },
+                    },
+                    context_observations,
+                )
+            if self.config.retrieval_only:
+                return self._coverage_row(item, query, context, latency_retrieve, spend_before)
 
             # R3-6: the date the question is asked, for readers whose prompt uses it.
             question_date = query.meta.get("question_date")

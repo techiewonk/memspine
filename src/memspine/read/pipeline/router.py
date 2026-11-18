@@ -648,6 +648,8 @@ async def _search(
                 for leg in extra_legs
             ]
             fx["fused"] = list(ranked)
+            if "context_capture_rankings" in fx:
+                fx["context_capture_rankings"].append([rid for rid, _ in ranked])
         candidates = await eng._gate_hits(ns, ranked, group_id, tags, memory_type)
         if community_gate is not None:
             # GP-9: a community summary no seed entity belongs to is never read.

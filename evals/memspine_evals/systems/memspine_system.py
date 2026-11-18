@@ -961,7 +961,11 @@ class MemspineSystem:
                 fh.write(json.dumps(row, default=str) + "\n")
 
     def set_query_meta(self, meta: Mapping[str, Any]) -> None:
-        """N34: the runner hands each question's metadata over before ``query``."""
+        """N34: extract the date, perspective and session fields used for runtime reads.
+
+        The rest of the evaluation metadata stays outside the engine. ``query`` passes
+        the resolved date and session as read arguments and installs the asker scope.
+        """
         self._question_as_of = (
             parse_question_date(meta.get("question_date"), self._zone)
             if self._as_of_question_date
@@ -1286,6 +1290,9 @@ class MemspineSystem:
             asker_scope(self._asker),
             self._scope(query_id=self._query_id),
         ):
+            if trace_full.capturing():
+                stages["context_capture_rankings"] = []
+                stages["context_capture_assembly"] = []
             if self._read_mode:
                 result = await self._memory.read(
                     text,
@@ -1302,6 +1309,28 @@ class MemspineSystem:
                     top_k=top_k,
                     **as_of,
                 )
+        if "context_capture_rankings" in stages:
+
+            def ids(record_ids: list[str]) -> dict[str, list[str | None]]:
+                # A derived record without an origin mapping has a record ID only.
+                return {
+                    "record_ids": record_ids,
+                    "turn_ids": [self._origin.get(record_id) for record_id in record_ids],
+                }
+
+            trace_full.record(
+                "ranked_candidates",
+                boundary="memspine.search_ranked_before_record_gate",
+                passes=[ids(ranked) for ranked in stages["context_capture_rankings"]],
+            )
+            trace_full.record(
+                "packing",
+                boundary="memspine.assembly_policy",
+                passes=[
+                    {"input": ids(before), "output": ids(after)}
+                    for before, after in stages["context_capture_assembly"]
+                ],
+            )
         for log_dir in log_dirs:
             self._write_forensics(log_dir, text, stages, assembled)
         after = self._calls()

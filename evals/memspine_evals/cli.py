@@ -945,10 +945,9 @@ def build_parser() -> argparse.ArgumentParser:
     c01.add_argument(
         "--trace-full",
         action="store_true",
-        help="log, per question, the exact reader prompt, the raw reader reply, every retry / "
-        "post-step call and the judge prompt and raw reply (row meta.trace_full); with "
-        "MEMSPINE_FORENSICS_DIR the memspine adapter also writes write_trace.jsonl and extra "
-        "read-path fields. Off by default (size); scoring is unchanged",
+        help="log ranking and packing stages and the context after budget enforcement "
+        "(contexts.jsonl), including in retrieval-only mode. QA runs also log reader and "
+        "judge prompts and replies (reads.jsonl). Off by default",
     )
     c01.add_argument(
         "--inspect",
