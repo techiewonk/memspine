@@ -278,7 +278,7 @@ truth. Startup selects the configured adapter; existing data needs a controlled 
 | LLM (per role) | `model.llm.<role>` (`provider`, `timeout_s`, `settings`) | Explicit `openai_compatible`, `ollama`, `vllm`, `lmstudio`, `llamacpp_server`, `bedrock` (`[aws]`) and `anyllm` (`[anyllm]`) or `llamacpp` adapter; `timeout_s` is required at the slot root, the model ID belongs in `settings`. A role not listed is off. Plugins may register other adapters. |
 | Reranker | `model.rerank.chain` | List of `{provider, settings}`; the first entry that builds and works wins, `[]` is off. Shares provider validation and lifecycle. |
 | Extraction (GLiNER) | `model.extraction.<consumer>` | `semantic`, `prepass`, `topic`, `sensitivity`; provider `gliner2` `[ner]`. A consumer not listed is off. |
-| Decider | `model.decider.route` / `model.decider.read` | `heuristic` · `opendecider` `[decider]` · `gliner2` `[ner]`; `read` absent = the heuristic rules. |
+| Decider | `model.decider.route` / `.read` / `.change` | `heuristic` · `opendecider` `[decider]` · `gliner2` `[ner]` · `jev` (hosted, `change` only); `read` absent = the heuristic rules. |
 | Vision | `model.vision` | `ollama` (local vision model); `null` = no description. |
 | Image assets (E04) | `ingest.assets`, `read.asset_evidence` | Attachment rows in the `asset_registry` table of the records database (encrypted with it under SQLCipher, shared on Postgres); downloaded bytes in `storage.documents` by content hash, referenced by the record, so hard forget and `erase_namespace` remove both (RM-113 item 18). `fetch` needs `storage.documents`; fresh/current asset registries are supported. |
 | Secrets | `MEMSPINE_SECRETS_BACKEND` *(env var)* | `env` (default) · `aws` `[aws]` (ADR-023) |

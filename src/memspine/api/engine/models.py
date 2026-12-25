@@ -10,7 +10,11 @@ from memspine.config.schema import MemspineConfig
 from memspine.derive.pipeline.stages.context import FindEntities
 from memspine.exceptions import ConfigError, MemspineError, MissingServiceError
 from memspine.observability.logging import get_logger
-from memspine.providers.decider import build_read_decider, read_decider_slot
+from memspine.providers.decider import (
+    build_change_decider,
+    build_read_decider,
+    read_decider_slot,
+)
 from memspine.providers.rerank import RerankSettings, build_reranker_result
 from memspine.read.pipeline import rerank as read_rerank
 from memspine.services.decider.decider import Decider
@@ -133,7 +137,7 @@ class ModelsPart(EngineState):
         if cached is None or cached[0] != key:
             if cached is not None:
                 self.__dict__.setdefault("_retired_deciders", []).append(cached[1])
-            cached = (key, build_read_decider(slot, registry=self._registry()))
+            cached = (key, build_change_decider(slot, registry=self._registry()))
             self._change_decider_cache = cached
         return cached[1], slot.min_confidence
 

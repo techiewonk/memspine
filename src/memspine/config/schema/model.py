@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Literal
+from urllib.parse import urlsplit
 
 from pydantic import ConfigDict, Field, JsonValue, field_validator, model_validator
 
@@ -44,6 +45,7 @@ __all__ = [
     "GlinerConsumer",
     "GlinerSettings",
     "GpuDecl",
+    "JevSettings",
     "LLMSlot",
     "ModelConfig",
     "ModelDecl",
@@ -139,6 +141,29 @@ class OpenDeciderSettings(ConfigModel):
     dtype: Literal["float32", "bfloat16"] = "float32"
 
 
+class JevSettings(ConfigModel):
+    """Strict native settings of a ``jev`` slot (ADR-104). Jev is hosted: choosing it sends the
+    two sentences of an unclear change to ``api_base``. The key is read from the environment and
+    never stored in the configuration."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    model: str = Field(default="jev-latest", min_length=1)
+    api_base: str = Field(default="https://api.typesafe.ai", min_length=1)
+    api_key_env: str = Field(default="TYPESAFE_API_KEY", pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")
+    timeout_s: float = Field(default=5.0, gt=0, le=60, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def _encrypted_unless_local(self) -> JevSettings:
+        parts = urlsplit(self.api_base)
+        local = parts.hostname in {"localhost", "127.0.0.1", "::1"}
+        if not parts.hostname or parts.username or parts.password or parts.query or parts.fragment:
+            raise ValueError("api_base must be an absolute URL without credentials or a query")
+        if parts.scheme != "https" and not (local and parts.scheme == "http"):
+            raise ValueError("api_base must use https (http is accepted for this machine only)")
+        return self
+
+
 #: ADR-082 item 4 / plan section 3: per-consumer settings each weights provider names; the
 #: shared-weights key (ADR-079) is the effective settings minus these.
 CONSUMER_FIELDS: dict[str, frozenset[str]] = {
@@ -150,6 +175,7 @@ CONSUMER_FIELDS: dict[str, frozenset[str]] = {
 _STRICT_SETTINGS: dict[str, type[ConfigModel]] = {
     "gliner2": GlinerSettings,
     "opendecider": OpenDeciderSettings,
+    "jev": JevSettings,
 }
 
 
@@ -471,6 +497,11 @@ class DeciderSlots(ConfigModel):
                     "inference runs on the shared GLiNER pool); set "
                     f"model.decider.{consumer}.settings.inference_concurrency instead and leave "
                     "workers at 1"
+                )
+            if slot is not None and slot.provider == "jev" and slot.workers != 1:
+                raise ConfigError(
+                    f"model.decider.{consumer}.workers has no effect for provider 'jev'; "
+                    "leave workers at 1"
                 )
         return self
 

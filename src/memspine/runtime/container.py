@@ -1581,9 +1581,9 @@ def check_decision_provider(config: MemspineConfig) -> DecisionState:
     decision points do not implement.
     """
     from memspine.providers.decider import (
-        CHANGE_DECIDER_PROVIDERS,
         READ_DECIDER_PROVIDERS,
         ROUTE_DECIDER_PROVIDERS,
+        check_change_decider,
     )
 
     read = decider_slot(config, "read")
@@ -1593,11 +1593,8 @@ def check_decision_provider(config: MemspineConfig) -> DecisionState:
             f"path (valid: {', '.join(sorted(READ_DECIDER_PROVIDERS))})"
         )
     change = decider_slot(config, "change")
-    if change is not None and change.provider not in CHANGE_DECIDER_PROVIDERS:
-        raise ConfigError(
-            f"model.decider.change provider {change.provider!r} is not implemented "
-            f"(valid: {', '.join(sorted(CHANGE_DECIDER_PROVIDERS))})"
-        )
+    if change is not None:
+        check_change_decider(change)
     route = decider_slot(config, "route")
     if route is None:
         return DecisionState(off=False)

@@ -284,6 +284,8 @@ def _decide_change(eng: Any) -> Any:
             return None
         decider, floor = configured
         try:
+            if getattr(decider, "remote", False) and await _withheld(eng, earlier, later):
+                return None
             decision = await decider.decide("replaces", earlier, later)
         except Exception as exc:
             _log.warning("write.claim_change.decider_failed", error=type(exc).__name__)
@@ -293,6 +295,12 @@ def _decide_change(eng: Any) -> Any:
         return decision.label == "replaces", decision.confidence, decision.adapter
 
     return decide
+
+
+async def _withheld(eng: Any, *sentences: str) -> bool:
+    """``consent.remote_llm_max_tier``: a sentence of a record above it never leaves."""
+    texts = await eng._withheld_texts()
+    return any(s in text or text in s for text in texts for s in sentences)
 
 
 def _live_claims(eng: Any) -> Any:

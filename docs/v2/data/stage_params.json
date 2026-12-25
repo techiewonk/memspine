@@ -27,7 +27,7 @@
      "key": "model.decider.change",
      "default": null,
      "type": "DeciderChangeSlot | None",
-     "description": "ADR-103: who decides whether a new home or job replaces the known one when the words do not say (\"I live in Y\"). `null` = no model: both facts stay, tagged `disputed`. A slot `{provider, min_confidence, workers, settings}`; provider `opendecider`, same strict `settings` as `model.decider.read`; `backend: onnx` needs no torch (about 600 MB download, 0.5 s a question on a CPU). An answer below `min_confidence` (default `0.6`), or any failure, is not used. Asked in the background window worker. `Engine.set_change_decider(obj)` injects one.",
+     "description": "ADR-103: who decides whether a new home or job replaces the known one when the words do not say (\"I live in Y\"). `null` = no model: both facts stay, tagged `disputed`. A slot `{provider, min_confidence, workers, settings}`; provider `opendecider`, same strict `settings` as `model.decider.read`; `backend: onnx` needs no torch (about 600 MB download, 0.5 s a question on a CPU). An answer below `min_confidence` (default `0.6`), or any failure, is not used. Asked in the background window worker. Provider `jev` (ADR-104) asks TypeSafe's hosted Jev and **sends the two sentences out of the machine**: `settings` `{model: jev-latest, api_base, api_key_env: TYPESAFE_API_KEY, timeout_s: 5}`; records above `consent.remote_llm_max_tier` are never sent. `Engine.set_change_decider(obj)` injects one.",
      "effect": "Who decides whether a new home or job replaces the known one when the words do not say (\"I live in Y\").",
      "rebuild": false,
      "rebuild_scope": "",

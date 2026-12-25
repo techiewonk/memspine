@@ -8,6 +8,8 @@ A decider chooses among described options without generating. Two ports live in 
 * ``heuristic`` and ``opendecider``: the I28 task-level
   :class:`~memspine.services.decider.decider.Decider` (``model.decider.read``).
 
+* ``jev``: TypeSafe's hosted Jev behind the same task port (``model.decider.change``, ADR-104).
+
 Builders expose ``construct`` (sync, lazy: no model loads until first use) for the engine's
 config-reloadable decider, and ``build`` for the async descriptor contract. Reserved future
 names (JEPA-style, YOLO-style deciders) are not registered.
@@ -20,7 +22,7 @@ from typing import Any, Literal
 
 from pydantic import Field
 
-from memspine.config.schema.model import GlinerSettings
+from memspine.config.schema.model import GlinerSettings, JevSettings
 from memspine.providers.contexts import DeciderBuildContext, SharedBuildContext
 from memspine.providers.contracts import BuildResult, DependencyRequirement, ProviderRef
 from memspine.providers.registry import DECIDERS, ProviderDescriptor
@@ -75,6 +77,10 @@ class _DeciderBuilder:
                     else getattr(ctx, "registry", None)
                 ),
             )
+        if name == "jev":
+            from memspine.services.decider.jev import JevDecider
+
+            return JevDecider(settings)
         if name == "gliner2":
             from memspine.exceptions import ConfigError
             from memspine.services.decider.gliner2 import GLiNER2Decision
@@ -113,6 +119,7 @@ def register() -> None:
             ),
             "decider",
         ),
+        ("jev", JevSettings, "decide", (), None),
         (
             "gliner2",
             GlinerSettings,

@@ -8,6 +8,7 @@ changes.
 
 from __future__ import annotations
 
+import os
 from typing import TYPE_CHECKING, Any, cast
 
 from memspine.exceptions import ConfigError
@@ -24,9 +25,11 @@ __all__ = [
     "CHANGE_DECIDER_PROVIDERS",
     "READ_DECIDER_PROVIDERS",
     "ROUTE_DECIDER_PROVIDERS",
+    "build_change_decider",
     "build_decider",
     "build_decision_provider",
     "build_read_decider",
+    "check_change_decider",
     "decider_names",
     "read_decider_min_confidence",
     "read_decider_slot",
@@ -37,7 +40,7 @@ __all__ = [
 ROUTE_DECIDER_PROVIDERS: frozenset[str] = frozenset({"gliner2"})
 READ_DECIDER_PROVIDERS: frozenset[str] = frozenset({"heuristic", "opendecider"})
 #: ADR-103: the rules have already failed when this one is asked, so no ``heuristic`` here.
-CHANGE_DECIDER_PROVIDERS: frozenset[str] = frozenset({"opendecider"})
+CHANGE_DECIDER_PROVIDERS: frozenset[str] = frozenset({"opendecider", "jev"})
 
 #: ``model.decider.read.min_confidence`` default (used when no read slot is configured, e.g.
 #: a decider injected with ``Engine.set_decider``).
@@ -95,6 +98,28 @@ def build_read_decider(slot: DeciderSlot | None, *, registry: Any = None) -> Dec
         dtype=native.dtype,
         registry=registry,
     )
+
+
+def build_change_decider(slot: DeciderSlot, *, registry: Any = None) -> Decider:
+    """``model.decider.change`` -> its decider: the local model or hosted Jev (ADR-104)."""
+    if slot.provider == "jev":
+        return cast("Decider", _construct("jev", dict(slot.settings), DeciderBuildContext()))
+    return build_read_decider(slot, registry=registry)
+
+
+def check_change_decider(slot: DeciderSlot) -> None:
+    """D-10, at start: the provider is implemented here and hosted Jev has its key."""
+    if slot.provider not in CHANGE_DECIDER_PROVIDERS:
+        raise ConfigError(
+            f"model.decider.change provider {slot.provider!r} is not implemented "
+            f"(valid: {', '.join(sorted(CHANGE_DECIDER_PROVIDERS))})"
+        )
+    if slot.provider == "jev":
+        from memspine.config.schema.model import JevSettings
+
+        name = JevSettings.model_validate(dict(slot.settings)).api_key_env
+        if not os.environ.get(name):
+            raise ConfigError(f"model.decider.change provider 'jev' needs the key in ${name}")
 
 
 def build_decider(

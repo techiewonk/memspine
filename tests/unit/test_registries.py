@@ -53,7 +53,7 @@ def test_builtin_names_match_config_values() -> None:
         "llamacpp",
     }
     assert _names("extractors") == ("gliner2",)
-    assert _names("deciders") == ("heuristic", "opendecider", "gliner2")
+    assert _names("deciders") == ("heuristic", "opendecider", "jev", "gliner2")
     assert set(_names("vector_stores")) == {"lancedb", "pgvector", "weaviate"}
     assert set(_names("lexical_indexes")) == {"tantivy", "opensearch", "weaviate"}
     assert _names("graph_stores") == ("sql_adjacency", "ladybug", "neo4j")
