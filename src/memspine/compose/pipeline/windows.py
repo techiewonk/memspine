@@ -431,6 +431,9 @@ async def _assemble_core(
     # E5 (D-51): the compression policy's own master switch decides whether
     # the fit stage runs; with the default options this is a no-op.
     true_budget = max(1, budget_tokens - lead_cost)
+    fx = _FORENSICS.get()
+    pack_passes = fx.get("context_capture_assembly") if fx is not None else None
+    pack_input = [record.record_id for record, _ in scored] if pack_passes is not None else []
     assembled = eng._assembly.assemble(
         scored,
         # R3-09b: bundles are packed under the true budget afterwards, from a wider pool.
@@ -445,6 +448,8 @@ async def _assemble_core(
         cost=tok if counter is not None else None,
         max_skips=read_cfg.exact_budget_max_skips if counter is not None else None,
     )
+    if pack_passes is not None:
+        pack_passes.append((pack_input, [record.record_id for record in assembled.records]))
     if read_cfg.evidence_bundles and not assembled.abstained:
         assembled = await bundle_selected(eng, ns, assembled, true_budget)
     if read_cfg.abstain_on_raw and (fx := _FORENSICS.get()) is not None:

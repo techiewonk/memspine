@@ -23,6 +23,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from .. import trace_full
 from ..contracts import DepositResult, Evidence, RetrievedContext, Turn, visible_evidence
 from ..tokens import HeuristicTokenCounter, TokenCounter, truncate_to_budget
 from .retrievers import BM25Retriever, Retriever, Unit
@@ -336,10 +337,22 @@ def _pack(
         offset += len(unit.text) + 1
     body = "\n".join(kept)
     body, tokens, cut = truncate_to_budget(body, budget_tokens, counter) if body else ("", 0, False)
+    packed = visible_evidence(evidence, len(body)) if cut else tuple(evidence)
+    if trace_full.capturing():
+        # The existing search output goes directly to this packer without filtering.
+        pack_input = {"turn_ids": [turn_id for unit, _ in hits for turn_id in unit.turn_ids]}
+        trace_full.record(
+            "ranked_candidates", boundary="retriever.search_output", passes=[pack_input]
+        )
+        trace_full.record(
+            "packing",
+            boundary="baseline.pack",
+            passes=[{"input": pack_input, "output": {"turn_ids": [e.turn_id for e in packed]}}],
+        )
     return RetrievedContext(
         text=body,
         tokens=tokens,
-        evidence=visible_evidence(evidence, len(body)) if cut else tuple(evidence),
+        evidence=packed,
         truncated=truncated or cut or len(kept) < len(hits),
         meta={"ranked": True, "n_units": len(kept)},
     )

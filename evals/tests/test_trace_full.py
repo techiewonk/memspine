@@ -279,7 +279,12 @@ def test_real_engine_run_writes_the_whole_trace_folder(tmp_path: Path) -> None:
     from memspine_evals.systems.memspine_system import MemspineSystem
 
     system = MemspineSystem(
-        config={"model": {"embedding": {"provider": "hash", "settings": {"dim": 64}}}}
+        config={
+            "model": {
+                "embedding": {"provider": "hash", "settings": {"dim": 64}},
+                "rerank": {"chain": []},
+            }
+        }
     )
     reader = OpenAICompatReader(model="m", prompt=QA_PROMPTS["dated"])
     reader._httpx = _fake_httpx(REPLY)
@@ -293,7 +298,13 @@ def test_real_engine_run_writes_the_whole_trace_folder(tmp_path: Path) -> None:
     asyncio.run(EvalRunner(dataset, system, reader, ContainsJudge(), config).run())
     folder = tmp_path / "e2e--trace"
     names = sorted(p.name for p in folder.iterdir())
-    assert {"write_trace.jsonl", "ingest.jsonl", "forensics.jsonl", "reads.jsonl"} <= set(names)
+    assert {
+        "write_trace.jsonl",
+        "ingest.jsonl",
+        "forensics.jsonl",
+        "reads.jsonl",
+        "contexts.jsonl",
+    } <= set(names)
     writes = [json.loads(x) for x in (folder / "write_trace.jsonl").read_text().splitlines()]
     assert writes and writes[0]["written"] and "tags" in writes[0]["stored"]
     kinds = {e["kind"] for w in writes for e in w["engine_events"]}

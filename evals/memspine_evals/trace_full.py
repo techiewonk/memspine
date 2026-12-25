@@ -1,6 +1,6 @@
 """``--trace-full``: log what a run normally leaves out (opt-in, off by default: size).
 
-Per question the harness then keeps, in the result row's ``meta["trace_full"]``, the exact
+Per question the harness then keeps, in ``reads.jsonl``, the exact
 reader prompt (system + user message), the raw reader reply, every further reader call of the
 question (refusal retry, count-verify, date repair, each with its own prompt and reply), and
 every judge call (prompt and raw reply). With ``MEMSPINE_FORENSICS_DIR`` set the memspine
@@ -8,7 +8,17 @@ system adapter also writes ``write_trace.jsonl`` (one line per stored record: th
 fields, the firewall verdict as stamped on the record, the tags, deterministic write-side
 signals, then the sleep cycle's derived records with their parents) and adds a ``trace_full``
 block (query analysis, perspective, overlay, dedupe drops, assembled summary) to every
-``forensics.jsonl`` row. Scoring is untouched: the flag only records.
+``forensics.jsonl`` row. ``contexts.jsonl`` records observed ranking and packing passes
+and the final context after harness budget enforcement, including on retrieval-only runs.
+Scoring is untouched: the flag only records.
+
+Each ranking pass is an ordered list of candidates at the stated boundary. In MemSpine,
+the merged ranking is observed after retrieval-leg cuts and before record gates.
+Assembly passes surround the MMR packer before replay-window expansion, rendering and
+final budget enforcement. Engines or paths that do not report a boundary have an
+explicit unavailable stage. An observed pass can contain no IDs. The final text uses
+the cycle trace's UTF-8 hash and evidence IDs. Its tokens use the harness counter that
+enforced the reader's budget.
 
 The pure helpers below (:func:`query_analysis`, :func:`write_signals`) are deterministic and
 model-free, so the forensics explorer can run the same code offline to reconstruct a step a
@@ -46,10 +56,15 @@ def capture(enabled: bool) -> Iterator[list[dict[str, Any]] | None]:
 
 
 def record(kind: str, **fields: Any) -> None:
-    """Append one model call to the active capture; a single ``is None`` test otherwise."""
+    """Append an event to the active capture."""
     sink = _SINK.get()
     if sink is not None:
         sink.append({"kind": kind, "step": len(sink), **fields})
+
+
+def capturing() -> bool:
+    """Check whether to collect optional inputs for a trace event."""
+    return _SINK.get() is not None
 
 
 def enabled_in(environ: Any) -> bool:
@@ -180,32 +195,53 @@ def derived_row(record_obj: Any, origin: dict[str, str]) -> dict[str, Any]:
 
 
 READS_FILE = "reads.jsonl"
+CONTEXTS_FILE = "contexts.jsonl"
 #: files above this size are gzipped when the run ends (``finalize``)
 GZIP_ABOVE_BYTES = 20_000_000
 
 
 def write_read(directory: Any, row: dict[str, Any]) -> None:
     """Append one per-question line (prompts, raw replies, verdict) to ``reads.jsonl``."""
+    _append_jsonl(directory, READS_FILE, row)
+
+
+def write_context(directory: Any, row: dict[str, Any], observations: list[dict[str, Any]]) -> None:
+    """Write context and stage observations without scoring or annotation fields."""
+    stages = {
+        event["kind"]: {
+            "status": "observed",
+            "boundary": event["boundary"],
+            "passes": event["passes"],
+        }
+        for event in observations
+        if event["kind"] in ("ranked_candidates", "packing") and event["passes"]
+    }
+    for key in ("ranked_candidates", "packing"):
+        stages.setdefault(key, {"status": "unavailable", "boundary": None, "passes": None})
+    _append_jsonl(directory, CONTEXTS_FILE, {**row, **stages})
+
+
+def _append_jsonl(directory: Any, filename: str, row: dict[str, Any]) -> None:
     import json
     from pathlib import Path
 
-    path = Path(directory) / READS_FILE
+    path = Path(directory) / filename
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(row, default=str) + "\n")
 
 
 def finalize(directory: Any, threshold: int = GZIP_ABOVE_BYTES) -> list[str]:
-    """Gzip every ``*.jsonl`` of the trace folder larger than ``threshold`` bytes (the plain
-    file is removed); returns the names compressed. Readers open ``.jsonl`` or ``.jsonl.gz``."""
+    """Compress large traces and append later arms to existing gzip streams."""
     import gzip
     import shutil
     from pathlib import Path
 
     done = []
     for path in sorted(Path(directory).glob("*.jsonl")):
-        if path.stat().st_size > threshold:
-            with path.open("rb") as src, gzip.open(f"{path}.gz", "wb") as dst:
+        compressed = path.with_suffix(".jsonl.gz")
+        if compressed.exists() or path.stat().st_size > threshold:
+            with path.open("rb") as src, gzip.open(compressed, "ab") as dst:
                 shutil.copyfileobj(src, dst)
             path.unlink()
             done.append(path.name)
