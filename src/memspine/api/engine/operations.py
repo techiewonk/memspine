@@ -22,6 +22,7 @@ from memspine.services.llm.base import LLMService
 from memspine.store.records import MemoryRecord, PiiTier, RecordStatus
 from memspine.store.scope import validate_namespace
 from memspine.trust.erasure import redact_record
+from memspine.trust.pipeline import erasure_state as trust_erasure_state
 from memspine.trust.privacy import (
     current_principal,
     export_line,
@@ -79,14 +80,15 @@ class OperationsPart(EngineState):
     async def get_record(self, record_id: str, namespace: str = "default") -> MemoryRecord | None:
         """F-16c: one record by id, only from ``namespace`` (exact match). A record that lives in
         another tenant or owner is refused (``scope.refused``, ``cross_tenant`` / ``cross_owner``)
-        and reads as missing. Status is not filtered (an archived record is returned). ``viewer=``
+        and reads as missing. Status is not filtered (an archived record is returned); a
+        record an erasure hid until it is re-derived reads as missing. ``viewer=``
         hides a record the viewer may not see; a multi-party namespace needs one under
         ``isolation.viewer_required``."""
         ns = validate_namespace(namespace)
         record = await self._require_started().get_record(record_id)
         if record is None or not scope_guard.record_in_scope("get_record", ns, record.namespace):
             return None
-        return record
+        return record if trust_erasure_state.visible_id(self, record_id) else None
 
     @_graph_read_pinned
     async def get_envelope(
@@ -107,9 +109,11 @@ class OperationsPart(EngineState):
         self, namespace: str = "default", memory_type: str | None = None
     ) -> list[MemoryRecord]:
         """F-16c: every stored record of ``namespace`` (optionally one memory type), unfiltered by
-        status. The multi-party viewer rule applies like every other read verb."""
+        status, without records an erasure hid (they may still hold the erased text). The
+        multi-party viewer rule applies like every other read verb."""
         storage = self._require_started()
-        return await storage.list_records(validate_namespace(namespace), memory_type)
+        listed = await storage.list_records(validate_namespace(namespace), memory_type)
+        return [r for r in listed if trust_erasure_state.visible_id(self, r.record_id)]
 
     @_graph_read_pinned
     @scope_guard.viewer_guarded("namespace_stats")
@@ -157,7 +161,7 @@ class OperationsPart(EngineState):
         """#46 subject-access export: the namespace's data as JSONL lines.
 
         Line 1 is a header (``type: export``); then one ``type: record`` line per
-        live, archived or held record (soft-forgotten records are left out), sorted
+        live, archived or held record (soft-forgotten and erasure-hidden ones are left out), sorted
         by ``(recorded_at, record_id)``, with content inflated and provenance
         (``source``) kept; ``include_history`` keeps archived versions. With
         ``subject``, only records about it (fact-key ``entity`` equal, case-folded,
@@ -165,13 +169,20 @@ class OperationsPart(EngineState):
         derived from them. ``include_events`` adds the namespace's log events in seq
         order (only those that mention an exported record when ``subject`` is set),
         as stored, so hard-erased content is already redacted; the content of
-        soft-forgotten records is scrubbed from them too. Same data, same bytes.
+        records left out is scrubbed from them too. Same data, same bytes.
         """
         storage = self._require_started()
         ns = validate_namespace(namespace)
         listed = await storage.list_records(ns)
-        forgotten = [r.record_id for r in listed if r.status is RecordStatus.DELETED]
-        records = [r for r in listed if r.status is not RecordStatus.DELETED]
+        # A record an erasure hid may still hold the erased text: leave it out like a forgotten one.
+        forgotten = [
+            r.record_id
+            for r in listed
+            if r.status is RecordStatus.DELETED
+            or not trust_erasure_state.visible_id(self, r.record_id)
+        ]
+        left_out = set(forgotten)
+        records = [r for r in listed if r.record_id not in left_out]
         if subject is not None:
             wanted = subject.casefold()
             seeds = [
