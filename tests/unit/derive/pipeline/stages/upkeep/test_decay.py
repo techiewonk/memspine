@@ -1,4 +1,4 @@
-"""``memspine.derive.pipeline.stages.decay``: the public stage functions.
+"""``memspine.derive.pipeline.stages.upkeep.decay``: the public stage functions.
 
 The end-to-end tier and compression wiring lives in ``tests/unit/wiring/test_ow_d_decay.py``."""
 
@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from memspine import Engine
 from memspine.config.schema import OfflineConfig
 from memspine.derive.decay import CompressJob, LevelSpec, Resolution, Tier
-from memspine.derive.pipeline.stages import decay
+from memspine.derive.pipeline.stages.upkeep import decay
 
 PARAGRAPH = (
     "The committee reviewed the roof repairs budget. Contractors start in March! "

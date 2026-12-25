@@ -13,7 +13,10 @@ import pytest
 from memspine import Engine
 from memspine.config.schema.root import MemspineConfig
 from memspine.derive.information.check.sensitivity import LABELLER_ID, LabelHit, SensitivityLabeller
-from memspine.derive.pipeline.stages.edge_compiler import EdgeCompiler, compile_graph_edges
+from memspine.derive.pipeline.stages.knowledge.edge_compiler import (
+    EdgeCompiler,
+    compile_graph_edges,
+)
 from memspine.exceptions import ConfigError
 from memspine.services.graph.qualifiers import QualifierFilter, edge_qualifiers
 from memspine.store.records import MemoryRecord, SourceInfo

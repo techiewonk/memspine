@@ -16,8 +16,8 @@ from memspine.derive.pipeline.stages.context import (
     live_records,
     sweep_namespaces,
 )
-from memspine.derive.pipeline.stages.extract_graph import _record_names
 from memspine.derive.pipeline.stages.index import ENTITY_SUMMARIZED_MARKER
+from memspine.derive.pipeline.stages.knowledge.extract_graph import _record_names
 from memspine.derive.pipeline.stages.offline_door import is_live, write_summary_record
 from memspine.memories.associative.entities import (
     MENTIONS_REL,

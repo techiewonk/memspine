@@ -16,7 +16,7 @@ import pytest
 from memspine import Engine
 from memspine.compose import compression as compression_module
 from memspine.compose.pack import estimate_tokens
-from memspine.derive.pipeline.stages.maintenance import compress as compress_stage
+from memspine.derive.pipeline.stages.upkeep.maintenance import compress as compress_stage
 from memspine.store.events import EventKind, MemoryEvent
 from memspine.store.records import SourceInfo
 

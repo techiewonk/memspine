@@ -17,8 +17,8 @@ from __future__ import annotations
 from contextlib import AbstractContextManager, nullcontext
 
 from memspine.derive.pipeline.stages.context import PipelineContext
-from memspine.derive.pipeline.stages.mining import projection_on
-from memspine.derive.pipeline.stages.rule_edges import rule_edges_options
+from memspine.derive.pipeline.stages.information.mining import projection_on
+from memspine.derive.pipeline.stages.knowledge.rule_edges import rule_edges_options
 from memspine.economy import ledger as _costs
 from memspine.observability import inspect as insp
 from memspine.observability import tap

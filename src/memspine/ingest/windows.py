@@ -29,8 +29,8 @@ from memspine.derive.information.extract.prompt_context import (
     PromptContextBuilder,
 )
 from memspine.derive.knowledge.resolve_stage import ResolveSettings, build_resolve_stage
-from memspine.derive.pipeline.stages.close import session_close
 from memspine.derive.pipeline.stages.context import SessionClosed
+from memspine.derive.pipeline.stages.knowledge.close import session_close
 from memspine.derive.run.failure_ledger import FailureLedger, FailureLedgerPort
 from memspine.derive.run.segmenter import SegmentationSettings
 from memspine.derive.write import write_derived

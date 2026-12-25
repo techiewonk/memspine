@@ -77,7 +77,7 @@ async def decay_sweep(ctx: PipelineContext) -> dict[str, object]:
     """Run activation-based decay when configured; no alternate implementation."""
     if not ctx.config.offline.decay:
         return {"status": "skipped", "reason": "offline.decay is off"}
-    from memspine.derive.pipeline.stages.decay import decay_sweep as sweep
+    from memspine.derive.pipeline.stages.upkeep.decay import decay_sweep as sweep
 
     return await sweep(ctx)
 
@@ -137,7 +137,7 @@ async def compress(ctx: PipelineContext) -> dict[str, object]:
                     )
     stats = _sweep_stats("compressed", compressed, errors)
     if ctx.config.offline.decay:  # O4-09: multi-resolution jobs for cold groups; off by default
-        from memspine.derive.pipeline.stages.decay import multires
+        from memspine.derive.pipeline.stages.upkeep.decay import multires
 
         stats.update(await multires(ctx))
     return stats

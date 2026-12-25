@@ -16,8 +16,8 @@ import pytest
 
 from memspine import Engine
 from memspine.config import constants
-from memspine.derive.pipeline.stages.consolidate import consolidate
-from memspine.derive.pipeline.stages.extract_graph import extract_graph
+from memspine.derive.pipeline.stages.knowledge.consolidate import consolidate
+from memspine.derive.pipeline.stages.knowledge.extract_graph import extract_graph
 from memspine.memories.semantic.write_pipeline import EDGE_CHANNEL, GraphWritePipeline
 from memspine.prompts.models import ExtractedEdge
 from memspine.store.events import EventKind

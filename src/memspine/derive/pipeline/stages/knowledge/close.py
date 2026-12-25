@@ -41,8 +41,8 @@ from memspine.derive.pipeline.stages.context import (
     live_records,
 )
 from memspine.derive.pipeline.stages.index import stage_marker
-from memspine.derive.pipeline.stages.profile_card import apply_session_ops
 from memspine.derive.pipeline.stages.session_stage import _live_members
+from memspine.derive.pipeline.stages.wisdom.profile_card import apply_session_ops
 from memspine.memories.episodic.lifecycle import session_of
 from memspine.observability import tap
 from memspine.schemas.steps.shared import Turn

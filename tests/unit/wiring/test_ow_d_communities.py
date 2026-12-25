@@ -8,8 +8,8 @@ import pytest
 
 from memspine import Engine
 from memspine.config.schema.observability import TapConfig
-from memspine.derive.pipeline.stages.communities import reorganize
-from memspine.derive.pipeline.stages.entity_summaries import summarize_entities
+from memspine.derive.pipeline.stages.knowledge.communities import reorganize
+from memspine.derive.pipeline.stages.knowledge.entity_summaries import summarize_entities
 from memspine.observability import tap
 from memspine.store import lineage as lineage_store
 from memspine.store.records import MemoryRecord, RecordStatus

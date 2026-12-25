@@ -142,7 +142,7 @@ async def test_read_cache_key_scope_v2(on: Engine, off: Engine) -> None:
 
 
 def test_graph_edge_key_scoped() -> None:
-    from memspine.derive.pipeline.stages import extract_graph as eg
+    from memspine.derive.pipeline.stages.knowledge import extract_graph as eg
     from memspine.prompts.models import ExtractedEdge
 
     edge = ExtractedEdge(src_entity="a", rel="knows", dst_entity="b", fact="a knows b")

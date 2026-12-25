@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from memspine.derive.pipeline.stages.extract_graph import _edge_key
+from memspine.derive.pipeline.stages.knowledge.extract_graph import _edge_key
 from memspine.prompts.models import ExtractedEdge
 
 

@@ -11,7 +11,7 @@ import pytest
 from memspine import Engine
 from memspine.derive.information.envelope.compile import CompileContext, WindowLine, compile_items
 from memspine.derive.knowledge.fact_policy import FactPurpose, is_evidence_fact
-from memspine.derive.pipeline.stages.edge_compiler import (
+from memspine.derive.pipeline.stages.knowledge.edge_compiler import (
     COMPILED,
     EdgeCompiler,
     compile_graph_edges,
@@ -140,7 +140,7 @@ def test_claim_axes_compile_onto_edges() -> None:
     by_record: dict[str, list[Any]] = {}
     for edge in compiled.delta.edges:
         by_record.setdefault(edge.record_id, []).append(edge)
-    from memspine.derive.pipeline.stages.edge_compiler import edge_qualifiers_for
+    from memspine.derive.pipeline.stages.knowledge.edge_compiler import edge_qualifiers_for
 
     def quals(rec: MemoryRecord) -> list[Any]:
         found = [

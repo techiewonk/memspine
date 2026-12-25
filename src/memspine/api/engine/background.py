@@ -139,7 +139,7 @@ class BackgroundPart(EngineState):
 
     async def _profile_card_entry_count(self, namespace: str) -> int:
         """Read the derived card inventory without coupling read to derive."""
-        from memspine.derive.pipeline.stages.profile_card import read_latest_card
+        from memspine.derive.pipeline.stages.wisdom.profile_card import read_latest_card
 
         card = await read_latest_card(self._require_started(), namespace)
         return len(card.entries) if card is not None else 0

@@ -14,7 +14,7 @@ import pytest
 from memspine.clients.sqlite import SQLiteClient, SQLiteSpec
 from memspine.config.loader import load_config
 from memspine.derive.pipeline.stages.context import PipelineContext
-from memspine.derive.pipeline.stages.watches import check_watches
+from memspine.derive.pipeline.stages.upkeep.watches import check_watches
 from memspine.memories.prospective.watches import make_watch_record
 from memspine.services.storage.projector import RecordProjector
 from memspine.services.storage.sqlite.engine import SQLiteStorage

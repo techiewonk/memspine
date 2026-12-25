@@ -11,10 +11,10 @@ import pytest
 
 from memspine import Engine
 from memspine.config.schema import OfflineConfig
-from memspine.derive.pipeline.stages import histories as histories_mod
-from memspine.derive.pipeline.stages import reconcile as reconcile_mod
 from memspine.derive.pipeline.stages.envelope_adapter import is_fact, to_envelope
-from memspine.derive.pipeline.stages.histories import build_value_history
+from memspine.derive.pipeline.stages.knowledge import histories as histories_mod
+from memspine.derive.pipeline.stages.knowledge import reconcile as reconcile_mod
+from memspine.derive.pipeline.stages.knowledge.histories import build_value_history
 from memspine.store.records import MemoryRecord, RecordStatus
 from memspine.workers.schedule import HISTORIES_STAGE, RECONCILE_STAGE, SLEEP_CYCLE_ORDER
 

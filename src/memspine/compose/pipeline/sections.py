@@ -20,11 +20,11 @@ from memspine.core.escaping import escape_markers
 from memspine.core.event_date import happened_of
 from memspine.core.profile_pack import pack_profile, render_packed_profile
 from memspine.core.read_filters import active_date_filter
-from memspine.derive.pipeline.stages.entity_summaries import (
+from memspine.derive.pipeline.stages.knowledge.entity_summaries import (
     entity_summary_name,
     entity_summary_node,
 )
-from memspine.derive.pipeline.stages.profile_card import (
+from memspine.derive.pipeline.stages.wisdom.profile_card import (
     PROFILE_CARD_HEADER_MARKER,
     PROFILE_CARD_HEADER_TAG,
     card_entry_line,
@@ -32,7 +32,7 @@ from memspine.derive.pipeline.stages.profile_card import (
     read_latest_card,
     render_card_header,
 )
-from memspine.derive.pipeline.stages.standing import standing_block
+from memspine.derive.pipeline.stages.wisdom.standing import standing_block
 from memspine.exceptions import StorageError
 from memspine.models.encoders.query.perspective import Subject, record_view
 from memspine.models.encoders.query.shape import (

@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 
 from memspine import Engine
-from memspine.derive.pipeline.stages.consolidate import consolidate
+from memspine.derive.pipeline.stages.knowledge.consolidate import consolidate
 from memspine.store.events import EventKind, MemoryEvent
 from memspine.store.records import MemoryRecord, RecordStatus
 

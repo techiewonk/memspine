@@ -10,7 +10,7 @@ from typing import Any
 
 from memspine import Engine
 from memspine.derive.information.extract.topics import GlinerTopicTagger
-from memspine.derive.pipeline.stages.edge_compiler import (
+from memspine.derive.pipeline.stages.knowledge.edge_compiler import (
     compile_graph_edges,
     requalify_namespace,
 )

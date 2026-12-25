@@ -16,7 +16,7 @@ import pytest
 
 from memspine import Engine
 from memspine.config import constants
-from memspine.derive.pipeline.stages.extract_graph import extract_graph
+from memspine.derive.pipeline.stages.knowledge.extract_graph import extract_graph
 from memspine.prompts.models import ExtractedEdge
 from memspine.store.records import MemoryRecord, RecordStatus
 

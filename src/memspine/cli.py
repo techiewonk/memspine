@@ -381,7 +381,7 @@ def graph_requalify_cmd(
     import asyncio
 
     from memspine import Engine
-    from memspine.derive.pipeline.stages.edge_compiler import requalify_namespace
+    from memspine.derive.pipeline.stages.knowledge.edge_compiler import requalify_namespace
 
     async def _inner() -> dict[str, object]:
         overrides: dict[str, Any] = {"model": {"embedding": {"provider": "hash"}}}

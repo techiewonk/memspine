@@ -14,8 +14,11 @@ from test_graph_leg_off_golden import T0, seed
 
 from memspine import Engine
 from memspine.config import constants
-from memspine.derive.pipeline.stages.entity_summaries import entity_summary_name, summarize_entities
 from memspine.derive.pipeline.stages.index import ENTITY_SUMMARIZED_MARKER, SessionIndex
+from memspine.derive.pipeline.stages.knowledge.entity_summaries import (
+    entity_summary_name,
+    summarize_entities,
+)
 from memspine.derive.pipeline.stages.table import PIPELINES
 from memspine.store.records import MemoryRecord, RecordStatus
 from memspine.trust.pipeline.erasure_state import visible_id
@@ -318,7 +321,7 @@ async def test_about_block_off_by_default() -> None:
 
 
 async def test_summaries_are_not_extract_graph_sources() -> None:
-    from memspine.derive.pipeline.stages.extract_graph import extract_graph
+    from memspine.derive.pipeline.stages.knowledge.extract_graph import extract_graph
     from memspine.prompts.models import ExtractedEdge
 
     eng = _engine()

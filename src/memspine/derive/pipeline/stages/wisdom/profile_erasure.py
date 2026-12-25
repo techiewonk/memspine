@@ -21,7 +21,7 @@ from typing import Any
 
 from memspine.config.constants import PROFILE_CARD_MARKER
 from memspine.derive.pipeline.stages.index import SessionIndex
-from memspine.derive.pipeline.stages.profile_card import card_from_dict, card_to_dict
+from memspine.derive.pipeline.stages.wisdom.profile_card import card_from_dict, card_to_dict
 from memspine.derive.wisdom.profile import ChangedGroup, invalidate
 from memspine.observability import tap
 from memspine.store.events import EventKind, EventLogMode, MemoryEvent

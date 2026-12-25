@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from memspine import Engine
-from memspine.derive.pipeline.stages.extract_graph import extract_graph
+from memspine.derive.pipeline.stages.knowledge.extract_graph import extract_graph
 from memspine.prompts.models import ExtractedEdge
 
 T0 = datetime(2023, 5, 1, tzinfo=UTC)

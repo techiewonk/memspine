@@ -12,7 +12,7 @@ import pytest
 
 from memspine import Engine
 from memspine.derive.pipeline import advisory
-from memspine.derive.pipeline.stages.watches import check_watches
+from memspine.derive.pipeline.stages.upkeep.watches import check_watches
 from memspine.exceptions import MemspineError
 from memspine.memories.procedural.skills import make_skill_record
 from memspine.observability import tap

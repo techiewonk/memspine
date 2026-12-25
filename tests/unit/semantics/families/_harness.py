@@ -42,8 +42,8 @@ from memspine.derive.information.extract.non_generative_facts import (
     GroundedFactCandidate,
     compile_grounded_facts,
 )
-from memspine.derive.pipeline.stages import edge_compiler as edge_compiler_module
-from memspine.derive.pipeline.stages.edge_compiler import (
+from memspine.derive.pipeline.stages.knowledge import edge_compiler as edge_compiler_module
+from memspine.derive.pipeline.stages.knowledge.edge_compiler import (
     COMPILED,
     EdgeCompiler,
     compile_graph_edges,

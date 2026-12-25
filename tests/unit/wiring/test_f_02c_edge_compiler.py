@@ -9,7 +9,7 @@ import pytest
 from memspine import Engine
 from memspine.config.schema import GraphConfig
 from memspine.config.schema.observability import TapConfig
-from memspine.derive.pipeline.stages.edge_compiler import (
+from memspine.derive.pipeline.stages.knowledge.edge_compiler import (
     COMPILED,
     EdgeCompiler,
     LinkProjection,
@@ -260,7 +260,7 @@ async def test_stage_retires_edges_of_a_record_that_is_no_longer_an_assertion(mo
             return None
 
         monkeypatch.setattr(
-            "memspine.derive.pipeline.stages.edge_compiler.retract_after_forget", _noop
+            "memspine.derive.pipeline.stages.knowledge.edge_compiler.retract_after_forget", _noop
         )
         await eng.forget(rec.record_id, namespace=NS)
         mine = lambda: [

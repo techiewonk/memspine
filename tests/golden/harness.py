@@ -44,13 +44,13 @@ _CLOCK_MODULES = (
     "memspine.memories.prospective.operations",
     "memspine.memories.working.operations",
     "memspine.derive.pipeline.integrate",
-    "memspine.derive.pipeline.stages.decay",
-    "memspine.derive.pipeline.stages.consolidate",
-    "memspine.derive.pipeline.stages.entity_summaries",
-    "memspine.derive.pipeline.stages.maintenance",
-    "memspine.derive.pipeline.stages.mining",
-    "memspine.derive.pipeline.stages.retention",
-    "memspine.derive.pipeline.stages.watches",
+    "memspine.derive.pipeline.stages.upkeep.decay",
+    "memspine.derive.pipeline.stages.knowledge.consolidate",
+    "memspine.derive.pipeline.stages.knowledge.entity_summaries",
+    "memspine.derive.pipeline.stages.upkeep.maintenance",
+    "memspine.derive.pipeline.stages.information.mining",
+    "memspine.derive.pipeline.stages.upkeep.retention",
+    "memspine.derive.pipeline.stages.upkeep.watches",
 )
 
 

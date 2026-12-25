@@ -16,7 +16,7 @@ import pytest
 
 from memspine import Engine
 from memspine.config.schema import MemspineConfig
-from memspine.derive.pipeline.stages import profile_card
+from memspine.derive.pipeline.stages.wisdom import profile_card
 from memspine.derive.wisdom.profile import ProfileCard
 from memspine.services.llm.base import LLMRouter
 from memspine.store import lineage as lineage_store

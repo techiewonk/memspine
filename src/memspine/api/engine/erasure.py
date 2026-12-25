@@ -200,7 +200,7 @@ class ErasurePart(EngineState):
 
     async def _retract_compiled_edges(self, namespace: str, record_ids: Sequence[str]) -> None:
         """F-02c (``graph.edge_compiler``): compiled graph edges of erased records go."""
-        from memspine.derive.pipeline.stages.edge_compiler import retract_after_forget
+        from memspine.derive.pipeline.stages.knowledge.edge_compiler import retract_after_forget
 
         await retract_after_forget(self, namespace, record_ids)
 
@@ -217,7 +217,7 @@ class ErasurePart(EngineState):
         older card markers in the log. Lock held by the forget flow."""
         if not self._config().offline.profile_card:
             return
-        from memspine.derive.pipeline.stages.profile_erasure import scrub_profile_cards
+        from memspine.derive.pipeline.stages.wisdom.profile_erasure import scrub_profile_cards
 
         await scrub_profile_cards(self, namespace, record_ids, hard, storage=storage)
 

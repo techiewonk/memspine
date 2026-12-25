@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from memspine.core.policies.consolidation import ConsolidationPolicy
 from memspine.derive.pipeline.stages.context import PipelineContext, _policy_options
-from memspine.derive.pipeline.stages.profile_card import profile_sleep
 from memspine.derive.pipeline.stages.session_stage import _run_session_stage
+from memspine.derive.pipeline.stages.wisdom.profile_card import profile_sleep
 from memspine.store.records import MemoryRecord
 
 

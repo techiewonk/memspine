@@ -29,9 +29,9 @@ from typing import Any
 
 from memspine.config import constants
 from memspine.core.policies.consolidation import extractive_summary
-from memspine.derive.pipeline.stages.consolidate import _render_members
 from memspine.derive.pipeline.stages.context import PipelineContext
-from memspine.derive.pipeline.stages.mining import _mining_transcript
+from memspine.derive.pipeline.stages.information.mining import _mining_transcript
+from memspine.derive.pipeline.stages.knowledge.consolidate import _render_members
 from memspine.derive.pipeline.stages.offline_door import SUMMARY_CHANNELS
 from memspine.derive.write import write_derived
 from memspine.exceptions import MemspineError
@@ -95,7 +95,7 @@ async def erasure_rederive(ctx: PipelineContext) -> dict[str, object]:
             continue
         totals[outcome] += 1
     if ctx.config.offline.profile_card:
-        from memspine.derive.pipeline.stages.profile_card import profile_sleep
+        from memspine.derive.pipeline.stages.wisdom.profile_card import profile_sleep
 
         expired = (await profile_sleep(ctx)).get("expired")
         totals["profile_cards"] = expired if isinstance(expired, int) else 0

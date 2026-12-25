@@ -11,7 +11,7 @@ import pytest
 import memspine
 from memspine import Engine
 from memspine.compose.pack import AssembledContext
-from memspine.derive.pipeline.stages.edge_compiler import compile_graph_edges
+from memspine.derive.pipeline.stages.knowledge.edge_compiler import compile_graph_edges
 from memspine.read.pipeline import request as read_request
 from memspine.read.pipeline import router as read_router
 from memspine.read.pipeline.state import _FOCAL_ENTITY, ReadResult

@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from memspine import Engine
-from memspine.derive.pipeline.stages.extract_graph import extract_graph
 from memspine.derive.pipeline.stages.index import GRAPH_EXTRACTED_MARKER
+from memspine.derive.pipeline.stages.knowledge.extract_graph import extract_graph
 from memspine.prompts.models import ExtractedEdge
 from memspine.store.events import EventKind
 

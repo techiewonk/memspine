@@ -15,7 +15,7 @@ import pytest
 
 from memspine.clients.sqlite import SQLiteClient, SQLiteSpec
 from memspine.derive.pipeline.stages.context import PipelineContext
-from memspine.derive.pipeline.stages.extract_graph import extract_graph
+from memspine.derive.pipeline.stages.knowledge.extract_graph import extract_graph
 from memspine.memories.associative.projector import GraphProjector
 from memspine.prompts.models import ExtractedEdge
 from memspine.services.graph.sql_adjacency import SqlAdjacencyGraph

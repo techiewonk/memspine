@@ -12,8 +12,12 @@ from memspine import Engine
 from memspine.config.schema import MemspineConfig, OfflineConfig, ReadConfig
 from memspine.config.schema.observability import TapConfig
 from memspine.derive.pipeline.stages.offline_common import fact_envelope
-from memspine.derive.pipeline.stages.patterns import render_observation
-from memspine.derive.pipeline.stages.standing import HIT_LOG, answer_from_record, standing_block
+from memspine.derive.pipeline.stages.wisdom.patterns import render_observation
+from memspine.derive.pipeline.stages.wisdom.standing import (
+    HIT_LOG,
+    answer_from_record,
+    standing_block,
+)
 from memspine.observability import tap
 from memspine.store.records import MemoryRecord, RecordStatus
 from memspine.workers.schedule import SLEEP_CYCLE_ORDER

@@ -14,7 +14,7 @@ from memspine.derive.information.envelope.items import ItemsOutcome
 from memspine.derive.knowledge.integration_stage import deposit_attribute as integration_attribute
 from memspine.derive.knowledge.integration_stage import deposit_tags as integration_deposit_tags
 from memspine.derive.pipeline.stages.context import WindowEdgeBatch
-from memspine.derive.pipeline.stages.mining import _fact_date
+from memspine.derive.pipeline.stages.information.mining import _fact_date
 from memspine.observability import inspect as insp
 from memspine.observability import tap
 from memspine.observability.logging import get_logger

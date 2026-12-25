@@ -14,8 +14,8 @@ from typing import Any
 import pytest
 
 from memspine import Engine
-from memspine.derive.pipeline.stages.extract_graph import extract_graph, resolve_mode
 from memspine.derive.pipeline.stages.index import ENTITY_RESOLVED_MARKER, SessionIndex
+from memspine.derive.pipeline.stages.knowledge.extract_graph import extract_graph, resolve_mode
 from memspine.exceptions import ConfigError
 from memspine.memories.associative.resolution import (
     EntityResolver,

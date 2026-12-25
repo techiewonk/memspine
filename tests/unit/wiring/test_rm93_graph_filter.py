@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from memspine import Engine
-from memspine.derive.pipeline.stages.edge_compiler import compile_graph_edges
+from memspine.derive.pipeline.stages.knowledge.edge_compiler import compile_graph_edges
 from memspine.observability import tap
 from memspine.read.pipeline import legs as pipeline_legs
 from memspine.read.pipeline import request as read_request

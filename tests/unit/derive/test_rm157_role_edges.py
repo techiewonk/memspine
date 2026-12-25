@@ -14,7 +14,7 @@ from memspine.derive.information.extract.non_generative_facts import (
     GroundedFactCandidate,
     compile_grounded_facts,
 )
-from memspine.derive.pipeline.stages.edge_compiler import (
+from memspine.derive.pipeline.stages.knowledge.edge_compiler import (
     ROLE_PREFIX,
     ROLE_SKIP_REASONS,
     EdgeCompiler,

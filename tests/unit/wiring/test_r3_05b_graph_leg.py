@@ -12,7 +12,7 @@ import pytest
 
 from memspine import Engine
 from memspine.config.schema import ReadConfig
-from memspine.derive.pipeline.stages.edge_compiler import compile_graph_edges
+from memspine.derive.pipeline.stages.knowledge.edge_compiler import compile_graph_edges
 from memspine.read import legs as lib
 from memspine.read.legs import core as legs_core
 from memspine.read.legs import graph as legs_graph

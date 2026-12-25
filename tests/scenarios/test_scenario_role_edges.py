@@ -41,7 +41,7 @@ from scenario_harness import (
 )
 from scenario_harness import boot as _boot
 
-from memspine.derive.pipeline.stages.edge_compiler import compile_graph_edges
+from memspine.derive.pipeline.stages.knowledge.edge_compiler import compile_graph_edges
 from memspine.observability import tap
 from memspine.services.graph.qualifiers import EdgeQualifiers, QualifierFilter, edge_qualifiers
 

@@ -9,7 +9,7 @@ from memspine.core.escaping import escape_markers
 from memspine.core.event_date import happened_of, label_start, normalise_label
 from memspine.core.policies.consolidation import ConsolidationPolicy
 from memspine.derive.pipeline.stages.context import PipelineContext, _policy_options, live_records
-from memspine.derive.pipeline.stages.mining import _fact_date
+from memspine.derive.pipeline.stages.information.mining import _fact_date
 from memspine.derive.pipeline.stages.session_stage import _run_session_stage
 from memspine.models.encoders.query.shape import content_words
 from memspine.prompts.models import ExtractedFact

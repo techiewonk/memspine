@@ -8,7 +8,10 @@ filterable edge qualifiers (ADR-094 amendment 2026-11-02, RM-157)."""
 from __future__ import annotations
 
 from families._harness import NS, Claim, Door, Fact, FamilyContract, text
-from memspine.derive.pipeline.stages.edge_compiler import EdgeCompiler, edge_qualifiers_for
+from memspine.derive.pipeline.stages.knowledge.edge_compiler import (
+    EdgeCompiler,
+    edge_qualifiers_for,
+)
 from memspine.semantics import SemanticRegistry
 from memspine.semantics.modes import PARTICIPATION_MODES, TRANSPORT_MODES
 from memspine.services.graph.qualifiers import EdgeQualifiers, QualifierFilter

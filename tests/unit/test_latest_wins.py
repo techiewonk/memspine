@@ -10,7 +10,7 @@ from typing import Any
 from memspine import Engine
 from memspine.config.schema import ReadConfig
 from memspine.core.latest_wins import apply_latest_wins, mark_latest
-from memspine.derive.pipeline.stages.extract_graph import extract_graph
+from memspine.derive.pipeline.stages.knowledge.extract_graph import extract_graph
 from memspine.prompts.models import ExtractedEdge
 from memspine.store.records import MemoryRecord, SourceInfo
 

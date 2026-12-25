@@ -17,7 +17,7 @@ from memspine.derive.pipeline.stages.context import (
     SummarizeEntities,
     SummarizeIncremental,
 )
-from memspine.derive.pipeline.stages.extract_graph import resolve_mode
+from memspine.derive.pipeline.stages.knowledge.extract_graph import resolve_mode
 from memspine.exceptions import ConfigError
 from memspine.memories.associative.resolution import ResolveBatch
 from memspine.memories.semantic.write_pipeline import EdgeContext, ExtractEdges, extraction_rounds

@@ -25,7 +25,7 @@ from memspine.core.claim_classification import (
 )
 from memspine.core.dedupe import dedupe_scored
 from memspine.core.read_filters import active_record_scope
-from memspine.derive.pipeline.stages.profile_card import PROFILE_CARD_HEADER_TAG
+from memspine.derive.pipeline.stages.wisdom.profile_card import PROFILE_CARD_HEADER_TAG
 from memspine.memories.procedural.lessons import render_lesson
 from memspine.memories.procedural.task_state import TaskState, render_task_state
 from memspine.models.encoders.query.shape import (

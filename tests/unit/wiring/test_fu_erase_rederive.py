@@ -21,7 +21,7 @@ import pytest
 
 from memspine import Engine
 from memspine.config.schema import PrivacyConfig
-from memspine.derive.pipeline.stages import erasure_rederive as stage
+from memspine.derive.pipeline.stages.upkeep import erasure_rederive as stage
 from memspine.derive.write import write_derived
 from memspine.exceptions import ConfigError
 from memspine.prompts.models import ExtractedFact

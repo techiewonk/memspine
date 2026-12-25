@@ -9,8 +9,8 @@ import pytest
 
 from memspine import Engine
 from memspine.config.schema.observability import TapConfig
-from memspine.derive.pipeline.stages import decay
-from memspine.derive.pipeline.stages.maintenance import compress, decay_sweep
+from memspine.derive.pipeline.stages.upkeep import decay
+from memspine.derive.pipeline.stages.upkeep.maintenance import compress, decay_sweep
 from memspine.observability import tap
 from memspine.store import lineage as lineage_store
 from memspine.store.events import EventKind

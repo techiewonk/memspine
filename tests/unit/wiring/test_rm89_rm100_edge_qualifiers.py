@@ -12,7 +12,7 @@ import yaml
 from typer.testing import CliRunner
 
 from memspine import Engine
-from memspine.derive.pipeline.stages.edge_compiler import (
+from memspine.derive.pipeline.stages.knowledge.edge_compiler import (
     COMPILED,
     EdgeCompiler,
     compile_graph_edges,

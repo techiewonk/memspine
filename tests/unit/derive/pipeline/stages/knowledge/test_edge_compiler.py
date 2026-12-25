@@ -1,4 +1,4 @@
-"""``memspine.derive.pipeline.stages.edge_compiler``: the pure public helpers.
+"""``memspine.derive.pipeline.stages.knowledge.edge_compiler``: the pure public helpers.
 
 The compile/project/retract wiring lives in ``tests/unit/wiring/test_f_02c_edge_compiler.py`` and
 ``tests/unit/wiring/test_rm89_rm100_edge_qualifiers.py``."""
@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from memspine.derive.knowledge.edges import GraphDelta, GraphEdge
-from memspine.derive.pipeline.stages.edge_compiler import (
+from memspine.derive.pipeline.stages.knowledge.edge_compiler import (
     CompiledEdges,
     ProjectionStats,
     attach_lineage,

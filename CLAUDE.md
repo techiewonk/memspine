@@ -23,7 +23,7 @@ Use **docs/PROVIDER_TODO.md** for all current task IDs, statuses, completed work
 ## Golden rules (do not violate without an ADR)
 
 - **Event-sourced core.** An append-only `memory_events` log is the source of truth. Vector/graph/FTS/cache are **rebuildable projectors** — never a second source of truth.
-- **Anti-lock-in (D-17).** Background pipelines are plain, idempotent step functions under `derive/pipeline/stages/`, registered by name in `derive/pipeline/stages/table.py`. Runners (inline/Temporal+Resonate/taskiq) *decorate* them — no runner imports inside pipeline code.
+- **Anti-lock-in (D-17).** Background pipelines are plain, idempotent step functions under `derive/pipeline/stages/{information,knowledge,wisdom,upkeep}/` (the pure rules they run live in `derive/{information,knowledge,wisdom}/`), registered by name in `derive/pipeline/stages/table.py`. Runners (inline/Temporal+Resonate/taskiq) *decorate* them — no runner imports inside pipeline code.
 - **Ports & adapters (D-22/M14).** Engine/memories/policies talk only to `services/*` capability ports. `clients/*` own connections; services never open a connection.
 - **Slim core (D-03).** Zero heavy deps in core. Everything optional lives behind a `pip install memspine[extra]`. `torch`/`transformers` never enter core.
 - **Run the test suite in chunks on low-memory machines** (a single-process run can die silently, exit 127). DeepEval is no longer a dependency; pass `-p no:deepeval` only while an old `.venv` still has it installed (its plugin hides pytest's summary).
