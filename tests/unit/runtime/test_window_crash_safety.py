@@ -34,7 +34,8 @@ from memspine.schemas.durable.ingestion import AnnotationBatch
 from memspine.services.llm.base import LLMRouter
 from memspine.services.storage.outbox_tables import outbox_effect
 from memspine.store.records import MemoryRecord, SourceInfo
-from memspine.workers.windows import WINDOW_STAGE, WindowPipeline, _Job
+from memspine.workers.windows import WINDOW_STAGE, WindowPipeline
+from memspine.workers.windows.types import _Job
 
 T0 = datetime(2024, 3, 2, 10, tzinfo=UTC)
 TEXTS = ("I adopted a greyhound named Juno.", "Juno loves the beach.")

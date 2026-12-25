@@ -763,7 +763,7 @@ class WindowEpisode(BaseModel):
 class WindowPayload(BaseModel):
     """W1: the reply of one ``window_extract`` call. Every section is kept as the model wrote
     it (``Any``) so a malformed section cannot invalidate the others: each section is
-    validated on its own afterwards (``workers/windows.py``), and fails closed alone."""
+    validated on its own afterwards (``workers/windows/``), and fails closed alone."""
 
     model_config = {"extra": "ignore"}
 

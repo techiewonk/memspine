@@ -21,7 +21,7 @@ Written: ``verdict`` (:class:`IntegrationVerdict`: ``op`` append / supersede / m
 defer_kc, ``rung``, ``hint``) and ``extras["integrate_target"]`` (record id the verdict acts on, if any),
 ``extras["integrate_outcome"]`` (the library outcome, e.g. ``retire``).
 
-Deposit (``workers/windows.py:_store_envelopes`` -> :func:`deposit_tags`): the verdict becomes record tags.
+Deposit (``workers/windows/deposit.py:_store_envelopes`` -> :func:`deposit_tags`): the verdict becomes record tags.
 ``integ:<op>``; ``integ:coexist`` / ``integ:contest`` make the conflict policy ADD instead of superseding
 (rung ``W2-10_integration``); ``disputed`` marks a contest; ``retract`` makes a bound negation retire the
 value (the existing R2' rung); supersede and defer_kc leave the old behaviour (a newer value supersedes

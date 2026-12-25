@@ -1473,7 +1473,7 @@ class StudioAPI:
         from types import SimpleNamespace
 
         from memspine.observability import tap
-        from memspine.workers import windows as W
+        from memspine.workers.windows.types import _Job
 
         s = self.session
         members = next(
@@ -1507,7 +1507,7 @@ class StudioAPI:
         if not records:
             raise StudioError("the window's records are gone from the store")
         scratch = type(s.sink)()
-        job = W._Job(
+        job = _Job(
             namespace=self.item,
             window=SimpleNamespace(
                 session=members.get("session"),

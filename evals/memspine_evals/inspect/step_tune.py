@@ -717,7 +717,7 @@ class TuneMixin:
         from types import SimpleNamespace
 
         from memspine.observability import tap
-        from memspine.workers import windows as W
+        from memspine.workers.windows.types import _Job
 
         members = next(
             (
@@ -753,7 +753,7 @@ class TuneMixin:
             self.w("the window's records are gone from the store")
             return
         scratch = type(self.sink)()
-        job = W._Job(
+        job = _Job(
             namespace=self.item,
             window=SimpleNamespace(
                 session=members.get("session"),

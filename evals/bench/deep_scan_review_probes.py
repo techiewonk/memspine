@@ -41,8 +41,8 @@ async def queue_probe():
         pass
 
     persist = method(
-        "src/memspine/workers/windows.py",
-        "WindowPipeline",
+        "src/memspine/workers/windows/queue.py",
+        "QueuePart",
         "_persist_staged",
         {
             "BackpressureRejected": BackpressureRejected,

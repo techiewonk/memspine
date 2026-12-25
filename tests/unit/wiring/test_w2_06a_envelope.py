@@ -39,7 +39,8 @@ from memspine.prompts.structured import (
 )
 from memspine.schemas.durable import OwnerScope
 from memspine.services.llm.base import LLMRouter
-from memspine.workers.windows import _Job, build_transcript
+from memspine.workers.windows import build_transcript
+from memspine.workers.windows.types import _Job
 
 LINE = re.compile(r"^\[(\d+)\] \[[\d-]+\] (.+)$", re.M)
 NOW = datetime(2023, 6, 1, 12, 0, tzinfo=UTC)

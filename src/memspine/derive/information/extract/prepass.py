@@ -7,7 +7,7 @@ numbers, known aliases seen, and a ``nothing_extractable`` signal. Three uses:
 1. **Prompt context** (KNOWN / NEW). ``Hints.prompt_lines()`` renders them; W2-06b's
    ``derive.PromptContextBuilder`` takes the lines with one call (see ``docs/v2/areas/models.md``
    P-23): ``context.hints = prepass_hints(records, ...).prompt_lines()``.
-2. **Skip.** ``WindowPipeline`` (``workers/windows.py``) skips the extraction call of a window whose
+2. **Skip.** ``WindowPipeline`` (``workers/windows/``) skips the extraction call of a window whose
    hints say ``nothing_extractable`` (greetings, filler) and counts it (``windows_prepass_skipped``).
 3. **Cross-check.** :func:`prepass_stage` is an envelope stage at order 500. It only flags: an
    envelope whose proper-name entity the pre-pass never saw gets ``extras["prepass_unseen"]`` and a

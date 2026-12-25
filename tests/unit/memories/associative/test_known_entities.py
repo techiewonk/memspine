@@ -31,7 +31,7 @@ from memspine.memories.associative.known_entities import (
 from memspine.services.storage.entity_projection_memory import MemoryEntityIndexProjection
 from memspine.store.events import EventKind, MemoryEvent
 from memspine.store.records import MemoryRecord
-from memspine.workers.windows import _known_batch_horizon
+from memspine.workers.windows.sources import _known_batch_horizon
 
 ON = EntityPolicy.from_policy(True)
 
