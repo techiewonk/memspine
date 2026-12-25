@@ -86,15 +86,15 @@ async def test_verify_is_clean_only_once_every_field_is_gone(
                 changed |= content_only(item, record_id)
         return changed
 
-    from memspine.services.storage import sql_base
+    from memspine.services.storage.sql_base import erasure as sql_erasure
 
-    monkeypatch.setattr(sql_base, "redact_record", content_only)
+    monkeypatch.setattr(sql_erasure, "redact_record", content_only)
     await engine.forget(record.record_id, namespace="a", hard=True)
     report = await engine.verify_forget(record.record_id, namespace="a")
     assert report["clean"] is False
     assert {"entity", "attribute", "content_fingerprint"} <= set(report["log_retained_fields"])
 
-    monkeypatch.setattr(sql_base, "redact_record", erasure.redact_record)
+    monkeypatch.setattr(sql_erasure, "redact_record", erasure.redact_record)
     await engine.forget(record.record_id, namespace="a", hard=True)  # idempotent retry
     report = await engine.verify_forget(record.record_id, namespace="a")
     assert report["clean"] is True

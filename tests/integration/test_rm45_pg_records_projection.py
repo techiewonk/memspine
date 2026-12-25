@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-import memspine.services.storage.sql_base as sql_base
+import memspine.services.storage.sql_base.records as sql_records
 from memspine.clients.postgres import PostgresClient, PostgresSpec
 from memspine.exceptions import RebuildUnavailableError, StorageError
 from memspine.schemas.durable.common import OwnerScope
@@ -561,7 +561,7 @@ def test_native_postgres_first_erasure_claims_unknown_id(
 async def _native_visibility_case(target: _Target, monkeypatch: pytest.MonkeyPatch) -> None:
     group = ClaimGroup("a", "tenant", "owner", "person", (), "subject", "born_in", "digest", 1, ())
     key = group_key(group)
-    monkeypatch.setattr(sql_base, "record_group_of", lambda record: group)
+    monkeypatch.setattr(sql_records, "record_group_of", lambda record: group)
     clients = [PostgresClient(PostgresSpec(target.url, connect_timeout_s=3)) for _ in range(2)]
     stores = [PostgresStorage(client) for client in clients]
     try:
@@ -637,7 +637,7 @@ def test_native_postgres_claim_snapshot_honors_peer_erasure(
 async def _untyped_fact_case(target: _Target, monkeypatch: pytest.MonkeyPatch) -> None:
     group = ClaimGroup("a", "tenant", "owner", "person", (), "subject", "city", "digest", 1, ())
     monkeypatch.setattr(
-        sql_base, "record_group_of", lambda record: group if record.record_id == "typed" else None
+        sql_records, "record_group_of", lambda record: group if record.record_id == "typed" else None
     )
     clients = [PostgresClient(PostgresSpec(target.url, connect_timeout_s=3)) for _ in range(2)]
     stores = [PostgresStorage(client) for client in clients]

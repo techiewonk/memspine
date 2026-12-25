@@ -1170,11 +1170,11 @@ async def test_native_pin_refuses_inconsistent_complete_link_set(
 def test_mongo_pin_append_uses_projection_write_guard_before_snapshot_reads() -> None:
     """Local transaction-shape control; a native write-skew race remains required."""
     root = Path(__file__).resolve().parents[3]
-    module = ast.parse((root / "src/memspine/services/storage/mongodb.py").read_text())
+    module = ast.parse((root / "src/memspine/services/storage/mongodb/appending.py").read_text())
     storage = next(
         node
         for node in module.body
-        if isinstance(node, ast.ClassDef) and node.name == "MongoRecordsStore"
+        if isinstance(node, ast.ClassDef) and node.name == "AppendPart"
     )
     append = next(
         node

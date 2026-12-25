@@ -1078,7 +1078,7 @@ def source_state() -> dict[str, Any]:
                 ROOT / "src/memspine/services/lexical/opensearch.py",
                 ROOT / "src/memspine/services/lexical/weaviate_store.py",
                 ROOT / "src/memspine/services/vector/weaviate_store.py",
-                ROOT / "src/memspine/services/storage/mongodb.py",
+                *sorted((ROOT / "src/memspine/services/storage/mongodb").glob("*.py")),
                 ROOT / "src/memspine/services/storage/postgres/engine.py",
             )
         },

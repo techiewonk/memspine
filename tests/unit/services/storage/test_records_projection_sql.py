@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-import memspine.services.storage.sql_base as sql_base
+import memspine.services.storage.sql_base.records as sql_records
 from memspine.clients.sqlite import SQLiteClient, SQLiteSpec
 from memspine.exceptions import RebuildUnavailableError, StorageError
 from memspine.schemas.durable.common import OwnerScope
@@ -384,7 +384,7 @@ async def test_indexed_group_pages_and_id_only_membership(
 ) -> None:
     group = ClaimGroup("a", "tenant", "owner", "person", (), "subject", "born_in", "digest", 1, ())
     key = group_key(group)
-    monkeypatch.setattr(sql_base, "record_group_of", lambda record: group)
+    monkeypatch.setattr(sql_records, "record_group_of", lambda record: group)
     marker = await storage.append_event(MemoryEvent(kind=EventKind.MARKER, namespace="a"))
     assert marker.seq is not None
 
@@ -443,7 +443,7 @@ async def test_complete_indexed_group_snapshot_exceeds_page_size(
 ) -> None:
     group = ClaimGroup("a", "tenant", "owner", "person", (), "subject", "born_in", "digest", 1, ())
     key = group_key(group)
-    monkeypatch.setattr(sql_base, "record_group_of", lambda record: group)
+    monkeypatch.setattr(sql_records, "record_group_of", lambda record: group)
     marker = await storage.append_event(MemoryEvent(kind=EventKind.MARKER, namespace="a"))
     assert marker.seq is not None
 
@@ -463,7 +463,9 @@ async def test_active_untyped_fact_uses_indexed_selector_amid_typed_fact(
 ) -> None:
     group = ClaimGroup("a", "tenant", "owner", "person", (), "subject", "city", "digest", 1, ())
     monkeypatch.setattr(
-        sql_base, "record_group_of", lambda record: group if record.record_id == "typed" else None
+        sql_records,
+        "record_group_of",
+        lambda record: group if record.record_id == "typed" else None,
     )
     now = datetime.now(UTC)
     base = _record().model_copy(update={"entity": "person", "attribute": "city"})
@@ -494,7 +496,7 @@ async def test_peer_snapshot_honors_native_hidden_and_release(
 ) -> None:
     group = ClaimGroup("a", "tenant", "owner", "person", (), "subject", "born_in", "digest", 1, ())
     key = group_key(group)
-    monkeypatch.setattr(sql_base, "record_group_of", lambda record: group)
+    monkeypatch.setattr(sql_records, "record_group_of", lambda record: group)
     path = str(tmp_path / "peer-visibility.db")
     clients = [SQLiteClient(SQLiteSpec(path, busy_timeout_s=10.0)) for _ in range(2)]
     stores = [SQLiteStorage(client) for client in clients]

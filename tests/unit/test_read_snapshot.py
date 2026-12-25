@@ -162,7 +162,7 @@ async def test_shared_records_leave_the_read_unchanged(monkeypatch: pytest.Monke
     """RM-161: the same context with the shared records, the by-id lookups and the session
     memo all switched off (the plain I2 listing snapshot)."""
     from memspine.read.pipeline import timeview
-    from memspine.services.storage import sql_base
+    from memspine.services.storage.sql_base import records as sql_records
 
     _, shared_ids, shared_text = await _read_work(monkeypatch, 30)
     monkeypatch.undo()
@@ -175,7 +175,7 @@ async def test_shared_records_leave_the_read_unchanged(monkeypatch: pytest.Monke
         if batch is not None:
             storage.get_records = batch
 
-    monkeypatch.setattr(sql_base, "shares_listed_records", lambda: False)
+    monkeypatch.setattr(sql_records, "shares_listed_records", lambda: False)
     monkeypatch.setattr("memspine.api.engine.lifecycle._snapshot_listings", listings_only)
     monkeypatch.setattr("memspine.api.engine.lifecycle._snapshot_sessions", lambda episodic: None)
     work, plain_ids, plain_text = await _read_work(monkeypatch, 30)
