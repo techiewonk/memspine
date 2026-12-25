@@ -4,14 +4,16 @@ LayerRegistry, the timeview adapter's known_at, and the envelope time axes."""
 from __future__ import annotations
 
 import sqlite3
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone, tzinfo
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 from alembic.script import ScriptDirectory
 
 from memspine import Engine
 from memspine.config.schema.root import MemspineConfig
+from memspine.derive.information.check.temporal import _zone
 from memspine.read.pipeline import request as rq
 from memspine.read.pipeline.timeview import _as_envelope
 from memspine.read.timeview import TimeView, apply
@@ -77,6 +79,22 @@ def test_turn_times_need_a_timestamp() -> None:
     got = turn_times(T0)
     assert got["source_at"] == T0 and got["event_basis"] == "explicit"
     assert got["source_precision"] == got["event_precision"] == "instant"
+
+
+@pytest.mark.parametrize(
+    ("zone", "stored"),
+    [
+        (UTC, None),
+        (timezone(timedelta(hours=5, minutes=30)), "+05:30"),
+        (timezone(-timedelta(hours=3, minutes=30)), "-03:30"),
+        (ZoneInfo("Asia/Kolkata"), "Asia/Kolkata"),
+    ],
+)
+def test_turn_times_keep_the_zone_it_was_said_in(zone: tzinfo, stored: str | None) -> None:
+    said = datetime(2026, 10, 1, 2, tzinfo=zone)
+    assert turn_times(said).get("source_tz") == stored
+    if stored is not None:  # the resolver reads back what is stored
+        assert said.astimezone(_zone(stored)).hour == 2
 
 
 def _parent(rid: str, at: datetime | None, vf: datetime) -> MemoryRecord:

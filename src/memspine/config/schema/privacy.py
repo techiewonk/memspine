@@ -96,14 +96,15 @@ class PrivacyConfig(ConfigModel):
       the namespace lock); the new version is written through the derived-write door with only
       live parents, and the hidden old row is hard-forgotten (content purged) and released. A
       dependant with no live parent left, or of a kind that cannot be re-derived, is
-      hard-forgotten and marked ``dropped_no_rederive``. Off (default): the queue waits for
+      hard-forgotten and marked ``dropped_no_rederive``. On by default (owner, 2026-12-25); the
+      old text leaves the disk at the next sleep. Off: the queue waits for
       ``Engine.erasure_release``.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     erasure_redact_hidden: bool = False
-    erasure_rederive: bool = False
+    erasure_rederive: bool = True
 
 
 class ConsentConfig(ConfigModel):

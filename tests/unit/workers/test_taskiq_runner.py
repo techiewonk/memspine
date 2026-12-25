@@ -234,9 +234,9 @@ async def test_full_sleep_cycle_runs_under_the_taskiq_runner() -> None:
     runner = make_runner(redis)
     ctx = await make_ctx()
     results = await run_sleep_cycle(runner, ctx)
-    assert set(results) == set(SLEEP_CYCLE_ORDER)
+    assert set(results) == {"erasure_rederive", *SLEEP_CYCLE_ORDER}
     assert all(stats["status"] in {"ok", "noop", "skipped"} for stats in results.values())
     # One per-scope stream per label — never a shared queue (D-42 §3).
     keys = {key.decode() for key in await redis.keys()}
-    assert keys == {stream_key("engine", name) for name in SLEEP_CYCLE_ORDER}
+    assert keys == {stream_key("engine", name) for name in results}
     await runner.close()

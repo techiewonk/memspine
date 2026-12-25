@@ -55,6 +55,7 @@ async def test_ingest_creates_provenance_tagged_chunks(engine: Engine, tmp_path:
 async def test_sleep_cycle_runs_all_stages_in_order(engine: Engine) -> None:
     stats = await engine.sleep()
     assert list(stats) == [
+        "erasure_rederive",  # first: dependants of erased messages (on by default, ADR-102)
         "consolidate",
         "mine_facts",  # C6' optional stage: skipped unless consolidation.mine_facts
         "anticipate",  # H8 optional stage: skipped unless consolidation.anticipate

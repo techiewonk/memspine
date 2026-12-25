@@ -487,7 +487,7 @@ Models:
 |---|---|---|---|---|---|
 | `deployment.id` | `null` | str \| None min_length 1 | Stable deployment identity (was `runtime.deployment_id`). | - | - |
 | `privacy.erasure_redact_hidden` | `false` | bool | Re-derivation of hidden dependants is not implemented, so under `erasure` a hidden dependant keeps its row and its WRITE events (the erased text on disk, never served). | - | S65 |
-| `privacy.erasure_rederive` | `false` | bool | FU-ERASE (needs `privacy.erasure`; no effect on dependants `privacy.erasure_redact_hidden` already dropped): registers the sleep stage `erasure_rederive` (first in the cycle; priority -1 in `workers/t | - | - |
+| `privacy.erasure_rederive` | `true` | bool | FU-ERASE (needs `privacy.erasure`; no effect on dependants `privacy.erasure_redact_hidden` already dropped): registers the sleep stage `erasure_rederive` (first in the cycle; priority -1 in `workers/t | - | - |
 | `retention.classes` | `[]` | list[RetentionClassConfig] | #48: retention classes, checked in order, first match wins: `{namespace: <glob>, memory_type: <type or null>, ttl_days: <days>}`. | - | - |
 | `retention.profile` | `null` | assistant \\| coding \\| ephemeral \\| multi_agent \\| re... | A LIB-41 template (`assistant`, `coding`, `ephemeral`, `multi_agent`, `regulated`) whose retention classes and read-audit setting apply under `retention.enabled`; the event-log mode always follows `ev | - | - |
 | `retention.semantic_caps` | `{}` | health \\| financial \\| contact \\| identity \\| location | The longest time a typed fact is kept, in days, per sensitivity label of its predicate, for example `{location: 30}`. | - | - |

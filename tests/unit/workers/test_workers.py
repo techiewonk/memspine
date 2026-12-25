@@ -63,7 +63,7 @@ async def test_sleep_cycle_runs_all_steps_idempotently() -> None:
     ctx, _storage = await make_ctx()
     runner = make_runner()
     results = await run_sleep_cycle(runner, ctx)
-    assert set(results) == set(SLEEP_CYCLE_ORDER)
+    assert set(results) == {"erasure_rederive", *SLEEP_CYCLE_ORDER}
     assert all(stats["status"] in {"ok", "noop", "skipped"} for stats in results.values())
     # Idempotent: a second cycle is equally safe.
     assert await run_sleep_cycle(runner, ctx) is not None

@@ -38,6 +38,7 @@
     "compress": "ok",
     "consolidate": "ok",
     "decay_sweep": "ok",
+    "erasure_rederive": "ok",
     "event_log_prune": "skipped",
     "extract_graph": "skipped",
     "mine_facts": "skipped",

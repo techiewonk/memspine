@@ -85,7 +85,14 @@ class DepositPart(WindowState):
                             "erasure_generation": _generation(memberships, rid),
                         }
                     )
-            when = envelope.time.source_time or sources[0].source_at or sources[0].valid_from
+            said = envelope.time.source_time or sources[0].source_at or sources[0].valid_from
+            # Both dates are kept: ``when`` it happened (else the day it was said) and ``said``.
+            event = envelope.time.event
+            start = event.start if event is not None else None
+            happened = happened_label_for(start)
+            # the civil date, as on the model path: "September" stays September in every zone
+            when = (_fact_date(happened.partition("..")[0], said) if happened else None) or said
+            happened = happened if when is not said else None
             entity = envelope.subject.surface if envelope.subject is not None else envelope.speaker
             typing = envelope.registry
             predicate = typing.predicate if typing is not None else envelope.attribute
@@ -132,7 +139,8 @@ class DepositPart(WindowState):
                 when,
                 f"rule:{prepared.window_id}",
                 kind=storage_kind(envelope.kind),
-                said=when.date().isoformat(),
+                happened=happened,
+                said=said.date().isoformat(),
                 extra_tags=[
                     "window_fact",
                     f"window:{prepared.window_id}",

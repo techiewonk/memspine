@@ -42,7 +42,23 @@ def turn_times(timestamp: datetime | None) -> dict[str, Any]:
         "source_precision": "instant",
         "event_precision": "instant",
         "event_basis": "explicit",
+        **_zone_field(timestamp),
     }
+
+
+def _zone_field(timestamp: datetime) -> dict[str, Any]:
+    """The zone a turn was said in. Storage keeps the instant in UTC, so without this "last
+    month", said at 02:00 on the 1st in India, would be read against the day before. UTC is
+    the default and is not written."""
+    key = getattr(timestamp.tzinfo, "key", None)
+    offset = timestamp.utcoffset()
+    if key and key != "UTC":
+        return {"source_tz": key}
+    if key or not offset:
+        return {}
+    minutes = int(offset.total_seconds() // 60)
+    sign = "+" if minutes >= 0 else "-"
+    return {"source_tz": f"{sign}{abs(minutes) // 60:02d}:{abs(minutes) % 60:02d}"}
 
 
 def _earliest(parents: Iterable[Any]) -> Any | None:

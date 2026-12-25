@@ -28,7 +28,7 @@ import calendar
 import re
 import unicodedata
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time, timedelta, tzinfo
+from datetime import UTC, date, datetime, time, timedelta, timezone, tzinfo
 from typing import TYPE_CHECKING, Literal
 from zoneinfo import ZoneInfo
 
@@ -202,7 +202,14 @@ TemporalCandidate.model_rebuild()
 
 
 def _zone(tz: tzinfo | str) -> tzinfo:
-    return ZoneInfo(tz) if isinstance(tz, str) else tz
+    """An IANA name or a fixed offset such as ``+05:30`` (``MemoryRecord.source_tz``)."""
+    if not isinstance(tz, str):
+        return tz
+    fixed = re.fullmatch(r"([+-])(\d{2}):(\d{2})", tz)
+    if fixed is None:
+        return ZoneInfo(tz)
+    offset = timedelta(hours=int(fixed[2]), minutes=int(fixed[3]))
+    return timezone(-offset if fixed[1] == "-" else offset)
 
 
 def _aware(dt: datetime, tz: tzinfo) -> datetime:

@@ -8,6 +8,7 @@ resolution. The rules-only producer requires both visible turns and their explic
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -62,7 +63,7 @@ async def test_f5_no_single_source_or_invented_resolution(
         await eng.stop()
 
 
-async def test_f5_restated_move_is_one_claim_without_an_invented_date(
+async def test_f5_restated_move_is_one_claim_dated_no_finer_than_said(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     eng = await _boot(monkeypatch, tmp_path / "f5r.db")
@@ -76,8 +77,9 @@ async def test_f5_restated_move_is_one_claim_without_an_invented_date(
         )
         await settle(eng)
         [claim] = by_predicate(await claims(eng), "resides_in")  # no duplicate move
-        assert claim.object == "Sweden" and claim.time_precision == "unknown"
-        assert not claim.event_resolved  # "four years ago" is not turned into a date
+        assert claim.object == "Sweden" and claim.time_precision == "year"
+        # "four years ago", said in June and July 2026, is the year 2022 and no exact day (ADR-102)
+        assert claim.event_resolved and claim.valid_from == datetime(2022, 1, 1, tzinfo=UTC)
         assert await semantic_hits(eng, QUERY, recorded_before=june_known) == [
             "Asha resides_in Sweden"
         ]

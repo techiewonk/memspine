@@ -12,6 +12,7 @@ store seeing the first one's writes, and the read touching ``edge_list`` once (t
 from __future__ import annotations
 
 import random
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -126,6 +127,9 @@ async def test_engine_search_identical_with_cache_and_scan(monkeypatch: pytest.M
     eng = await _engine()
     try:
         await _build(eng)
+        # Scores fall with age: a second between the two searches would move the last digits.
+        now = datetime.now(UTC)
+        monkeypatch.setattr(eng, "_clock", lambda: now)
         cached = [(r.record_id, round(s, 6)) for r, s in await eng.search(QUERY, namespace=NS)]
         assert eng._associative is not None
         assoc = eng._associative

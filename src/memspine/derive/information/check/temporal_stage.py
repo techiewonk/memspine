@@ -43,7 +43,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, tzinfo
 from typing import Any, Literal
 
 from memspine.core.event_date import happened_label
@@ -571,7 +571,7 @@ def resolve_text(
     turn_time: datetime | None,
     window_time: datetime | None,
     session_anchor: datetime | None,
-    tz: str = "UTC",
+    tz: tzinfo | str = "UTC",
 ) -> Resolved | None:
     """Run the ladder over ``texts`` (``(text, is_field)`` in priority order). None = rung 4, unknown.
 

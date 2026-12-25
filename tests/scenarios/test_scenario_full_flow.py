@@ -58,7 +58,7 @@ async def test_a_memory_passes_through_every_stage(
         dotenv_path=None,
         storage={"records": {"provider": "sqlite", "settings": {"path": str(tmp_path / "m.db")}}},
         model={"embedding": {"provider": "hash", "settings": {}}, "rerank": {"chain": []}},
-        privacy={"erasure_rederive": rederive},
+        privacy={"erasure_rederive": rederive},  # on by default
         **extra,
     )
     await eng.start()

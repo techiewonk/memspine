@@ -55,9 +55,11 @@ async def test_f1_residence_history_known_time_replay_and_erasure(
             assert claim.evidence == ((src.record_id, 0, len(quote), quote),)
         assert (porto.object, lisbon.object) == ("Porto", "Lisbon")
         assert move_src.content == MOVE  # the raw source is never rewritten
-        # No exact move day invented: the event time stays unresolved
-        assert lisbon.time_precision == "unknown" and not lisbon.event_resolved
-        assert lisbon.valid_from == datetime(2026, 10, 1, 4, 30, tzinfo=UTC)  # source clock
+        # "last month" is September in the speaker's zone, never an exact day (ADR-102)
+        assert lisbon.time_precision == "month" and lisbon.event_resolved
+        assert lisbon.valid_from == datetime(2026, 9, 1, tzinfo=UTC)
+        # when it was said is kept apart
+        assert move_src.source_at == datetime(2026, 10, 1, 4, 30, tzinfo=UTC)
 
         # Graph: subject and object bind to entities; one projection edge per residence
         graph = await edges(eng)
@@ -80,8 +82,11 @@ async def test_f1_residence_history_known_time_replay_and_erasure(
         ]
         assert await semantic_hits(eng, QUERY, recorded_before=cut) == ["Asha resides_in Porto"]
         assert await read_claims(eng, QUERY, recorded_before=cut) == ["Asha resides_in Porto"]
+        # The move happened in September though it was said in October (ADR-102)
+        august = datetime(2026, 8, 31, tzinfo=UTC)
+        assert await read_claims(eng, QUERY, as_of=august) == ["Asha resides_in Porto"]
         september = datetime(2026, 9, 1, tzinfo=UTC)
-        assert await read_claims(eng, QUERY, as_of=september) == ["Asha resides_in Porto"]
+        assert "Asha resides_in Lisbon" in await read_claims(eng, QUERY, as_of=september)
 
         await assert_replay(eng, ["Asha", "Porto", "Lisbon"])
 

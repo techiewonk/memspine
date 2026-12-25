@@ -705,6 +705,10 @@ def mine_grounded_facts(record: MemoryRecord, scope: OwnerScope) -> FactStageRes
     zero-generative-call guarantee structural rather than an accounting convention.
     """
     from memspine.derive.information.extract import discourse_rules
+    from memspine.derive.information.extract.stated_dates import (
+        DATED_ATTRIBUTES,
+        split_stated_date,
+    )
 
     source_id = record.record_id
     source_version = record.version
@@ -778,12 +782,16 @@ def mine_grounded_facts(record: MemoryRecord, scope: OwnerScope) -> FactStageRes
                 )
             )
             continue
+        value, phrase = mined.value, None
+        if mined.attribute in DATED_ATTRIBUTES:
+            value, phrase = split_stated_date(support.quote, mined.value)
         facts.append(
             GroundedFactCandidate(
                 scope=scope,
                 subject=owner,
                 predicate=predicate,
-                object=mined.value,
+                object=value,
+                event_start=discourse_rules.event_ref(phrase, record),
                 object_kind=_OBJECT_TYPES[predicate][0],
                 object_entity_type=_OBJECT_TYPES[predicate][1],
                 modality="planned" if mined.attribute == "plans" else "asserted",

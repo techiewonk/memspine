@@ -158,6 +158,9 @@ async def test_forgetting_one_event_rederives_the_card_without_it(
         old = await storage.get_record(card.record_id)
         # A soft forget leaves the card to be superseded; a hard one cascades to it.
         assert old is None or old.status is not RecordStatus.ACTIVATED
+        # The raw turn was not forgotten, so its session summary may still name it; no fact may.
+        kept = [r.content for r in records if r.source.channel != "consolidation"]
+        assert not hard or not any("camping" in text for text in kept)
     finally:
         await eng.stop()
 

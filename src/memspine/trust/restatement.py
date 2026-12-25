@@ -33,6 +33,16 @@ _LOCAL_FIELDS = {
 }
 
 
+def _drop_anchors(event: Any) -> None:
+    """The anchor of a resolved date is the clock of the message it was read from: "four years
+    ago" said twice is one date with two anchors. An unresolved phrase keeps its anchor."""
+    if not isinstance(event, dict):
+        return
+    for ref in event.values():
+        if isinstance(ref, dict) and ref.get("at") is not None:
+            ref.pop("anchor", None)
+
+
 def _material(raw: dict[str, Any]) -> dict[str, Any] | None:
     try:
         env = SemanticEnvelope.model_validate(raw).model_dump(mode="json", exclude_none=False)
@@ -57,6 +67,7 @@ def _material(raw: dict[str, Any]) -> dict[str, Any] | None:
     if isinstance(time, dict):
         time.pop("source_time", None)
         time.pop("recorded_at", None)
+        _drop_anchors(time.get("event"))
     assessment = material.get("assessment")
     if isinstance(assessment, dict):
         assessment.pop("support", None)

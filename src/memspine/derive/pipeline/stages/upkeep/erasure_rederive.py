@@ -52,7 +52,10 @@ _SUMMARY_CHANNELS = frozenset({"consolidation", constants.SESSION_CLOSE_CHANNEL}
 
 
 def _kind(record: MemoryRecord) -> str | None:
-    """``summary`` / ``fact`` for a dependant the stage can re-derive, else None."""
+    """``summary`` / ``fact`` for a dependant the stage can re-derive, else None. A list card is
+    neither: it is dropped here and built again from the facts that are left."""
+    if constants.LIST_CARD_TAG in record.tags:
+        return None
     if record.source.channel in _SUMMARY_CHANNELS:
         return "summary"
     if record.source.channel == "mining" or "atomic_fact" in record.tags:

@@ -40,6 +40,7 @@ _V = (
     r"(?P<v>[^.,!?;:()\n]{2,60}?)"
     r"(?=\s*(?:[.,!?;:()\n]|\band\b|\bbut\b|\bbecause\b|\bso\b|\bwhich\b|$))"
 )
+_SINCE_V = r"(?P<v>[^.,!?;:()\n]{2,60}?)(?=\s+since\b)"
 _I = r"\bI(?:'ve| have)?"
 _IM = r"\bI(?:'m| am)"
 _REL_STATE = (
@@ -71,11 +72,14 @@ def _r(attribute: str, kind: str, pattern: str) -> Rule:
 RULES: tuple[Rule, ...] = (
     _r("home", "state", rf"{_I} (?:just |recently )?moved to {_V}"),
     _r("home", "state", rf"\bI (?:now |currently )?live in {_V}"),
+    # "since" makes it current; without it the sentence may tell of a past stay
+    _r("home", "state", rf"\bI(?:'ve| have) (?:lived|been living) in {_SINCE_V}"),
     _r("origin", "state", rf"{_IM} (?:originally )?from {_V}"),
     _r("origin", "state", rf"\bI grew up in {_V}"),
     _r("job", "state", rf"\bI(?:'ve)? work(?:ed)? as (?:a|an) {_V}"),
     _r("job", "state", rf"\bmy job (?:is|as) (?:a |an )?{_V}"),
     _r("employer", "state", rf"\bI work (?:at|for) {_V}"),
+    _r("employer", "state", rf"\bI(?:'ve| have) (?:worked|been working) (?:at|for) {_SINCE_V}"),
     _r(
         "relationship_status",
         "state",

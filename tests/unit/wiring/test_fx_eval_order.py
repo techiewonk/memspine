@@ -26,7 +26,7 @@ def _order(**offline: object) -> tuple[str, ...]:
 
 
 def test_flags_off_order_unchanged() -> None:
-    assert _order() == SLEEP_CYCLE_ORDER
+    assert _order() == ("erasure_rederive", *SLEEP_CYCLE_ORDER)
 
 
 @pytest.mark.parametrize(

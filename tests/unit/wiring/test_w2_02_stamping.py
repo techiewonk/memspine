@@ -89,11 +89,13 @@ async def test_flag_off_is_unchanged(tmp_path: Path) -> None:
     try:
         assert eng._config().write.stamping is False
         await eng.ingest_messages(GROUP, namespace=NS, session_id="s1")
+        zones = {r.content: r.source_tz for r in await rows(eng)}
+        # the offset a message carries is always kept (ADR-102); nothing else is stamped
+        assert zones.pop("Bram, I moved to Oslo") == "+09:00"
+        assert set(zones.values()) == {None}
         for r in await rows(eng):
-            assert r.source_tz is None
             assert r.axes.participants == []
             assert not any(t.startswith(("participant:", "assent_of:")) for t in r.tags)
-            assert r.model_dump(mode="json")["source_tz"] is None
             assert r.model_dump(mode="json")["axes"]["participants"] == []
     finally:
         await eng.stop()

@@ -44,6 +44,7 @@ from memspine.derive.information.extract.non_generative_facts import (
     UnresolvedFactCandidate,
     UnresolvedReason,
 )
+from memspine.derive.information.extract.stated_dates import phrase_ref, split_stated_date
 from memspine.schemas.durable.common import OwnerScope
 from memspine.schemas.durable.evidence import Evidence, Span, TurnRef
 from memspine.schemas.durable.semantic import RoleBinding, SemanticEnvelope
@@ -218,29 +219,7 @@ def event_ref(phrase: str | None, record: MemoryRecord) -> TemporalRef | None:
     only against an aware source time; a timezone-free source keeps the phrase as text."""
     if not phrase:
         return None
-    text = " ".join(phrase.split())
-    zone = _local_tz(record)
-    at = record.source_at
-    if zone is None or at is None:
-        return TemporalRef(text=text, basis="none")
-    local = at.astimezone(zone)
-    low = text.lower()
-    if low == "last month":
-        year, month = (local.year, local.month - 1) if local.month > 1 else (local.year - 1, 12)
-        start = datetime(year, month, 1, tzinfo=zone)
-        return TemporalRef(text=text, at=start, precision="month", basis="source_time", anchor=at)
-    if low == "last year":
-        start = datetime(local.year - 1, 1, 1, tzinfo=zone)
-        return TemporalRef(text=text, at=start, precision="year", basis="source_time", anchor=at)
-    parts = low.split()
-    if len(parts) == 2 and parts[1].isdigit():  # "in 2024"
-        start = datetime(int(parts[1]), 1, 1, tzinfo=zone)
-        return TemporalRef(text=text, at=start, precision="year", basis="explicit")
-    if len(parts) == 3 and parts[1] in _MONTHS:  # "in September 2026"
-        start = datetime(int(parts[2]), _MONTHS.index(parts[1]) + 1, 1, tzinfo=zone)
-        return TemporalRef(text=text, at=start, precision="month", basis="explicit")
-    # "in September": the year is not stated, so it is not resolved
-    return TemporalRef(text=text, basis="none")
+    return phrase_ref(phrase, said_at=record.source_at, zone=_local_tz(record))
 
 
 def _evidence(record: MemoryRecord, span: Span, owner: str) -> Evidence:
@@ -349,7 +328,8 @@ def _moves(record: MemoryRecord, scope: OwnerScope, owner: str, out: Mined) -> N
         if span is None:
             out.unresolved.append(_note(record, "ambiguous_move", "move", match["d"], None))
             continue
-        when = event_ref(match["when"], record)
+        _, stated = split_stated_date(span.quote, match["d"])
+        when = event_ref(match["when"] or stated, record)
         out.facts.append(
             _fact(
                 record,
@@ -373,7 +353,17 @@ def _moves(record: MemoryRecord, scope: OwnerScope, owner: str, out: Mined) -> N
             )
         )
         # the destination is a home; ``resolve_move`` ends the origin when it is a known home
-        out.facts.append(_fact(record, scope, owner, span, predicate="resides_in", obj=match["d"]))
+        out.facts.append(
+            _fact(
+                record,
+                scope,
+                owner,
+                span,
+                predicate="resides_in",
+                obj=match["d"],
+                event_start=when,
+            )
+        )
     if not strict:
         for match in _MOVE_LOOSE.finditer(text):
             if asserted_match(text, match):

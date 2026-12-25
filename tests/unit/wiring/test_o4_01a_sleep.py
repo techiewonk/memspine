@@ -566,7 +566,7 @@ async def test_maintenance_stage_order_is_subset_of_sleep_order(tmp_path: Path) 
 
         ctx = eng._pipeline_ctx()
         assert maintenance_stage_order(ctx) == ("decay_sweep", "compress")
-        assert tuple(sleep_stage_order(ctx)) == SLEEP_CYCLE_ORDER
+        assert tuple(sleep_stage_order(ctx)) == ("erasure_rederive", *SLEEP_CYCLE_ORDER)
     finally:
         await eng.stop()
 

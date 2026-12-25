@@ -53,6 +53,7 @@ PRE_G22_UNKNOWN: frozenset[str] = frozenset(
 )
 
 FLAG_EVIDENCE: dict[str, dict[str, str]] = {
+    "PrivacyConfig.erasure_rederive": {"evidence": "Owner 2026-12-25; ADR-102"},
     "OfflineConfig.decay": {"evidence": "Owner 2026-10-24; ADR-086 latest base decay"},
     "OfflineConfig.communities": {"evidence": "Owner 2026-10-24; ADR-086 latest base communities"},
     # --- read ---

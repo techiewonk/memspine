@@ -141,8 +141,8 @@ def _on_disk(db: Path, needle: str) -> list[str]:
     ]
 
 
-def test_flag_defaults_off_and_stage_registered() -> None:
-    assert PrivacyConfig().erasure_rederive is False
+def test_flag_defaults_on_and_stage_registered() -> None:
+    assert PrivacyConfig().erasure_rederive is True
     assert PIPELINE_PRIORITIES["erasure_rederive"] not in {
         v for k, v in PIPELINE_PRIORITIES.items() if k != "erasure_rederive"
     }

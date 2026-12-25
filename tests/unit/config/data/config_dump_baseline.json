@@ -231,7 +231,7 @@
   "plugins": [],
   "privacy": {
    "erasure_redact_hidden": false,
-   "erasure_rederive": false
+   "erasure_rederive": true
   },
   "profile": "simple",
   "prompts": {
@@ -714,7 +714,7 @@
    "window_topic_k": 2.0
   }
  },
- "json_schema_sha256": "02b07c21c0fd3bcf5a9b27daf1e4905a212563d4b09fabb038249a54a63c8694",
+ "json_schema_sha256": "0f0b3ff7737c13293c02389c8e7106170197da1e5fb051b7ef5e53dc2fdb83f8",
  "preset:chat_roles": {
   "audit": {
    "actions": false,
@@ -973,7 +973,7 @@
   "plugins": [],
   "privacy": {
    "erasure_redact_hidden": false,
-   "erasure_rederive": false
+   "erasure_rederive": true
   },
   "profile": "simple",
   "prompts": {
@@ -1723,7 +1723,7 @@
   "plugins": [],
   "privacy": {
    "erasure_redact_hidden": false,
-   "erasure_rederive": false
+   "erasure_rederive": true
   },
   "profile": "simple",
   "prompts": {
@@ -2473,7 +2473,7 @@
   "plugins": [],
   "privacy": {
    "erasure_redact_hidden": false,
-   "erasure_rederive": false
+   "erasure_rederive": true
   },
   "profile": "simple",
   "prompts": {
@@ -3223,7 +3223,7 @@
   "plugins": [],
   "privacy": {
    "erasure_redact_hidden": false,
-   "erasure_rederive": false
+   "erasure_rederive": true
   },
   "profile": "simple",
   "prompts": {
@@ -3973,7 +3973,7 @@
   "plugins": [],
   "privacy": {
    "erasure_redact_hidden": false,
-   "erasure_rederive": false
+   "erasure_rederive": true
   },
   "profile": "simple",
   "prompts": {
@@ -4723,7 +4723,7 @@
   "plugins": [],
   "privacy": {
    "erasure_redact_hidden": false,
-   "erasure_rederive": false
+   "erasure_rederive": true
   },
   "profile": "simple",
   "prompts": {
@@ -5481,7 +5481,7 @@
   "plugins": [],
   "privacy": {
    "erasure_redact_hidden": false,
-   "erasure_rederive": false
+   "erasure_rederive": true
   },
   "profile": "simple",
   "prompts": {
@@ -6243,7 +6243,7 @@
   "plugins": [],
   "privacy": {
    "erasure_redact_hidden": false,
-   "erasure_rederive": false
+   "erasure_rederive": true
   },
   "profile": "simple",
   "prompts": {
@@ -6993,7 +6993,7 @@
   "plugins": [],
   "privacy": {
    "erasure_redact_hidden": false,
-   "erasure_rederive": false
+   "erasure_rederive": true
   },
   "profile": "simple",
   "prompts": {
@@ -7743,7 +7743,7 @@
   "plugins": [],
   "privacy": {
    "erasure_redact_hidden": false,
-   "erasure_rederive": false
+   "erasure_rederive": true
   },
   "profile": "simple",
   "prompts": {
@@ -8493,7 +8493,7 @@
   "plugins": [],
   "privacy": {
    "erasure_redact_hidden": true,
-   "erasure_rederive": false
+   "erasure_rederive": true
   },
   "profile": "simple",
   "prompts": {
@@ -9243,7 +9243,7 @@
   "plugins": [],
   "privacy": {
    "erasure_redact_hidden": false,
-   "erasure_rederive": false
+   "erasure_rederive": true
   },
   "profile": "simple",
   "prompts": {
@@ -9993,7 +9993,7 @@
   "plugins": [],
   "privacy": {
    "erasure_redact_hidden": false,
-   "erasure_rederive": false
+   "erasure_rederive": true
   },
   "profile": "simple",
   "prompts": {
@@ -10743,7 +10743,7 @@
   "plugins": [],
   "privacy": {
    "erasure_redact_hidden": false,
-   "erasure_rederive": false
+   "erasure_rederive": true
   },
   "profile": "simple",
   "prompts": {
@@ -11493,7 +11493,7 @@
   "plugins": [],
   "privacy": {
    "erasure_redact_hidden": false,
-   "erasure_rederive": false
+   "erasure_rederive": true
   },
   "profile": "assistant",
   "prompts": {
@@ -12243,7 +12243,7 @@
   "plugins": [],
   "privacy": {
    "erasure_redact_hidden": false,
-   "erasure_rederive": false
+   "erasure_rederive": true
   },
   "profile": "simple",
   "prompts": {
@@ -12997,7 +12997,7 @@
   "plugins": [],
   "privacy": {
    "erasure_redact_hidden": false,
-   "erasure_rederive": false
+   "erasure_rederive": true
   },
   "profile": "benchmark",
   "prompts": {
@@ -13756,7 +13756,7 @@
   "plugins": [],
   "privacy": {
    "erasure_redact_hidden": false,
-   "erasure_rederive": false
+   "erasure_rederive": true
   },
   "profile": "coding",
   "prompts": {
@@ -14497,7 +14497,7 @@
   "plugins": [],
   "privacy": {
    "erasure_redact_hidden": false,
-   "erasure_rederive": false
+   "erasure_rederive": true
   },
   "profile": "core",
   "prompts": {
@@ -15237,7 +15237,7 @@
   "plugins": [],
   "privacy": {
    "erasure_redact_hidden": false,
-   "erasure_rederive": false
+   "erasure_rederive": true
   },
   "profile": "simple",
   "prompts": {
@@ -15995,7 +15995,7 @@
   "plugins": [],
   "privacy": {
    "erasure_redact_hidden": false,
-   "erasure_rederive": false
+   "erasure_rederive": true
   },
   "profile": "graph",
   "prompts": {
@@ -16749,7 +16749,7 @@
   "plugins": [],
   "privacy": {
    "erasure_redact_hidden": false,
-   "erasure_rederive": false
+   "erasure_rederive": true
   },
   "profile": "multi_agent",
   "prompts": {
@@ -17520,7 +17520,7 @@
   "plugins": [],
   "privacy": {
    "erasure_redact_hidden": false,
-   "erasure_rederive": false
+   "erasure_rederive": true
   },
   "profile": "personal",
   "prompts": {
@@ -18270,7 +18270,7 @@
   "plugins": [],
   "privacy": {
    "erasure_redact_hidden": false,
-   "erasure_rederive": false
+   "erasure_rederive": true
   },
   "profile": "protected",
   "prompts": {
@@ -19021,7 +19021,7 @@
   "plugins": [],
   "privacy": {
    "erasure_redact_hidden": false,
-   "erasure_rederive": false
+   "erasure_rederive": true
   },
   "profile": "regulated_financial",
   "prompts": {
@@ -19784,7 +19784,7 @@
   "plugins": [],
   "privacy": {
    "erasure_redact_hidden": false,
-   "erasure_rederive": false
+   "erasure_rederive": true
   },
   "profile": "simple",
   "prompts": {
@@ -20539,7 +20539,7 @@
   "plugins": [],
   "privacy": {
    "erasure_redact_hidden": false,
-   "erasure_rederive": false
+   "erasure_rederive": true
   },
   "profile": "voice",
   "prompts": {

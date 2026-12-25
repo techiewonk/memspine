@@ -78,8 +78,11 @@ def test_move_binds_origin_destination_and_month_precision() -> None:
     assert dest.time.event is not None and dest.time.event.start is not None
     start = dest.time.event.start
     assert start.at == datetime(2026, 9, 1, tzinfo=IST) and start.basis == "source_time"
-    # the residence is not dated by the move (no day invented)
-    assert by["resides_in"].assessment.time_precision == "unknown"
+    # the residence starts with the move, at the same precision (ADR-102; no day invented)
+    home = by["resides_in"]
+    assert home.assessment.time_precision == "month"
+    assert home.time.event is not None and home.time.event.start is not None
+    assert home.time.event.start.at == start.at
 
 
 def test_move_from_a_timezone_free_source_keeps_the_phrase_unresolved() -> None:

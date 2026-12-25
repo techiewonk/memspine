@@ -7,6 +7,8 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
+import orjson
+
 from memspine.config import constants
 from memspine.core.event_date import SAID_PREFIX, happened_tag
 from memspine.core.fact_views import view_tags
@@ -17,6 +19,7 @@ from memspine.exceptions import MemspineError
 from memspine.models.encoders.query.perspective import inherit_perspective_tags
 from memspine.models.encoders.query.temporal_resolve import resolve
 from memspine.observability import tap
+from memspine.schemas.durable.temporal import TimeAxes
 from memspine.store.events import EventKind, MemoryEvent
 from memspine.store.records import MemoryRecord, RecordFingerprint, RecordStatus, SourceInfo
 from memspine.store.scope import validate_namespace
@@ -443,6 +446,10 @@ async def _deposit_mined_fact(
         # I55: the fact is about what its source turn(s) are about, so the conflict
         # perspective_key (subject / scope / polarity) works on it too.
         tags.extend(t for t in inherit_perspective_tags(sources) if t not in tags)
+    axes = _stated_axes(envelope)
+    # A prior claim ends when the change was said (ADR-099): a stated "last year" is no exact
+    # day, and may lie before the day the prior claim is known from.
+    closed_at = (axes.source_time if axes is not None else None) or valid_from
     record = MemoryRecord(
         namespace=ns,
         memory_type="semantic",
@@ -455,6 +462,7 @@ async def _deposit_mined_fact(
         attribute=attribute,
         valid_from=valid_from,
         tags=tags,
+        **_event_fields(axes, valid_from),
         **({"fingerprint": RecordFingerprint(envelope=envelope)} if envelope is not None else {}),  # type: ignore[arg-type]  # CI-GREEN: pre-existing typing debt
     )
     cap = [min(r.trust for r in sources)] if sources else None
@@ -485,7 +493,7 @@ async def _deposit_mined_fact(
                 if source_id in parents and role in ("support", "binding", "context"):
                     evidence_roles[str(source_id)] = str(role)
         if supersedes is not None:
-            await _close_superseded(eng, storage, ns, supersedes, record)
+            await _close_superseded(eng, storage, ns, supersedes, record, closed_at=closed_at)
         written = await write_derived(
             eng,
             storage,
@@ -498,10 +506,31 @@ async def _deposit_mined_fact(
             roles=evidence_roles or None,
         )
         if ends is not None and not written.quarantined:
-            await _close_superseded(eng, storage, ns, ends, written, closed_at=record.valid_from)
+            await _close_superseded(eng, storage, ns, ends, written, closed_at=closed_at)
     if planned and eng._consolidation_option("auto_watch", False):
         await eng._auto_watch(ns, written, sources)
     return written
+
+
+def _stated_axes(envelope: dict[str, Any] | None) -> TimeAxes | None:
+    """The claim's own time axes, when it was compiled with them."""
+    time = (envelope or {}).get("time")
+    if not isinstance(time, dict):
+        return None
+    return TimeAxes.model_validate_json(orjson.dumps(time))
+
+
+def _event_fields(axes: TimeAxes | None, valid_from: datetime) -> dict[str, Any]:
+    """Precision and basis of a stated event date, so a year never passes as an exact day.
+    Empty when the record is not dated by the event (its date is the day it was said)."""
+    start = axes.event.start if axes is not None and axes.event is not None else None
+    if start is None or start.at is None or start.at.date() != valid_from.date():
+        return {}
+    return {
+        "event_precision": start.precision,
+        "event_basis": start.basis,
+        "event_approximate": start.approximate,
+    }
 
 
 async def _close_superseded(
