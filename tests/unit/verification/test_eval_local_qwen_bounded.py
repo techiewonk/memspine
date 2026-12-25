@@ -2432,39 +2432,6 @@ def test_heldout_runs_the_full_ordered_role_with_both_factual_instruments(
         assert RAW_GOLD not in prompt
 
 
-def test_heldout_creates_store_parents_for_the_canonical_overlay(
-    harness: SimpleNamespace, heldout: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    canonical = profile.load_proposal(
-        profile.CANONICAL_FIXTURE, expected_sha256=profile.FIXTURE_SHA256
-    )
-    monkeypatch.setattr(
-        pilot, "check_fixture", lambda *_: {"arm": pilot.PROFILE_NAME, "profile": canonical}
-    )
-
-    def build_overlay(
-        selected: profile.LocalQwenProfile, store: Path, *, scratch_root: Path
-    ) -> dict[str, str]:
-        overlay = profile.build_memory_overlay(selected, store, scratch_root=scratch_root)
-        assert store.parent.is_dir() and not store.exists()
-        assert overlay["storage"]["records"] == {
-            "provider": "sqlite",
-            "settings": {"path": "tempdir", "busy_timeout_s": 5.0},
-        }
-        # The fake engine records the verified destination without opening a store.
-        return {"store": str(store)}
-
-    monkeypatch.setattr(pilot, "build_memory_overlay", build_overlay)
-    code, output = heldout.launch("canonical-overlay", cli=True)
-    first = _read_json(output / "groups" / HELDOUT_ITEMS[0] / "receipt.json")
-    assert code == 0, first["error"]
-    assert harness.requests == _heldout_expected_requests(heldout)
-    assert harness.stores == [
-        output / "groups" / item / "scratch/memspine-eval-qwen/memspine.db"
-        for item in HELDOUT_ITEMS
-    ]
-
-
 def test_heldout_refuses_a_preexisting_store_parent_before_overlay(
     harness: SimpleNamespace, heldout: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:

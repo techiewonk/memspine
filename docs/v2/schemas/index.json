@@ -1757,14 +1757,14 @@
       "file": "public/Readiness.json",
       "module": "memspine.schemas.public.receipt",
       "name": "Readiness",
-      "semver": "1.0.0",
+      "semver": "1.0.1",
       "tier": "public"
     },
     {
       "file": "public/Receipt.json",
       "module": "memspine.schemas.public.receipt",
       "name": "Receipt",
-      "semver": "1.0.0",
+      "semver": "1.0.1",
       "tier": "public"
     },
     {
@@ -1785,7 +1785,7 @@
       "file": "public/WaitResult.json",
       "module": "memspine.schemas.public.receipt",
       "name": "WaitResult",
-      "semver": "1.0.0",
+      "semver": "1.0.1",
       "tier": "public"
     }
   ],

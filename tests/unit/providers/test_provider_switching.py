@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -23,6 +24,20 @@ from memspine.providers.switching import (
     SourceSnapshot,
     SqlProjectionSwitchStore,
     _projector_for_service,
+)
+from memspine.services.storage.graph_rebuild_port import GraphRouteCertificate
+
+#: The selected graph generation after the switch: a graph route needs this certificate (ADR-097).
+GRAPH_CURRENT = GraphRouteCertificate(
+    deployment_id="deploy-a",
+    provider="neo4j",
+    target_fingerprint="fp-target",
+    generation_id="gen-new",
+    checkpoint_seq=5,
+    epoch=1,
+    proof_kind="provider_switch",
+    proof_id="switch",
+    proof_sha256="a" * 64,
 )
 
 
@@ -207,7 +222,7 @@ async def test_switch_replays_erases_verifies_activates_then_cleans_owned_source
         from memspine.providers.switching import verified_active_projection_routes
 
         async with engine.connect() as connection:
-            routes = await verified_active_projection_routes(connection, "deploy-a")
+            routes = await verified_active_projection_routes(connection, "deploy-a", GRAPH_CURRENT)
         assert routes["graph"].generation_id == "gen-new"
     finally:
         await engine.dispose()
@@ -223,7 +238,7 @@ async def test_activated_switch_exposes_only_verified_generation_route() -> None
         operation = await switcher.execute_switch(plan.plan_id)
         await switcher.verify_switch(operation.operation_id)
         async with engine.connect() as connection:
-            routes = await verified_active_projection_routes(connection, "deploy-a")
+            routes = await verified_active_projection_routes(connection, "deploy-a", GRAPH_CURRENT)
 
         route = routes["graph"]
         assert route.operation_id == operation.operation_id
@@ -300,7 +315,7 @@ async def test_cleanup_waits_for_references_and_rejects_mismatched_owner() -> No
         from memspine.providers.switching import verified_active_projection_routes
 
         async with engine.connect() as connection:
-            routes = await verified_active_projection_routes(connection, "deploy-a")
+            routes = await verified_active_projection_routes(connection, "deploy-a", GRAPH_CURRENT)
         assert routes["graph"].generation_id == "gen-new"
     finally:
         await engine.dispose()
@@ -403,7 +418,9 @@ async def test_two_categories_share_sql_with_identical_generation_labels() -> No
         assert graph_target.physical_generation_id != vector_target.physical_generation_id
 
         async with engine.connect() as connection:
-            routes = await verified_active_projection_routes(connection, "deploy-a")
+            routes = await verified_active_projection_routes(
+                connection, "deploy-a", dataclasses.replace(GRAPH_CURRENT, generation_id="next")
+            )
         assert set(routes) == {"graph", "vectors"}
         assert routes["graph"].logical_service_id == "graph.primary"
         assert routes["vectors"].logical_service_id == "vector"

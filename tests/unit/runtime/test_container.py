@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import importlib.metadata
 from collections.abc import AsyncIterator
 from typing import Any
@@ -75,7 +76,22 @@ async def container() -> AsyncIterator[Any]:
     await c.close()
 
 
-async def test_builds_the_default_services(container: Any) -> None:
+async def test_builds_the_default_services() -> None:
+    # without an Engine nothing resolves the owner, so the graph store needs an explicit id
+    spec = dataclasses.replace(
+        _SPEC, overrides={**_SPEC.overrides, "deployment": {"id": "container-test"}}
+    )
+    container = make_container(
+        spec,
+        hooks=WiringHooks(pipeline_ctx=lambda: object()),  # type: ignore[arg-type,return-value]
+    )
+    try:
+        await _check_default_services(container)
+    finally:
+        await container.close()
+
+
+async def _check_default_services(container: Any) -> None:
     resolved = await container.get(ResolvedConfig)
     assert (await container.get(MemspineConfig)) is resolved.config
     assert resolved.config.model.embedding.provider == "hash"

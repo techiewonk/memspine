@@ -34,7 +34,7 @@ class Readiness(PublicModel):
     configured producer is ``unavailable`` (S7).
     """
 
-    __semver__: ClassVar[str] = "1.0.0"
+    __semver__: ClassVar[str] = "1.0.1"
 
     raw_search: ReadinessState
     facts: ReadinessState
@@ -59,7 +59,7 @@ class Receipt(PublicModel):
     identified by the S3-3 write id, returns the original receipt.
     """
 
-    __semver__: ClassVar[str] = "1.0.0"
+    __semver__: ClassVar[str] = "1.0.1"
 
     durability: Literal["durable", "memory"]
     event_ids: list[str]
@@ -77,7 +77,7 @@ class WaitResult(PublicModel):
     """Readiness reached by ``wait(capabilities, timeout)``. A read issued after a timed-out wait is
     marked partial with the missing capabilities listed."""
 
-    __semver__: ClassVar[str] = "1.0.0"
+    __semver__: ClassVar[str] = "1.0.1"
 
     requested: list[Capability] = Field(min_length=1)
     readiness: Readiness

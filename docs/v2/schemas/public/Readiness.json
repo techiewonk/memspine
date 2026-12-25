@@ -1,6 +1,6 @@
 {
   "additionalProperties": true,
-  "description": "State of each capability for a write. A capability that is not configured is ``unavailable``,\nnever ``pending`` (S7).",
+  "description": "State of each capability for a write.\n\nConfigured window derivation is ``ready`` after eligible sources complete their effects and any\nsource excluded by the accepted policy settles with zero output. A capability without a\nconfigured producer is ``unavailable`` (S7).",
   "properties": {
     "facts": {
       "enum": [
@@ -62,5 +62,5 @@
   ],
   "title": "Readiness",
   "type": "object",
-  "x-semver": "1.0.0"
+  "x-semver": "1.0.1"
 }

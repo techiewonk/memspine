@@ -30,8 +30,8 @@ def test_backends_use_one_tree_and_one_baseline() -> None:
         "script_location"
     )
     script = ScriptDirectory.from_config(sqlite_config)
-    assert script.get_heads() == pg_migrations.heads() == ["0001"]
-    assert len(list(script.walk_revisions())) == 1
+    assert script.get_heads() == pg_migrations.heads() == ["0003"]
+    assert [r.revision for r in script.walk_revisions()] == ["0003", "0002", "0001"]
 
 
 def test_storage_profile_module_is_gone() -> None:
@@ -131,12 +131,13 @@ def test_every_expected_table_exists(tmp_path: Path) -> None:
     assert "side_file_imports" not in got
 
 
-def test_postgres_tree_downgrades_to_empty(tmp_path: Path) -> None:
+def test_postgres_tree_refuses_to_drop_the_rebuild_fence(tmp_path: Path) -> None:
+    """0003 holds the in-place rebuild fence, so a downgrade past it is refused and keeps it."""
     url = f"sqlite:///{tmp_path / 'd.db'}"
     pg_migrations.upgrade_to_head(url)
-    command.downgrade(pg_migrations.alembic_config(url), "base")
-    tables = set(sa.inspect(sa.create_engine(url)).get_table_names())
-    assert tables <= {"alembic_version"}
+    with pytest.raises(RuntimeError, match="cannot be downgraded safely"):
+        command.downgrade(pg_migrations.alembic_config(url), "base")
+    assert "provider_maintenance_holders" in sa.inspect(sa.create_engine(url)).get_table_names()
 
 
 # ---------------------------------------------------------------------------- store contract

@@ -132,8 +132,9 @@ async def test_graph_builder_opens_connector_and_builds_executor(
     seen: dict[str, Any] = {}
 
     class CaptureGraph:
-        def __init__(self, executor: Any) -> None:
+        def __init__(self, executor: Any, **options: Any) -> None:
             seen["executor"] = executor
+            seen["options"] = options
 
         async def node_count(self) -> int:
             return 0

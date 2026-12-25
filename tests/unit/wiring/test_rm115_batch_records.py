@@ -110,7 +110,13 @@ async def test_batch_lookup_matches_per_id_lookup(
         per_id = _PerIdStorage(eng._storage)
         results = {}
         for name, storage in (("batch", batch), ("per_id", per_id)):
-            view = SimpleNamespace(_graph=eng._graph, _shared=eng._shared, _storage=storage)
+            view = SimpleNamespace(
+                _graph=eng._graph,
+                _shared=eng._shared,
+                _storage=storage,
+                _consent_ok=eng._consent_ok,
+                _live_view=eng._live_view,
+            )
             with graph_filter_scope(flt):
                 results[name] = await pipeline_legs._graph_leg_edges(
                     view, NS, seeds, {}, flt, use_frontier=frontier
@@ -155,7 +161,13 @@ async def test_records_in_the_read_are_not_fetched() -> None:
         seeds = list(await eng._graph_seeds(NS, QUERY))
         by_id = {r.record_id: r for r in await eng._storage.list_records(NS)}
         storage = _CountingStorage(eng._storage)
-        view = SimpleNamespace(_graph=eng._graph, _shared=eng._shared, _storage=storage)
+        view = SimpleNamespace(
+            _graph=eng._graph,
+            _shared=eng._shared,
+            _storage=storage,
+            _consent_ok=eng._consent_ok,
+            _live_view=eng._live_view,
+        )
         with graph_filter_scope(flt):
             selected = await pipeline_legs._graph_leg_edges(view, NS, seeds, by_id, flt)
     finally:

@@ -185,7 +185,7 @@ def test_dump_keeps_current_optional_fields_explicit() -> None:
 
 def test_single_alembic_head() -> None:
     script = ScriptDirectory.from_config(alembic_config(Path("unused.db")))
-    assert script.get_heads() == ["0001"]
+    assert script.get_heads() == ["0003"]
 
 
 # ---- LayerRegistry -------------------------------------------------------------------------------

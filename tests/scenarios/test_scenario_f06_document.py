@@ -67,7 +67,10 @@ async def test_f6_document_statement_is_never_a_user_claim(
             ("version 4 of the runtime", "text", None, ("version 4 of the runtime",))
         ]
         assert report.record_id not in {c.sources[0] for c in await claims(eng)}
-        assert report.record_id not in {u.source.record_id for u in unresolved(eng)}
+        # the built-in rules only note that they tried and matched nothing: no candidate fact
+        assert {u.kind for u in unresolved(eng) if u.source.record_id == report.record_id} == {
+            "extraction_attempt"
+        }
         # the one claim a read finds is the document's report, never a user's
         assert await semantic_hits(eng, QUERY) == [claim.text]
         assert await semantic_hits(eng, QUERY, recorded_before=cut) == []

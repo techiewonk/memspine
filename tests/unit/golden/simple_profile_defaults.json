@@ -405,7 +405,8 @@
     },
     "retention": {
       "classes": [],
-      "profile": null
+      "profile": null,
+      "semantic_caps": {}
     },
     "write": {
       "asset_describe_timeout_s": 3.0,

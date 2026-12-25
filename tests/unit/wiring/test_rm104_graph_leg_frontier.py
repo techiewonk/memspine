@@ -34,6 +34,7 @@ from memspine.services.graph.qualifiers import (
     with_qualifiers,
 )
 from memspine.services.storage.sqlite.schema import metadata
+from memspine.store.records import RecordStatus
 
 LATER = datetime.now(UTC) + timedelta(days=1)
 
@@ -384,6 +385,14 @@ async def graph(request: pytest.FixtureRequest) -> AsyncIterator[Any]:
     await client.close()
 
 
+def _allow(record: Any) -> bool:
+    return True
+
+
+async def _same(record: Any) -> Any:
+    return record
+
+
 class _NoStorage:
     async def get_record(self, record_id: str) -> None:
         return None  # a record missing from the read's set fails the caller check
@@ -396,8 +405,15 @@ async def test_randomized_graph_frontier_matches_namespace_scan(graph: Any, worl
     for src, dst, rel, props, ns in data:
         await graph.upsert_edge(src, dst, rel, props, namespace=ns)
     records = {f"r{i}" for i in range(130) if rng.random() < 0.8}
-    by_id: dict[str, Any] = {rid: SimpleNamespace(record_id=rid, tags=[]) for rid in records}
-    eng = SimpleNamespace(_graph=graph, _shared=None, _storage=_NoStorage())
+    by_id: dict[str, Any] = {
+        rid: SimpleNamespace(
+            record_id=rid, tags=[], status=RecordStatus.ACTIVATED, quarantined=False
+        )
+        for rid in records
+    }
+    eng = SimpleNamespace(
+        _graph=graph, _shared=None, _storage=_NoStorage(), _consent_ok=_allow, _live_view=_same
+    )
     compared = 0
     for flt in RANDOM_FILTERS:
         for _ in range(6):

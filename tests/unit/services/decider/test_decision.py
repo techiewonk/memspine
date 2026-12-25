@@ -399,6 +399,8 @@ async def test_engine_injects_one_owned_pool_into_enabled_consumers(
             "window_extract": "facts",
             "online_extractor": True,
         },
+        # no background warm-up: this test checks that nothing loads before first use
+        runtime={"shared_resources": {"warmup": "lazy"}},
         model={
             "extraction": {
                 "semantic": {"provider": "gliner2", "settings": {}},

@@ -562,8 +562,3 @@ async def test_prepass_stage_binds_mentions_only_to_cited_source_and_roundtrips(
     forged["extras"]["gliner_mentions"][0]["source_version"] = 2
     with pytest.raises(ValueError, match="source is not cited"):
         SemanticEnvelope.model_validate(forged)
-
-
-@pytest.mark.skip(reason="real model inference is covered by the explicit offline smoke tool")
-async def test_gliner_adapter_real_model() -> None:  # pragma: no cover - requires local weights
-    raise AssertionError("real GLiNER inference is not a unit test")

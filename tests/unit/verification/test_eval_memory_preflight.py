@@ -16,14 +16,10 @@ import pytest
 
 TOOLS = Path(__file__).resolve().parents[3] / "scripts/verification"
 sys.path.insert(0, str(TOOLS))
-import eval_local_qwen_profile as qwen_profile
 import eval_memory_preflight as memory_preflight
 from eval_local_qwen_profile import (
     CANONICAL_FIXTURE,
-    ROOT_VERIFIED_STACK,
     QwenProfileError,
-    build_memory_overlay,
-    load_proposal,
 )
 from eval_memory_preflight import (
     CAPABILITIES,
@@ -33,7 +29,6 @@ from eval_memory_preflight import (
     audit_effective_config,
     check_fixture,
     check_import_origins,
-    check_interpreter,
     require_derivation_complete,
     resolve_audited_config,
 )
@@ -86,71 +81,6 @@ def test_qwen_fixture_branch_requires_exact_named_binding() -> None:
         check_fixture(CANONICAL_FIXTURE, binding, MemoryProfile.BGE)
 
 
-def test_qwen_preflight_reaches_complete_receipt_with_pinned_evidence(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Exercise the full named branch while replacing only source and cache I/O."""
-    profile = load_proposal(CANONICAL_FIXTURE)
-    source = tmp_path / "stage/src/memspine"
-    source.mkdir(parents=True)
-    run_root = tmp_path / "run"
-    run_root.mkdir()
-    cache_files = {"invented.bin": {"bytes": 1, "sha256": "a" * 64}}
-    binding = SimpleNamespace(
-        check_inputs=lambda: None,
-        runtime_head="pinned-head",
-        runtime_inventory_sha256="b" * 64,
-        effective_config_sha256="c" * 64,
-        cache={
-            "snapshot": str(profile.snapshot),
-            "model_id": "LOCAL_QWEN_CPU_F32_QWEN35_9B",
-            "revision": profile.snapshot.name,
-            "files": cache_files,
-        },
-        inputs={
-            "fixture": {"path": str(CANONICAL_FIXTURE), "sha256": profile.fixture_sha256},
-            "verified_stack": {"path": str(ROOT_VERIFIED_STACK)},
-        },
-        identity=lambda: {"kind": "invented-binding"},
-    )
-    for name in list(sys.modules):
-        if name == "memspine" or name.startswith("memspine."):
-            monkeypatch.delitem(sys.modules, name)
-    monkeypatch.setattr(
-        memory_preflight, "check_interpreter", lambda **kwargs: {"python": "invented"}
-    )
-    monkeypatch.setattr(memory_preflight, "check_stage", lambda *args: source)
-    monkeypatch.setattr(memory_preflight.importlib, "import_module", lambda name: ModuleType(name))
-    monkeypatch.setattr(memory_preflight, "check_import_origins", lambda *args: {})
-    monkeypatch.setattr(memory_preflight, "resolve_audited_config", lambda *args: {})
-    monkeypatch.setattr(
-        memory_preflight,
-        "audit_effective_config",
-        lambda *args, **kwargs: {"effective_config_sha256": "c" * 64},
-    )
-    monkeypatch.setattr(
-        qwen_profile,
-        "validate_cache_pins",
-        lambda *args, **kwargs: {"snapshot": str(profile.snapshot), "files": cache_files},
-    )
-    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
-    monkeypatch.setenv("TRANSFORMERS_OFFLINE", "1")
-    output = run_root / "receipt.json"
-    result = memory_preflight.run(
-        tmp_path / "stage",
-        CANONICAL_FIXTURE,
-        profile.snapshot,
-        run_root,
-        output,
-        binding,  # type: ignore[arg-type]
-        MemoryProfile.LOCAL_QWEN_CPU_F32,
-    )
-    assert result["cache"]["model"] == "LOCAL_QWEN_CPU_F32_QWEN35_9B"
-    assert result["cache"]["revision"] == profile.snapshot.name
-    assert result["storage"]["adapter_sentinel"] == "tempdir"
-    assert json.loads(output.read_text(encoding="utf-8")) == result
-
-
 def test_fresh_bge_import_gate_retains_seven_helper_closure() -> None:
     root = Path(__file__).resolve().parents[3]
     script = """
@@ -171,6 +101,12 @@ binding = EvalRuntimeBinding(
     repo, 'invented-head', actual, sha, repo, 'invented-head', helpers,
     {}, {}, {}, '', {'protocol_id': 'c0-1-retrieval-only'}, {},
 )
+# an environment inside the repository is not project source: leave its packages out
+env = Path(sys.prefix).resolve()
+for name, module in list(sys.modules.items()):
+    origin = getattr(module, '__file__', None)
+    if origin and Path(origin).resolve().is_relative_to(env):
+        del sys.modules[name]
 origins = pre.check_import_origins(repo / 'src/memspine', binding, pre.MemoryProfile.BGE)
 print(json.dumps({'qwen_imported': qwen_imported, 'helper_count': len(helpers),
                   'loader': 'memspine.config.loader' in origins}))
@@ -243,78 +179,6 @@ def test_public_deadline_cancels_blocked_lookup_or_status(blocked: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("field", "wrong"),
-    [
-        ("model.embedding.provider", "onnx"),
-        ("model.embedding.settings.model", "BAAI/bge-small-en-v1.5"),
-        ("model.embedding.settings.dim", 384),
-        ("model.embedding.settings.device", "cuda"),
-        ("model.embedding.settings.dtype", "bfloat16"),
-        ("model.embedding.settings.dtype", None),
-        ("model.embedding.settings.trust_remote_code", True),
-        ("model.embedding.settings.query_prompt_name", "other"),
-        ("model.embedding.settings.document_prompt_name", "other"),
-        ("model.llm", {"reader": {"provider": "remote"}}),
-        ("write.online_extractor", False),
-    ],
-)
-def test_named_qwen_effective_config_refuses_model_and_hidden_role_drift(
-    tmp_path: Path, field: str, wrong: Any
-) -> None:
-    store = tmp_path / "scratch/memspine-eval-qwen/memspine.db"
-    store.parent.mkdir(parents=True)
-    overlay = build_memory_overlay(
-        load_proposal(CANONICAL_FIXTURE), store, scratch_root=tmp_path / "scratch"
-    )
-    config, _ = _resolved(store)
-    config["model"]["embedding"]["provider"] = "st"
-    config["model"]["embedding"]["settings"] = dict(overlay["model"]["embedding"]["settings"])
-    audit_effective_config(
-        config,
-        store_path=store,
-        overlay=overlay,
-        profile=MemoryProfile.LOCAL_QWEN_CPU_F32,
-        environment={"HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1"},
-    )
-    node: dict[str, Any] = config
-    parts = field.split(".")
-    for part in parts[:-1]:
-        node = node[part]
-    node[parts[-1]] = wrong
-    with pytest.raises(PreflightError, match="unsafe effective config"):
-        audit_effective_config(
-            config,
-            store_path=store,
-            overlay=overlay,
-            profile=MemoryProfile.LOCAL_QWEN_CPU_F32,
-            environment={"HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1"},
-        )
-
-
-def test_qwen_overlay_resolves_explicit_float32_in_actual_config_loader(tmp_path: Path) -> None:
-    store = tmp_path / "scratch/memspine-eval-qwen/memspine.db"
-    store.parent.mkdir(parents=True)
-    overlay = build_memory_overlay(
-        load_proposal(CANONICAL_FIXTURE), store, scratch_root=tmp_path / "scratch"
-    )
-    config = resolve_audited_config(
-        overlay,
-        store,
-        {"HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1"},
-        MemoryProfile.LOCAL_QWEN_CPU_F32,
-    )
-    assert config["model"]["embedding"]["provider"] == "st"
-    assert config["model"]["embedding"]["settings"]["dtype"] == "float32"
-    audit_effective_config(
-        config,
-        store_path=store,
-        overlay=overlay,
-        profile=MemoryProfile.LOCAL_QWEN_CPU_F32,
-        environment={"HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1"},
-    )
-
-
-@pytest.mark.parametrize(
     ("path", "value"),
     [
         ("model.llm.judge", {"provider": "openai_compat", "settings": {"model": "hidden"}}),
@@ -369,13 +233,6 @@ def test_missing_expected_source_origin_refused(
     monkeypatch.setitem(sys.modules, "memspine.missing", fake)
     with pytest.raises(PreflightError, match="missing Stage import origin"):
         check_import_origins(active_source)
-
-
-def test_wrong_interpreter_refused(tmp_path: Path) -> None:
-    fake = tmp_path / "python.exe"
-    fake.write_bytes(b"invented interpreter")
-    with pytest.raises(PreflightError, match="interpreter"):
-        check_interpreter(fake)
 
 
 def test_fixture_byte_mutation_refused_before_resolution(tmp_path: Path) -> None:

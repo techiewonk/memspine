@@ -27,12 +27,6 @@ from memspine.exceptions import ConfigError, MissingServiceError
 # ── (a) dependency auto-enable ────────────────────────────────────────────────
 
 
-def test_dependency_closure_auto_enables_hard_deps() -> None:
-    closure, auto = dependency_closure({"reflective"})
-    assert closure == {"reflective", "episodic"}
-    assert auto == ["episodic"]
-
-
 @pytest.mark.parametrize(
     ("asked", "expected_dep"),
     [

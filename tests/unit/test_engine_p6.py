@@ -186,8 +186,9 @@ async def test_audit_taint_traces_linked_descendants(engine: Engine) -> None:
 async def test_evolution_failure_never_fails_the_write(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """T2: a broken graph store must not fail write() — evolution is
-    best-effort and loud (warning carries the error kind, L1)."""
+    """T2: a failure while proposing links must not fail write() — evolution is
+    best-effort and loud (warning carries the error kind, L1). The graph projector itself
+    reads the store for shared identity and does fail loudly when the store is down."""
     eng = Engine(
         template="core",
         dotenv_path=None,
@@ -214,13 +215,11 @@ async def test_evolution_failure_never_fails_the_write(
                 warning=lambda event, **kw: warnings.append({"event": event, **kw}),
             ),
         )
-        graph = eng._graph
-        assert graph is not None
 
-        async def broken_edges_of(node_id: str) -> list[object]:
+        async def broken_links(**kwargs: object) -> int:
             raise RuntimeError("graph store down")
 
-        monkeypatch.setattr(graph, "edges_of", broken_edges_of)
+        monkeypatch.setattr(engine_module, "propose_links", broken_links)
         record = await eng.write("alpha one")  # must not raise
         assert await eng._require_started().get_record(record.record_id) is not None
         [warning] = [w for w in warnings if w["event"] == "associative.evolution_failed"]

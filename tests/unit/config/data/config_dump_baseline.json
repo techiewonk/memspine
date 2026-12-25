@@ -537,7 +537,8 @@
   },
   "retention": {
    "classes": [],
-   "profile": null
+   "profile": null,
+   "semantic_caps": {}
   },
   "runtime": {
    "background_reserve": 1,
@@ -713,7 +714,7 @@
    "window_topic_k": 2.0
   }
  },
- "json_schema_sha256": "3f36e23e1430bc46bf4a2bb081cd90397d9d66d68c2b8faab666c7b3a259fae7",
+ "json_schema_sha256": "02b07c21c0fd3bcf5a9b27daf1e4905a212563d4b09fabb038249a54a63c8694",
  "preset:chat_roles": {
   "audit": {
    "actions": false,
@@ -1288,7 +1289,8 @@
   },
   "retention": {
    "classes": [],
-   "profile": null
+   "profile": null,
+   "semantic_caps": {}
   },
   "runtime": {
    "background_reserve": 1,
@@ -2037,7 +2039,8 @@
   },
   "retention": {
    "classes": [],
-   "profile": null
+   "profile": null,
+   "semantic_caps": {}
   },
   "runtime": {
    "background_reserve": 1,
@@ -2786,7 +2789,8 @@
   },
   "retention": {
    "classes": [],
-   "profile": null
+   "profile": null,
+   "semantic_caps": {}
   },
   "runtime": {
    "background_reserve": 1,
@@ -3535,7 +3539,8 @@
   },
   "retention": {
    "classes": [],
-   "profile": null
+   "profile": null,
+   "semantic_caps": {}
   },
   "runtime": {
    "background_reserve": 1,
@@ -4284,7 +4289,8 @@
   },
   "retention": {
    "classes": [],
-   "profile": null
+   "profile": null,
+   "semantic_caps": {}
   },
   "runtime": {
    "background_reserve": 1,
@@ -5033,7 +5039,8 @@
   },
   "retention": {
    "classes": [],
-   "profile": null
+   "profile": null,
+   "semantic_caps": {}
   },
   "runtime": {
    "background_reserve": 1,
@@ -5790,7 +5797,8 @@
   },
   "retention": {
    "classes": [],
-   "profile": null
+   "profile": null,
+   "semantic_caps": {}
   },
   "runtime": {
    "background_reserve": 1,
@@ -6551,7 +6559,8 @@
   },
   "retention": {
    "classes": [],
-   "profile": null
+   "profile": null,
+   "semantic_caps": {}
   },
   "runtime": {
    "background_reserve": 1,
@@ -7300,7 +7309,8 @@
   },
   "retention": {
    "classes": [],
-   "profile": null
+   "profile": null,
+   "semantic_caps": {}
   },
   "runtime": {
    "background_reserve": 1,
@@ -8049,7 +8059,8 @@
   },
   "retention": {
    "classes": [],
-   "profile": null
+   "profile": null,
+   "semantic_caps": {}
   },
   "runtime": {
    "background_reserve": 1,
@@ -8798,7 +8809,8 @@
   },
   "retention": {
    "classes": [],
-   "profile": null
+   "profile": null,
+   "semantic_caps": {}
   },
   "runtime": {
    "background_reserve": 1,
@@ -9547,7 +9559,8 @@
   },
   "retention": {
    "classes": [],
-   "profile": null
+   "profile": null,
+   "semantic_caps": {}
   },
   "runtime": {
    "background_reserve": 1,
@@ -10296,7 +10309,8 @@
   },
   "retention": {
    "classes": [],
-   "profile": null
+   "profile": null,
+   "semantic_caps": {}
   },
   "runtime": {
    "background_reserve": 1,
@@ -11045,7 +11059,8 @@
   },
   "retention": {
    "classes": [],
-   "profile": null
+   "profile": null,
+   "semantic_caps": {}
   },
   "runtime": {
    "background_reserve": 1,
@@ -11794,7 +11809,8 @@
   },
   "retention": {
    "classes": [],
-   "profile": null
+   "profile": null,
+   "semantic_caps": {}
   },
   "runtime": {
    "background_reserve": 1,
@@ -12543,7 +12559,8 @@
   },
   "retention": {
    "classes": [],
-   "profile": null
+   "profile": null,
+   "semantic_caps": {}
   },
   "runtime": {
    "background_reserve": 1,
@@ -13298,7 +13315,8 @@
   },
   "retention": {
    "classes": [],
-   "profile": null
+   "profile": null,
+   "semantic_caps": {}
   },
   "runtime": {
    "background_reserve": 1,
@@ -14054,7 +14072,8 @@
   },
   "retention": {
    "classes": [],
-   "profile": null
+   "profile": null,
+   "semantic_caps": {}
   },
   "runtime": {
    "background_reserve": 1,
@@ -14784,7 +14803,8 @@
   },
   "retention": {
    "classes": [],
-   "profile": null
+   "profile": null,
+   "semantic_caps": {}
   },
   "runtime": {
    "background_reserve": 1,
@@ -15533,7 +15553,8 @@
   },
   "retention": {
    "classes": [],
-   "profile": null
+   "profile": null,
+   "semantic_caps": {}
   },
   "runtime": {
    "background_reserve": 1,
@@ -16290,7 +16311,8 @@
   },
   "retention": {
    "classes": [],
-   "profile": null
+   "profile": null,
+   "semantic_caps": {}
   },
   "runtime": {
    "background_reserve": 1,
@@ -17043,7 +17065,8 @@
   },
   "retention": {
    "classes": [],
-   "profile": null
+   "profile": null,
+   "semantic_caps": {}
   },
   "runtime": {
    "background_reserve": 1,
@@ -17813,7 +17836,8 @@
   },
   "retention": {
    "classes": [],
-   "profile": null
+   "profile": null,
+   "semantic_caps": {}
   },
   "runtime": {
    "background_reserve": 1,
@@ -18562,7 +18586,8 @@
   },
   "retention": {
    "classes": [],
-   "profile": null
+   "profile": null,
+   "semantic_caps": {}
   },
   "runtime": {
    "background_reserve": 1,
@@ -19312,7 +19337,8 @@
   },
   "retention": {
    "classes": [],
-   "profile": null
+   "profile": null,
+   "semantic_caps": {}
   },
   "runtime": {
    "background_reserve": 1,
@@ -20074,7 +20100,8 @@
   },
   "retention": {
    "classes": [],
-   "profile": null
+   "profile": null,
+   "semantic_caps": {}
   },
   "runtime": {
    "background_reserve": 1,
@@ -20828,7 +20855,8 @@
   },
   "retention": {
    "classes": [],
-   "profile": null
+   "profile": null,
+   "semantic_caps": {}
   },
   "runtime": {
    "background_reserve": 1,

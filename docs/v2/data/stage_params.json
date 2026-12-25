@@ -750,6 +750,19 @@
    "file_function": "`store/projections/projector.py`; `RecordProjector`, `VectorProjector`, `LexicalProjector`, `GraphProjector`, `Neo4jOutboxProjector`",
    "keys": [
     {
+     "key": "deployment.id",
+     "default": null,
+     "type": "str | None",
+     "description": "ADR-081: stable deployment identity (was `runtime.deployment_id`). Required by shared (cluster) providers such as Postgres, pgvector, OpenSearch, Weaviate, Neo4j and Redis/Valkey, and when `runtime.environment: production`.",
+     "effect": "Stable deployment identity (was `runtime.deployment_id`).",
+     "rebuild": false,
+     "rebuild_scope": "",
+     "screen_ids": [],
+     "range": {
+      "min_length": 1
+     }
+    },
+    {
      "key": "model.embedding.migrate_preset",
      "default": false,
      "type": "bool",
@@ -2273,6 +2286,23 @@
       "multi_agent",
       "regulated"
      ]
+    },
+    {
+     "key": "retention.semantic_caps",
+     "default": {},
+     "type": "dict[Literal['health', 'financial', 'contact', 'identity', 'location'], int]",
+     "description": "RM-52: the longest time a typed fact is kept, in days, per sensitivity label of its predicate, for example `{location: 30}`. An unknown label or a value that is not a positive whole number is rejected. A label only selects a cap; it never allows a deletion that a retention policy refuses. Empty: no cap.",
+     "effect": "The longest time a typed fact is kept, in days, per sensitivity label of its predicate, for example `{location: 30}`.",
+     "rebuild": false,
+     "rebuild_scope": "",
+     "screen_ids": [],
+     "choices": [
+      "health",
+      "financial",
+      "contact",
+      "identity",
+      "location"
+     ]
     }
    ],
    "prompts": [],
@@ -2470,6 +2500,16 @@
    "file_function": "`stages/extract_graph.py` (prompts `extract_edges`, `resolve_entity`, `invalidate_edge`)",
    "keys": [
     {
+     "key": "firewall.protected_keys",
+     "default": [],
+     "type": "list[str]",
+     "description": "Fact keys (`entity` or `entity.attribute`) only operator/system sources may write; others are quarantined.",
+     "effect": "Fact keys (`entity` or `entity.attribute`) only operator/system sources may write; others are quarantined.",
+     "rebuild": false,
+     "rebuild_scope": "",
+     "screen_ids": []
+    },
+    {
      "key": "graph.entity_embeddings",
      "default": false,
      "type": "bool",
@@ -2531,6 +2571,16 @@
    "name": "rule_edges, reconcile, histories",
    "file_function": "`stages/rule_edges.py`, `reconcile.py`, `histories.py`",
    "keys": [
+    {
+     "key": "firewall.protected_keys",
+     "default": [],
+     "type": "list[str]",
+     "description": "Fact keys (`entity` or `entity.attribute`) only operator/system sources may write; others are quarantined.",
+     "effect": "Fact keys (`entity` or `entity.attribute`) only operator/system sources may write; others are quarantined.",
+     "rebuild": false,
+     "rebuild_scope": "",
+     "screen_ids": []
+    },
     {
      "key": "offline.near_duplicate_text",
      "default": 0.8,
@@ -8650,6 +8700,26 @@
      "screen_ids": []
     },
     {
+     "key": "cli:--selected-preflight-only",
+     "default": false,
+     "type": "bool",
+     "description": "verify selected input/protocol hashes and stop before adapter/backend construction",
+     "effect": "verify selected input/protocol hashes and stop before adapter/backend construction",
+     "rebuild": false,
+     "rebuild_scope": "",
+     "screen_ids": []
+    },
+    {
+     "key": "cli:--selected-split",
+     "default": null,
+     "type": "str",
+     "description": "frozen split JSON for a selected run",
+     "effect": "frozen split JSON for a selected run",
+     "rebuild": false,
+     "rebuild_scope": "",
+     "screen_ids": []
+    },
+    {
      "key": "cli:--skip-preflight",
      "default": false,
      "type": "bool",
@@ -8660,11 +8730,26 @@
      "screen_ids": []
     },
     {
+     "key": "cli:--split-role",
+     "default": null,
+     "type": "str",
+     "description": "explicit side of --selected-split; blind never falls back to heldout",
+     "effect": "explicit side of --selected-split; blind never falls back to heldout",
+     "rebuild": false,
+     "rebuild_scope": "",
+     "screen_ids": [],
+     "choices": [
+      "dev",
+      "blind",
+      "heldout"
+     ]
+    },
+    {
      "key": "cli:--trace-full",
      "default": false,
      "type": "bool",
-     "description": "log, per question, the exact reader prompt, the raw reader reply, every retry / post-step call and the judge prompt and raw reply (row meta.trace_full); with MEMSPINE_FORENSICS_DIR the memspine adapter also writes write_trace.jsonl and extra read-path fields. Off by default (size); scoring is unchanged",
-     "effect": "log, per question, the exact reader prompt, the raw reader reply, every retry / post-step call and the judge prompt and raw reply (row meta.trace_full); with MEMSPINE_FORENSICS_DIR the memspine adapter also writes write_trace.jsonl and extr",
+     "description": "log ranking and packing stages and the context after budget enforcement (contexts.jsonl), including in retrieval-only mode. QA runs also log reader and judge prompts and replies (reads.jsonl). Off by default",
+     "effect": "log ranking and packing stages and the context after budget enforcement (contexts.jsonl), including in retrieval-only mode.",
      "rebuild": false,
      "rebuild_scope": "",
      "screen_ids": []
@@ -8839,5 +8924,5 @@
   "workers.temporal": "no read site matched an inventory stage"
  },
  "unattributed_count": 132,
- "schema_key_count": 589
+ "schema_key_count": 590
 }
