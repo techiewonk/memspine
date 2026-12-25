@@ -53,7 +53,7 @@ def _engine(db: Path) -> Engine:
     )
 
 
-async def test_zero_budget_flush_reports_pending_under_owned_drain_contention(
+async def test_short_budget_flush_reports_pending_under_owned_drain_contention(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _assert_origin()
@@ -126,7 +126,8 @@ async def test_zero_budget_flush_reports_pending_under_owned_drain_contention(
         actor = asyncio.create_task(own_drain_lock())
         try:
             await asyncio.wait_for(entered.wait(), timeout=2)
-            flush = await eng.flush_windows("target", final=True)
+            # without a budget a flush waits for the running drain instead
+            flush = await eng.flush_windows("target", final=True, timeout_s=0.2)
         finally:
             release.set()
             await actor
@@ -166,7 +167,7 @@ async def test_zero_budget_flush_reports_pending_under_owned_drain_contention(
             "unrelated_zero_fact_coverage": control_coverage is not None,
         }
         EVIDENCE.mkdir(parents=True, exist_ok=True)
-        (EVIDENCE / "zero-budget-control.json").write_text(
+        (EVIDENCE / "short-budget-control.json").write_text(
             json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf8"
         )
         assert flush.get("frontier_pending") == "discovery"

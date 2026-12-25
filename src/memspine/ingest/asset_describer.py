@@ -31,6 +31,7 @@ from typing import Any, Protocol
 
 from memspine.derive.write import write_derived
 from memspine.observability import tap
+from memspine.services.storage.background_admission import background_admission_context
 from memspine.store.records import MemoryRecord, RecordStatus, SourceInfo
 
 __all__ = [
@@ -414,7 +415,11 @@ async def on_read(
     tasks = _tasks(eng)
     for rid, rec in pending.items():
         if rid not in tasks:
-            task = asyncio.ensure_future(describe_and_deposit(eng, ns, rec, trigger="on_read"))
+            # Outlives a timed-out read, so it must take its own maintenance admission.
+            task = asyncio.create_task(
+                describe_and_deposit(eng, ns, rec, trigger="on_read"),
+                context=background_admission_context(),
+            )
             tasks[rid] = task
             task.add_done_callback(lambda _t, rid=rid: tasks.pop(rid, None))  # type: ignore[misc]
     timeout = float(eng._config().write.asset_describe_timeout_s)

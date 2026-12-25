@@ -228,10 +228,12 @@ class TransportRunner(InlineRunner):
             return DrainReport()
         return await InlineRunner.drain(self, scope)
 
-    async def drain_through(self, scope: Any, stage: str, through: int) -> DrainReport:
+    async def drain_through(
+        self, scope: Any, stage: str, through: int, *, wait: bool = False
+    ) -> DrainReport:
         """Preserve producer-only worker ownership for a caller-captured prefix."""
         if self.local_drain:
-            return await InlineRunner.drain_through(self, scope, stage, through)
+            return await InlineRunner.drain_through(self, scope, stage, through, wait=wait)
         if not isinstance(scope, OwnerScope) or stage not in self.stages:
             raise ValueError("bounded drain requires a scope and registered stage")
         if (

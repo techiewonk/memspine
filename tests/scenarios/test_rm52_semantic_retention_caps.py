@@ -191,10 +191,11 @@ async def test_cap_startup_wakes_durable_window_work_only_after_readiness(
         assert eng._windows is not None and eng._windows._outbox is not None
         outbox = eng._windows._outbox
 
-        async def leave_durable_work(_scope: object = None) -> DrainReport:
+        async def leave_durable_work(*_args: object, **_kwargs: object) -> DrainReport:
             return DrainReport()
 
         monkeypatch.setattr(outbox, "drain", leave_durable_work)
+        monkeypatch.setattr(outbox, "drain_through", leave_durable_work)
         await eng.ingest_messages(
             [msg("m2", "Nora", "Nora lives in Lisbon.", "2026-10-01T09:01:00+00:00")],
             namespace="a",

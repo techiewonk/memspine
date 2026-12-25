@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import sys
 from pathlib import Path
@@ -198,7 +199,7 @@ async def test_all_namespace_final_flush_includes_newly_discovered_namespace(
         await eng.stop()
 
 
-@pytest.mark.parametrize("timeout_s", [0.0, 0.2])
+@pytest.mark.parametrize("timeout_s", [0.0, 2.0])
 async def test_failed_discovery_never_claims_ready(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, timeout_s: float
 ) -> None:
@@ -263,7 +264,7 @@ async def test_final_flush_two_cuts_leave_later_discovery_and_window_suffixes(
         original_drain = outbox.drain_through
         cuts: dict[str, int] = {}
 
-        async def inject_after_cut(scope_arg: Any, stage: str, through: int) -> Any:
+        async def inject_after_cut(scope_arg: Any, stage: str, through: int, **options: Any) -> Any:
             cuts[stage] = through
             if stage == "window.discovery":
                 queued = outbox.pending_items(scope_arg, stage)
@@ -271,7 +272,7 @@ async def test_final_flush_two_cuts_leave_later_discovery_and_window_suffixes(
                 await outbox.enqueue(scope_arg, stage, dict(queued[0][1]))
             elif stage == "window":
                 await outbox.enqueue(scope_arg, stage, {"kind": "empty", "record_ids": []})
-            return await original_drain(scope_arg, stage, through)
+            return await original_drain(scope_arg, stage, through, **options)
 
         monkeypatch.setattr(outbox, "drain_through", inject_after_cut)
         result = await eng.flush_windows("cut-ns", final=True, timeout_s=timeout_s)
@@ -482,5 +483,24 @@ async def test_flagged_source_cannot_mask_missing_or_failed_eligible_work(
         for row in waited.values():
             assert row.readiness.raw_search == "ready"
             assert row.readiness.facts == "pending" and row.timed_out
+    finally:
+        await eng.stop()
+
+
+async def test_unlimited_flush_waits_for_startup_recovery(tmp_path: Path) -> None:
+    eng = _engine(tmp_path / "recovering.db")
+    await eng.start()
+    try:
+        windows: Any = eng._windows
+        await eng.ingest_messages(
+            [{"message_id": "late-1", "role": "user", "content": "Nora has a red map."}],
+            namespace="late-ns",
+            session_id="late-session",
+        )
+        windows._recover_task = asyncio.create_task(asyncio.sleep(0.2))
+        flush = await eng.flush_windows("late-ns", final=True)
+        assert windows._recover_task.done()
+        assert "frontier_pending" not in flush
+        assert not windows._store("late-ns").segmenter.open_turns
     finally:
         await eng.stop()

@@ -72,10 +72,11 @@ async def test_cli_namespace_drains_only_selected_queued_scope(tmp_path: Path) -
     try:
         assert first._windows is not None and first._windows._outbox is not None
 
-        async def leave_queued(scope: Any = None) -> DrainReport:
+        async def leave_queued(*args: Any, **kwargs: Any) -> DrainReport:
             return DrainReport()
 
         first._windows._outbox.drain = leave_queued
+        first._windows._outbox.drain_through = leave_queued
         for namespace in ("selected", "other"):
             await first.ingest_messages(
                 [

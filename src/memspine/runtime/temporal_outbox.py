@@ -584,8 +584,12 @@ class TemporalOutboxRunner(InlineRunner):
                         break
         return report
 
-    async def drain_through(self, scope: OwnerScope, stage: str, through: int) -> DrainReport:
-        """Ask the authorized Temporal worker for exactly one immutable stage prefix."""
+    async def drain_through(
+        self, scope: OwnerScope, stage: str, through: int, *, wait: bool = False
+    ) -> DrainReport:
+        """Ask the authorized Temporal worker for exactly one immutable stage prefix.
+
+        The worker's result is always awaited, so ``wait`` changes nothing here."""
         if not isinstance(scope, OwnerScope) or stage not in self.stages:
             raise ValueError("bounded drain requires a scope and registered stage")
         if (

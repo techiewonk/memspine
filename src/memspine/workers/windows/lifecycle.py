@@ -132,16 +132,15 @@ class LifecyclePart(WindowState):
         D is captured once after draft/staged acceptance, before any drain lock or
         worker wait. W is captured once after D's observer and the final close
         persist their work. Later arrivals remain for a later caller.
+
+        One failed item never stops the rest: every other window is still closed and
+        run, and ``frontier_pending`` names the first stage that kept unsettled work.
         """
         outbox = self._outbox
         assert outbox is not None
+        pending: str | None = None
         await self.recover_inline_resolver(namespace)
-        recovery = self._recover_task
-        if recovery is not None and not recovery.done():
-            return {**self.stats(), "frontier_pending": "recovery"}
-        if recovery is not None:
-            recovery.result()
-        self._recovered = True
+        await self._await_recovery()
         if namespace is not None:
             await self._restore_draft(namespace)
         await self._persist_staged(force=True, namespace=namespace)
@@ -164,9 +163,8 @@ class LifecyclePart(WindowState):
         )
         discovery = {ns: outbox.store.last_offset(self._scope(ns), DISCOVERY_STAGE) for ns in names}
         for ns, through in discovery.items():
-            await outbox.drain_through(self._scope(ns), DISCOVERY_STAGE, through)
-            if not self._frontier_settled(ns, DISCOVERY_STAGE, through):
-                return {**self.stats(), "frontier_pending": "discovery"}
+            if not await self._drain_prefix(ns, DISCOVERY_STAGE, through):
+                pending = pending or "discovery"
         for ns in names:
             store = self._store(ns)
             for win in store.windows.values():
@@ -189,10 +187,25 @@ class LifecyclePart(WindowState):
             ns: outbox.store.last_offset(self._scope(ns), WINDOW_STAGE) for ns in names
         }
         for ns, through in window_targets.items():
-            await outbox.drain_through(self._scope(ns), WINDOW_STAGE, through)
-            if not self._frontier_settled(ns, WINDOW_STAGE, through):
-                return {**self.stats(), "frontier_pending": "window"}
-        return self.stats()
+            if not await self._drain_prefix(ns, WINDOW_STAGE, through):
+                pending = pending or "window"
+        return self.stats() if pending is None else {**self.stats(), "frontier_pending": pending}
+
+    async def _drain_prefix(self, namespace: str, stage: str, through: int) -> bool:
+        """Run one fixed prefix to the end for an unbounded flush; True when it settled.
+
+        Waits for a drain that is already running in this process, then retries failed
+        items once: a single failed model call must not cost the caller its facts.
+        """
+        outbox = self._outbox
+        assert outbox is not None
+        for _ in range(2):
+            report = await outbox.drain_through(self._scope(namespace), stage, through, wait=True)
+            if self._frontier_settled(namespace, stage, through):
+                return True
+            if report.fenced:
+                break  # an erasure moved the source: the next flush derives it again
+        return False
 
     async def _flush_final_durable_bounded(
         self, namespace: str | None, timeout_s: float

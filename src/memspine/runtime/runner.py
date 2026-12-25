@@ -667,12 +667,16 @@ class InlineRunner:
             )
         return report
 
-    async def drain_through(self, scope: OwnerScope, stage: str, through: int) -> DrainReport:
+    async def drain_through(
+        self, scope: OwnerScope, stage: str, through: int, *, wait: bool = False
+    ) -> DrainReport:
         """Execute one caller-captured (scope, stage) prefix, leaving later work queued.
 
         The absolute cut is supplied before this method waits for the drain lock. A
         coalesced job keeps its durable target; a partial claim checkpoints only
         this prefix and releases its suffix without spending a retry attempt.
+        ``wait`` waits for a drain already running here; without it a busy runner
+        returns at once and the caller sees its prefix still pending.
         """
         if not isinstance(scope, OwnerScope) or stage not in self._handlers:
             raise ValueError("bounded drain requires a scope and registered stage")
@@ -690,11 +694,14 @@ class InlineRunner:
             and not any(hole.offset <= through and not hole.waived for hole in progress.holes)
         ):
             return report
-        try:
-            async with asyncio.timeout(0):
-                await self._drain_lock.acquire()
-        except TimeoutError:
-            return report  # an independently owned drain is never awaited or cancelled
+        if wait:
+            await self._drain_lock.acquire()
+        else:
+            try:
+                async with asyncio.timeout(0):
+                    await self._drain_lock.acquire()
+            except TimeoutError:
+                return report  # an independently owned drain is never awaited or cancelled
         try:
             if self._stopping:
                 report.stopped = True

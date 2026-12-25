@@ -177,7 +177,13 @@ def classification_diagnostic(
 
 
 async def typed_sources_current(eng: Any, record: MemoryRecord) -> bool:
-    """A typed claim cannot outlive its cited source snapshots or their consent."""
+    """A typed claim cannot outlive its cited source snapshots or their consent.
+
+    One exception: a source that was hard-erased is skipped when the claim carries a valid
+    restatement proof naming it, its quotes are scrubbed, and another proven source is live.
+    """
+    from memspine.trust.restatement import valid_proof
+
     envelope = record.fingerprint.envelope
     if envelope is None or envelope.get("registry") is None:
         return True
@@ -185,8 +191,13 @@ async def typed_sources_current(eng: Any, record: MemoryRecord) -> bool:
     cited = [*claim.evidence, *(item for role in claim.role_bindings for item in role.evidence)]
     storage = eng._require_started()
     sources: dict[str, MemoryRecord] = {}
+    proven = set(valid_proof(record))
+    erased: set[str] = set()
     for source_id in record.source.parents:
         source = await storage.get_record(source_id)
+        if source is None and source_id in proven:
+            erased.add(source_id)
+            continue
         if (
             source is None
             or source.namespace != record.namespace
@@ -199,10 +210,17 @@ async def typed_sources_current(eng: Any, record: MemoryRecord) -> bool:
         if not inflated:
             return False
         sources[source_id] = inflated[0]
+    if erased and not proven & sources.keys():
+        return False
     seen: set[str] = set()
     for item in cited:
         turn = item.turn
         if turn is None:
+            continue
+        if turn.source_id in erased:
+            if item.span is not None and item.span.quote is not None:
+                return False
+            seen.add(turn.source_id)
             continue
         source = sources.get(turn.source_id)
         if source is None or source.version != turn.source_version:

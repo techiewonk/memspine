@@ -159,6 +159,13 @@ class EntityResolveStage:
         self._fenced_sources: dict[str, set[str]] = {}
         self._projection_events: set[str] = set()
 
+    def _planner(self, registry: EntityRegistry) -> EntityResolveStage:
+        """A throwaway stage that decides on a copy of the registry. It shares the name-vector
+        cache, so a hard erase (``forget_names``) still finds every name that was embedded."""
+        planner = EntityResolveStage(self.settings, registry=registry)
+        planner._vec = self._vec
+        return planner
+
     def as_stage(self) -> EnvelopeStage:
         return EnvelopeStage("resolve", RESOLVE_ORDER, self.run)
 
@@ -548,11 +555,7 @@ class EntityResolveStage:
                         and env.registry.object_kind != "entity"
                     ):
                         continue
-                    planner = EntityResolveStage(
-                        self.settings,
-                        registry=EntityRegistry.replay(working._history),
-                        embed=self._vec._embed if self._vec is not None else None,
-                    )
+                    planner = self._planner(EntityRegistry.replay(working._history))
                     await planner._resolve_surface_locked(
                         mention.surface,
                         type=entity_type,
@@ -683,11 +686,7 @@ class EntityResolveStage:
                         continue
                     # Plan on a disposable copy: no warm state changes until the native
                     # append returns the original committed resolution for this key.
-                    planner = EntityResolveStage(
-                        self.settings,
-                        registry=EntityRegistry.replay(self.registry._history),
-                        embed=self._vec._embed if self._vec is not None else None,
-                    )
+                    planner = self._planner(EntityRegistry.replay(self.registry._history))
                     await planner._resolve_surface_locked(
                         mention.surface,
                         type=entity_type,
