@@ -267,9 +267,6 @@ def apply_stamp(record: MemoryRecord, pending: PendingStamp) -> MemoryRecord:
     if st.source_at is not None:
         update["source_at"] = st.source_at
         update["source_precision"] = "day" if st.precision == "day" else "instant"
-    elif "civil_time_unresolved" in st.notes:
-        # ADR-090: civil source text without a declared zone; no resolved instant
-        update["source_precision"] = "unknown"
     update["source_tz"] = st.source_tz
     ax = record.axes
     update["axes"] = RecordAxes(

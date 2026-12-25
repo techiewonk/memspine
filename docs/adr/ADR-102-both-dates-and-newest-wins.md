@@ -29,8 +29,12 @@ A rule fact was stored with the day of the message as its event date. "I moved l
   start is an unclear case for the decision layer, not a plain newest-wins.
 - The erased text leaves the disk at the next sleep, not at the forget itself.
 - The personal and move rules are English only (RM-188).
-- A message with an offset other than UTC keeps it (`source_tz`), so "last month" is read on the
-  speaker's calendar. The event date is stored as that calendar date.
+- **Time zones.** The zone of a message is the one it declares (`tz`), else the offset in its
+  timestamp, else +00:00. A fact keeps the zone of its source (`source_tz`; empty means +00:00), so
+  "last month" is read on the speaker's calendar. The event date is stored as that calendar date.
+  `source_clock.timezone_origin` says `declared`, `source` or `default`.
+- This replaces the ADR-090 / D-100 Q-S2 rule that a message time without a zone stays undated
+  text. `Engine.write(valid_from=...)` still refuses a naive value.
 - Two statements of one dated fact support each other: the message clock a date was read from is
   not part of the claim (`trust/restatement.py`).
 - A list card with an erased item is dropped and built again from the facts that are left.

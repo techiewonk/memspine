@@ -97,3 +97,35 @@ async def test_last_month_is_read_in_the_speakers_zone(
             await eng.rebuild()
     finally:
         await eng.stop()
+
+
+@pytest.mark.parametrize(
+    ("said", "tz", "kept", "month"),
+    [
+        ("2026-10-01T02:00:00+05:30", None, "+05:30", "2026-09"),  # extracted
+        ("2026-09-30T20:30:00Z", "Asia/Kolkata", "Asia/Kolkata", "2026-09"),  # defined wins
+        ("2026-10-01T02:00:00", "Europe/Berlin", "Europe/Berlin", "2026-09"),
+        ("2026-10-01T02:00:00", None, None, "2026-09"),  # neither: +00:00
+    ],
+)
+async def test_message_and_fact_keep_the_zone(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    said: str,
+    tz: str | None,
+    kept: str | None,
+    month: str,
+) -> None:
+    eng = await boot(monkeypatch, tmp_path / "m.db")
+    try:
+        message = msg("m1", "maya", "I moved to Porto last month.", said)
+        await send(eng, [{**message, "tz": tz} if tz else message])
+        for _ in range(2):  # the same after a rebuild from the log
+            records = await eng.list_records(NS)
+            assert {r.source_tz for r in records} == {kept}
+            fact = await _fact(eng, "maya resides_in Porto")
+            assert f"happened:{month}" in fact.tags
+            assert "said:2026-10-01" in fact.tags  # the sender's day, also when UTC says 30 Sept
+            await eng.rebuild()
+    finally:
+        await eng.stop()

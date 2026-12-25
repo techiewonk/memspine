@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from memspine.config import constants
 from memspine.core.correction import detect_correction
@@ -204,6 +205,11 @@ async def apply_turns(
             if isinstance(envelope, Mapping)  # ADR-090: civil source text stays undated
             else eng._event_time(turn.get("timestamp")) or valid_from
         )
+        if stamp is not None and isinstance(envelope, Mapping):
+            # The durable turn keeps only the offset; the declared zone name has the DST rules.
+            zone_name = (envelope.get("source_clock") or {}).get("timezone")
+            if zone_name:
+                stamp = stamp.astimezone(ZoneInfo(zone_name))
         if stamp is not None and effective_session and eng._config().read.session_sequence:
             stamp = eng._sequenced(namespace, effective_session, eng._localize(stamp))
         pending = None

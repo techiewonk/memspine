@@ -63,11 +63,11 @@ async def test_aware_datetime_is_untouched_and_silent() -> None:
         await eng.stop()
 
 
-async def test_naive_message_time_stays_civil_text_and_aware_resolves() -> None:
+async def test_naive_message_time_is_read_as_utc_and_aware_resolves() -> None:
     eng = _engine(skip_defaulted_dates=True)
     await eng.start()
     try:
-        civil = await eng.ingest_messages(
+        naive = await eng.ingest_messages(
             [
                 {"role": "user", "content": "hello there", "created_at": "2023-05-08T23:30:00"},
                 {"role": "user", "content": "a day note", "created_at": "2023-05-08"},
@@ -75,14 +75,17 @@ async def test_naive_message_time_stays_civil_text_and_aware_resolves() -> None:
             namespace="n",
         )
         for rec, text, precision in zip(
-            civil, ("2023-05-08T23:30:00", "2023-05-08"), ("instant", "day"), strict=True
+            naive, ("2023-05-08T23:30:00", "2023-05-08"), ("instant", "day"), strict=True
         ):
             message = rec.source.message
             assert message["created_at"] == text
-            assert message["source_clock"]["precision"] == "unknown"
             assert message["source_clock"]["text_precision"] == precision
-            assert rec.source_at is None  # no resolved instant, no guessed zone
-            assert "ts_defaulted" in rec.tags
+            # ADR-102: +00:00 is the default zone, and the envelope says it was assumed
+            assert message["source_clock"]["timezone_origin"] == "default"
+            assert rec.source_at is not None
+            assert rec.source_at.astimezone(UTC).date().isoformat() == "2023-05-08"
+            assert rec.source_precision == rec.event_precision == precision
+            assert "ts_defaulted" not in rec.tags
         declared = await eng.ingest_messages(
             [
                 {

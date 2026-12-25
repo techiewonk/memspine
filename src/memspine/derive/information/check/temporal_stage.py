@@ -49,6 +49,7 @@ from typing import Any, Literal
 from memspine.core.event_date import happened_label
 from memspine.derive.information.check.temporal import (
     TemporalCandidate,
+    _zone,
     anchor,
     normalise_relative_phrase,
     precision_interval,
@@ -69,6 +70,7 @@ __all__ = [
     "find_relative",
     "happened_label_for",
     "resolve_text",
+    "said_day",
 ]
 
 STAGE_ORDER = 100
@@ -607,6 +609,13 @@ def audit_precision(ref: TemporalRef, evidence_precision: str) -> bool:
     if ref.at is None:
         return ref.precision == "unknown"
     return _pidx(ref.precision) >= _pidx(evidence_precision)
+
+
+def said_day(moment: datetime, source_tz: str | None) -> str:
+    """The calendar day ``moment`` was said on, in the zone it was said in."""
+    if source_tz and source_tz != "unknown" and moment.tzinfo is not None:
+        moment = moment.astimezone(_zone(source_tz))
+    return moment.date().isoformat()
 
 
 def happened_label_for(start: TemporalRef | None, end: TemporalRef | None = None) -> str | None:

@@ -10,10 +10,9 @@ client-declared zone. Event time comes later, from extraction. Rules:
   instant in UTC). Accepted: aware or naive ``datetime``, ISO 8601 strings (with ``Z`` or an offset, or
   a bare date), epoch seconds or milliseconds (number or digit string). An unparseable value gives
   ``source_at = None`` and the flag ``stamp_unparsed``; it never falls back to now (W-04).
-* A zone is the segment zone, else the envelope zone, else unknown. A naive or date-only time with an
-  unknown zone has no resolved instant (ADR-090, D-100 Q-S2): ``source_at`` is None, the flag is
-  ``tz_unknown``, the note ``civil_time_unresolved``, ``precision == "unknown"`` and ``source_tz ==
-  "unknown"``. No operator default zone is ever applied.
+* A zone is the segment zone, else the envelope zone, else the offset in the value. A naive or
+  date-only time with none of them is read as +00:00 (ADR-102): the flag is ``tz_unknown``, the note
+  ``default_utc`` and ``source_tz == "unknown"``, so an assumed zone stays visible.
 * DST edges: a wall time inside a spring-forward gap is flagged ``dst_gap`` (resolved with the offset
   before the transition); a repeated autumn hour is flagged ``dst_ambiguous`` (resolved to the first).
 * Skew: a source time later than ``recorded_at`` plus the tolerance is flagged ``future_skew`` and kept.
@@ -269,10 +268,10 @@ def parse_source_time(
             flags,
             notes,
         )
-    # naive or date-only time, zone unknown: civil text, no resolved instant, no guessed zone
+    # no zone declared or carried: +00:00 is assumed (ADR-102) and flagged as assumed
     flags.append("tz_unknown")
-    notes.append("civil_time_unresolved")
-    return None, _UNKNOWN, True, "unknown", flags, notes
+    notes.append("default_utc")
+    return dt.replace(tzinfo=UTC), _UNKNOWN, True, precision, flags, notes
 
 
 # ------------------------------------------------------------------------------------------- write id

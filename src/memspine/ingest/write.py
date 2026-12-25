@@ -495,7 +495,9 @@ async def write(
             state["assistant"] = (record.record_id, content[:600])
     if valid_from is not None:
         stamp = eng._localize(valid_from)
-        record = record.model_copy(update={"valid_from": stamp, **turn_times(stamp)})
+        record = record.model_copy(
+            update={"valid_from": stamp, **turn_times(stamp, record.source.message)}
+        )
     elif eng._config().read.skip_defaulted_dates:
         # I7: the event time is the write clock, not the source's; date renders skip it.
         record = record.model_copy(update={"tags": [*record.tags, constants.UNDATED_TAG]})

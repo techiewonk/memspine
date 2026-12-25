@@ -191,15 +191,26 @@ def test_unknown_fields_are_refused_by_name_and_metadata_is_verbatim() -> None:
         (datetime(2026, 10, 1, 8, 30), "instant"),
     ],
 )
-def test_naive_and_date_only_times_stay_civil_text(value, text_precision) -> None:
-    """ADR-090 (DS-08): no resolved instant and never a guessed zone."""
+def test_naive_and_date_only_times_are_read_as_utc(value, text_precision) -> None:
+    """ADR-102: +00:00 is the default zone; the clock says it was assumed."""
     result = normalise_messages([message(created_at=value)], namespace="n", now=NOW)[0]
     assert result["created_at"] == value
-    assert result["timestamp"] is None
+    stated = value if isinstance(value, datetime) else datetime.fromisoformat(value)
+    assert result["timestamp"] == stated.replace(tzinfo=UTC)
     clock = result["_source_clock"]
-    assert clock["precision"] == "unknown"
-    assert clock["text_precision"] == text_precision
-    assert clock["timezone"] is None and clock["timezone_origin"] == "unknown"
+    assert clock["precision"] == clock["text_precision"] == text_precision
+    assert clock["timezone"] is None and clock["timezone_origin"] == "default"
+
+
+def test_a_declared_zone_is_kept_for_a_time_with_an_offset() -> None:
+    """The offset fixes the instant, the declared zone the calendar (ADR-102)."""
+    result = normalise_messages(
+        [message(created_at="2026-09-30T20:30:00Z", tz="Asia/Kolkata")], namespace="n", now=NOW
+    )[0]
+    assert result["timestamp"] == datetime(2026, 9, 30, 20, 30, tzinfo=UTC)
+    assert result["timestamp"].date().isoformat() == "2026-10-01"
+    clock = result["_source_clock"]
+    assert (clock["timezone"], clock["timezone_origin"]) == ("Asia/Kolkata", "source")
 
 
 def test_aware_time_resolves_and_a_declared_zone_resolves_civil_text() -> None:

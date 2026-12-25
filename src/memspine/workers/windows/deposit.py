@@ -8,7 +8,7 @@ from typing import Any
 
 from memspine.config import constants
 from memspine.derive.information.check import role_filter
-from memspine.derive.information.check.temporal_stage import happened_label_for
+from memspine.derive.information.check.temporal_stage import happened_label_for, said_day
 from memspine.derive.information.envelope.envelope_compiler import storage_kind
 from memspine.derive.information.envelope.items import ItemsOutcome
 from memspine.derive.knowledge.integration_stage import deposit_attribute as integration_attribute
@@ -140,7 +140,7 @@ class DepositPart(WindowState):
                 f"rule:{prepared.window_id}",
                 kind=storage_kind(envelope.kind),
                 happened=happened,
-                said=said.date().isoformat(),
+                said=said_day(said, sources[0].source_tz),
                 extra_tags=[
                     "window_fact",
                     f"window:{prepared.window_id}",
@@ -395,7 +395,9 @@ class DepositPart(WindowState):
                     f"win:{window_id}",
                     kind=storage_kind(env.kind),
                     happened=happened_label,
-                    said=said.date().isoformat() if happened is not None and said else None,
+                    said=said_day(said, by_id[parents[0]].source_tz)
+                    if happened is not None and said
+                    else None,
                     extra_tags=tags,
                     require_live=member_ids,
                     trust_cap=env.assessment.source_trust,

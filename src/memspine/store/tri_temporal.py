@@ -5,7 +5,7 @@ the tests. Rule S6-2: never invent a date. A field stays ``None`` unless somethi
 
 * a turn written with a timestamp: ``source_at`` = that timestamp (precision ``instant``), and its event
   interval starts there, basis ``explicit``;
-* a derived record: ``source_at`` is its earliest source parent's, precision likewise;
+* a derived record: ``source_at`` is its earliest source parent's, precision and zone likewise;
 * a window episode, or a window fact that carries the first window turn's date, took the *window start*
   as its event time: basis ``inferred`` at the window's precision (``day``), so the "undated fact takes
   the window start" behaviour is visible as data instead of passing as an exact date.
@@ -13,7 +13,7 @@ the tests. Rule S6-2: never invent a date. A field stays ``None`` unless somethi
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
@@ -31,16 +31,21 @@ WINDOW_FACT_TAG = "window_fact"
 _WINDOW_EPISODE_CHANNEL = "window_episode"  # constants.WINDOW_EPISODE_CHANNEL
 
 
-def turn_times(timestamp: datetime | None) -> dict[str, Any]:
+def turn_times(
+    timestamp: datetime | None, message: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
     """Fields for a turn: its timestamp as the source time and the start of its event interval.
 
-    ``None`` (the source gave no timestamp; ``valid_from`` is the write clock) sets nothing."""
+    ``None`` (the source gave no timestamp; ``valid_from`` is the write clock) sets nothing.
+    A ``message`` whose source clock states only a date is known to the day."""
     if timestamp is None:
         return {}
+    clock = (message or {}).get("source_clock") or {}
+    precision = "day" if clock.get("text_precision") == "day" else "instant"
     return {
         "source_at": timestamp,
-        "source_precision": "instant",
-        "event_precision": "instant",
+        "source_precision": precision,
+        "event_precision": precision,
         "event_basis": "explicit",
         **_zone_field(timestamp),
     }
@@ -88,6 +93,8 @@ def derived_times(
         out["source_at"] = first.source_at
         if first.source_precision is not None:
             out["source_precision"] = first.source_precision
+        if getattr(first, "source_tz", None) is not None:  # the calendar its dates were read on
+            out["source_tz"] = first.source_tz
     windowed = channel == _WINDOW_EPISODE_CHANNEL or WINDOW_FACT_TAG in tags
     if windowed and parents:
         start = min(parents, key=lambda p: _naive_key(p.valid_from)).valid_from

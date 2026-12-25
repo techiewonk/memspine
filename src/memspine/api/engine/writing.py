@@ -221,8 +221,8 @@ class WritingPart(EngineState):
         ``ValueError`` naming it (``timestamp``, ``speaker``, ``name``, ``timezone`` and
         ``turn_id`` name their canonical field). ``metadata`` is stored verbatim and never
         interpreted. ``created_at`` accepts ISO text or datetime: an aware value resolves;
-        a naive or date-only one resolves only with a declared ``tz``, otherwise it stays
-        civil source text (``source_clock.precision`` ``unknown``) and no zone is guessed.
+        a naive or date-only one is read in the declared ``tz``, else as +00:00 (ADR-102;
+        ``source_clock.timezone_origin`` is then ``default``).
         A batch ``valid_from`` (aware) fills a missing ``created_at``; absent source time
         uses the engine clock and retains its generated provenance. Write policies, firewall and
         trust still apply; optional extraction respects conversation boundaries.

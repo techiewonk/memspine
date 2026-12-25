@@ -90,8 +90,8 @@ async def test_flag_off_is_unchanged(tmp_path: Path) -> None:
         assert eng._config().write.stamping is False
         await eng.ingest_messages(GROUP, namespace=NS, session_id="s1")
         zones = {r.content: r.source_tz for r in await rows(eng)}
-        # the offset a message carries is always kept (ADR-102); nothing else is stamped
-        assert zones.pop("Bram, I moved to Oslo") == "+09:00"
+        # the zone a message declares is always kept (ADR-102); nothing else is stamped
+        assert zones.pop("Bram, I moved to Oslo") == "Asia/Tokyo"
         assert set(zones.values()) == {None}
         for r in await rows(eng):
             assert r.axes.participants == []
@@ -114,10 +114,11 @@ async def test_three_clocks_and_zone(tmp_path: Path) -> None:
         # (storage keeps the instant in UTC; the zone lives in source_tz)
         assert first.source_at is not None
         assert first.source_at.astimezone(UTC) == datetime(2026, 3, 1, 0, 0, tzinfo=UTC)
-        # naive time, no zone (ADR-090): civil text, no resolved instant, no guessed zone
+        # naive time, no zone: read as +00:00 and marked as assumed (ADR-102)
         second = by["Noor told me about it"]
         assert second.source_tz == "unknown"
-        assert second.source_at is None and second.source_precision == "unknown"
+        assert second.source_at is not None
+        assert second.source_at.astimezone(UTC) == datetime(2026, 3, 1, 1, 5, tzinfo=UTC)
         assert second.source.message["created_at"] == "2026-03-01T01:05:00"
         # recorded_at is the engine clock, not the source time
         assert first.recorded_at >= before
@@ -149,8 +150,8 @@ def test_clock_stamper_flags() -> None:
     now = datetime(2026, 3, 2, tzinfo=UTC)
     naive = cs.stamp("2026-03-01T10:00:00", now)
     assert naive.tz_unknown and naive.source_tz == "unknown" and "tz_unknown" in naive.flags
-    assert naive.source_at is None and naive.precision == "unknown"  # ADR-090: no guessed zone
-    assert "civil_time_unresolved" in naive.notes
+    assert naive.source_at == datetime(2026, 3, 1, 10, tzinfo=UTC)  # ADR-102: the default zone
+    assert "default_utc" in naive.notes
     aware = cs.stamp("2026-03-01T10:00:00+05:30", now, tz="Asia/Kolkata")
     assert not aware.tz_unknown and aware.source_tz == "Asia/Kolkata"
     future = cs.stamp("2026-04-01T10:00:00Z", now)

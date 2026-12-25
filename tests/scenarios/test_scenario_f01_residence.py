@@ -139,11 +139,11 @@ async def test_f1_negatives_visit_work_other_home_and_missing_timezone(
             ("visited", "Madrid")
         ]
         assert all(c.status == "active" for c in by_predicate(found, "resides_in"))
-        # missing timezone: the source clock stays civil text and unresolved, never guessed
+        # missing timezone: read as +00:00, and the clock says that was assumed (ADR-102)
         assert naive.source.message is not None
         clock = naive.source.message["source_clock"]
-        assert clock["timezone"] is None and clock["precision"] == "unknown"
-        assert naive.source_at is None
+        assert clock["timezone"] is None and clock["timezone_origin"] == "default"
+        assert naive.source_at == datetime(2026, 10, 6, 10, tzinfo=UTC)
         [braga] = [c for c in found if c.object == "Braga"]
         assert braga.time_precision == "unknown"
         assert not braga.event_resolved

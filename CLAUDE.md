@@ -151,4 +151,4 @@ Owner 2026-12-25 (D-123 / ADR-099, RM-167): "I moved from X to Y" closes the sen
 
 Owner 2026-12-25 (D-124 / ADR-100, D-125 / ADR-101; accepted direction, not implemented): a claim is stored once and memory types, layers and tags are labels on it; a layer chooses its mechanism by configuration limits, then rules, then a decision model (local or Jev), then an LLM if allowed, else keep both and flag. Skeleton work is RM-212.
 
-Owner 2026-12-25 (D-126 / ADR-102): a fact stores when it was said (`source_at`) and when it happened (`valid_from` + `event_precision`); the newest by event time is current, older stays history, unclear cases are kept and flagged. `privacy.erasure_rederive` defaults to on.
+Owner 2026-12-25 (D-126 / ADR-102): a fact stores when it was said (`source_at`) and when it happened (`valid_from` + `event_precision`); the newest by event time is current, older stays history, unclear cases are kept and flagged. `privacy.erasure_rederive` defaults to on. A message zone is the declared `tz`, else the timestamp's offset, else +00:00 (replaces "naive times stay civil text"); facts keep it in `source_tz`.

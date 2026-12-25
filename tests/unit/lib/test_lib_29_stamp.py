@@ -128,18 +128,23 @@ def test_missing_time_is_null_never_now() -> None:
 # ------------------------------------------------------------------------------------ unknown zone
 
 
-def test_unknown_zone_stays_civil_and_is_flagged() -> None:
-    """ADR-090 (DS-08): a naive time with no declared zone has no resolved instant."""
+def test_no_zone_is_read_as_utc_and_is_flagged() -> None:
+    """ADR-102: +00:00 is the default, and an assumed zone stays visible."""
     r = st(source_at="2026-10-01T08:00:00")
     assert r.tz_unknown and r.source_tz == "unknown"
-    assert "tz_unknown" in r.flags and "civil_time_unresolved" in r.notes
-    assert r.source_at is None and r.source_at_utc is None and r.precision == "unknown"
+    assert "tz_unknown" in r.flags and "default_utc" in r.notes
+    assert r.source_at_utc == datetime(2026, 10, 1, 8, tzinfo=UTC) and r.precision == "second"
 
 
-def test_naive_datetime_and_bare_date_without_zone_are_never_guessed() -> None:
-    for value in (datetime(2026, 10, 1, 23, 30), "2026-10-01", date(2026, 10, 1)):
+def test_naive_datetime_and_bare_date_without_zone_keep_their_day_and_precision() -> None:
+    for value, precision in (
+        (datetime(2026, 10, 1, 23, 30), "second"),
+        ("2026-10-01", "day"),
+        (date(2026, 10, 1), "day"),
+    ):
         r = st(source_at=value)
-        assert r.tz_unknown and r.source_at is None and r.precision == "unknown"
+        assert r.tz_unknown and r.source_at_utc is not None and r.precision == precision
+        assert r.source_at_utc.date() == date(2026, 10, 1)
 
 
 def test_invalid_declared_zone_falls_back_flagged() -> None:

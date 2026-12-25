@@ -208,8 +208,8 @@ class WriteConfig(ConfigModel):
     #: W2-02 (LIB-29; W-04, W-05, W-08, M-08): stamping on every raw turn. ``True``: three
     #: clocks (``source_at`` from the turn's own timestamp and never "now", ``source_tz``
     #: declared by the turn or envelope else ``unknown``, ``recorded_at`` the engine clock),
-    #: a naive or date-only time with no declared zone kept as civil text with no resolved
-    #: instant, flagged ``tz_unknown`` (ADR-090: no zone is guessed), the speaker / addressee / participants typed
+    #: a naive or date-only time with no declared zone read as +00:00 and flagged
+    #: ``tz_unknown`` (ADR-102), the speaker / addressee / participants typed
     #: columns (participants on by default, filled from the call's speakers), and the
     #: provenance class from the role. A user turn that answers an assistant turn in the
     #: same call is run through the assent check (a real yes is tagged

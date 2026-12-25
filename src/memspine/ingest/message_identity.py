@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -103,33 +103,33 @@ def _text_precision(text: str) -> str:
     return "instant"
 
 
-def source_clock(
-    value: datetime | str, tz: str | None = None
-) -> tuple[datetime | None, dict[str, Any]]:
-    """ADR-090 (DS-08, D-100 Q-S2-B): resolve a source time only when it is aware or the message
-    declares a zone (``tz``). A naive or date-only value without a declared zone keeps its source
-    text with ``precision="unknown"`` and no resolved instant; no zone is ever guessed.
+def source_clock(value: datetime | str, tz: str | None = None) -> tuple[datetime, dict[str, Any]]:
+    """ADR-102: the instant and the zone of a source time. The zone is the one the message
+    declares (``tz``), else the offset in the value, else +00:00. ``timezone_origin`` says which
+    (``declared`` / ``source`` / ``default``), so an assumed zone never passes as a stated one.
 
-    Returns ``(resolved instant or None, SourceClock provenance)``."""
+    Returns ``(resolved instant, SourceClock provenance)``."""
     if isinstance(value, datetime):
         text, parsed, text_precision = value.isoformat(), value, "instant"
     else:
         text, parsed = value, datetime.fromisoformat(value)
         text_precision = _text_precision(value)
-    resolved: datetime | None = None
-    origin = "unknown"
+    try:
+        zone = ZoneInfo(tz) if tz is not None else None
+    except (ZoneInfoNotFoundError, ValueError):
+        raise ValueError(f"tz {tz!r} is not a known IANA zone") from None
     if parsed.tzinfo is not None and parsed.utcoffset() is not None:
-        resolved, origin = parsed, "source"
-    elif tz is not None:
-        try:
-            resolved, origin = parsed.replace(tzinfo=ZoneInfo(tz)), "declared"
-        except (ZoneInfoNotFoundError, ValueError):
-            raise ValueError(f"tz {tz!r} is not a known IANA zone") from None
+        # the offset fixes the instant; a declared zone says on which calendar it was said
+        resolved, origin = parsed.astimezone(zone) if zone is not None else parsed, "source"
+    elif zone is not None:
+        resolved, origin = parsed.replace(tzinfo=zone), "declared"
+    else:
+        resolved, origin = parsed.replace(tzinfo=UTC), "default"
     clock = {
         "original_text": text,
         "text_precision": text_precision,
-        "precision": text_precision if resolved is not None else "unknown",
-        "timezone": tz if origin == "declared" else None,
+        "precision": text_precision,
+        "timezone": tz,
         "timezone_origin": origin,
     }
     return resolved, clock

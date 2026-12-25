@@ -127,3 +127,6 @@ Window membership publication takes the same locks before its first read, includ
 the membership row is absent. Erasure's tombstone insert and a simultaneous acceptance
 therefore have one serial order; acceptance after erasure is refused without a primary-key
 race or a missed staged-copy scrub.
+
+**Amended 2026-12-25 by ADR-102:** a message time without a zone is read as +00:00 and marked as
+assumed; it no longer stays undated text.
