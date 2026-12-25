@@ -222,7 +222,6 @@ class LanceDBVectorStore:
                 if self._table is None:
                     import pyarrow as pa
 
-                    db = self._client.db
                     # Read dim NOW (post-first-embed) — not a startup guess.
                     schema = pa.schema(
                         [
@@ -237,16 +236,7 @@ class LanceDBVectorStore:
                         )
                     name = _table_name(self._embedder.embedder_id, self._table_suffix)
                     seen = self._client.write_epoch(name)  # before the open: never too new
-                    # ``exist_ok=True`` makes create-or-open one atomic call on
-                    # LanceDB's side: a check-then-act (table_names() then
-                    # create_table()) races two engines opening the same file
-                    # concurrently (D-45/D0.1 concurrent-engines contract) —
-                    # both can observe "absent" and both call create_table,
-                    # and the loser raises "Table already exists" instead of
-                    # just opening it.
-                    table = await asyncio.to_thread(
-                        db.create_table, name, schema=schema, exist_ok=True
-                    )
+                    table = await asyncio.to_thread(self._client.create_or_open, name, schema)
                     if self._ids is not None:
                         self._ids = await asyncio.to_thread(_record_ids, table)
                     self._name, self._seen_epoch = name, seen

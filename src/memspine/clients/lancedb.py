@@ -58,6 +58,7 @@ class LanceDBClient:
         self._db: Any = None
         self._epochs: dict[str, int] = {}
         self._epoch_lock = threading.Lock()
+        self._create_lock = threading.Lock()
 
     @classmethod
     def identity(cls, spec: LanceDBSpec) -> ConnectorIdentity:
@@ -92,6 +93,15 @@ class LanceDBClient:
         with self._epoch_lock:
             epoch = self._epochs[table] = self._epochs.get(table, 0) + 1
             return epoch
+
+    def create_or_open(self, name: str, schema: Any) -> Any:
+        """Open ``name``, creating it if absent (blocking; call it in a thread).
+
+        LanceDB's ``exist_ok`` create is not atomic: of two concurrent creates of a new table
+        the later one commits as an overwrite, which fails or drops the other store's first
+        write. The stores of one process share this client, so they take turns here."""
+        with self._create_lock:
+            return self.db.create_table(name, schema=schema, exist_ok=True)
 
     @property
     def db(self) -> Any:
