@@ -10,14 +10,14 @@ import pytest
 
 from memspine import Engine
 from memspine.config.schema import OfflineConfig
-from memspine.derive.job import (
+from memspine.derive.run.job import (
     LeaseStore,
     NamespaceJob,
     SleepHandle,
     SleepJobError,
 )
-from memspine.derive.scheduler import DerivationScheduler, in_derive_job
-from memspine.derive.triggers import TriggerConfig, TriggerPolicy, TriggerState
+from memspine.derive.run.scheduler import DerivationScheduler, in_derive_job
+from memspine.derive.run.triggers import TriggerConfig, TriggerPolicy, TriggerState
 from memspine.services.concurrency import Priority, current_priority
 from memspine.workers.schedule import SLEEP_CYCLE_ORDER
 

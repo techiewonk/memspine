@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from memspine.derive.sensitivity import (
+from memspine.derive.information.check.sensitivity import (
     LABELLER_ID,
     NOT_CHECKED,
     ClaimText,

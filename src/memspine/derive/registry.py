@@ -10,11 +10,11 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from memspine.derive.compile import compile_items
-from memspine.derive.coverage import coverage
-from memspine.derive.ground import check_grounding
-from memspine.derive.histories import value_history
-from memspine.derive.integrate import integrate
+from memspine.derive.information.check.coverage import coverage
+from memspine.derive.information.check.ground import check_grounding
+from memspine.derive.information.envelope.compile import compile_items
+from memspine.derive.knowledge.histories import value_history
+from memspine.derive.knowledge.integrate import integrate
 from memspine.plugins import Registry
 
 __all__ = ["DERIVE_STAGES"]

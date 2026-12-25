@@ -15,7 +15,7 @@ from memspine.core.claim_classification import (
     classification_diagnostic,
     classify_claim,
 )
-from memspine.derive.fact_policy import FactPurpose, is_evidence_fact
+from memspine.derive.knowledge.fact_policy import FactPurpose, is_evidence_fact
 from memspine.schemas.durable import (
     AssertionKey,
     Assessment,

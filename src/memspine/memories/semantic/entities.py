@@ -17,8 +17,8 @@ from __future__ import annotations
 from typing import Protocol, runtime_checkable
 
 from memspine.config.schema.model import GlinerSettings
-from memspine.derive.gliner_mentions import MentionSpan, parse_gliner_mentions
-from memspine.derive.non_generative_facts import FactStageResult
+from memspine.derive.information.extract.gliner_mentions import MentionSpan, parse_gliner_mentions
+from memspine.derive.information.extract.non_generative_facts import FactStageResult
 from memspine.observability.logging import get_logger
 from memspine.prompts.base import Prompt
 from memspine.prompts.models import ExtractedFact, ExtractedFacts
@@ -155,7 +155,7 @@ class GlinerFactEntityExtractor(GlinerEntityExtractor):
                 "memories.semantic.policies.grounded_facts: gliner needs "
                 "model.extraction.semantic settings.tasks to include 'relations'"
             )
-        from memspine.derive.gliner_facts import GlinerFactExtractor
+        from memspine.derive.information.extract.gliner_facts import GlinerFactExtractor
 
         self._facts = GlinerFactExtractor(self._model, model_id=super().model_id)
 

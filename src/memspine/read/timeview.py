@@ -32,7 +32,7 @@ written by LIB-02 closures) and superseded statuses are re-opened, then an infer
 record of the same (subject, attribute) takes effect at that instant. Ends the user stated (``explicit``) stay.
 The engine can inject an exact re-derivation (``rederive=``, e.g. a LIB-02 replay with its cardinality
 registry); ``memspine.read`` may not import ``memspine.derive`` (import contract), so this module ships its own
-small calendar core. Its three-valued overlap is held equal to ``memspine.derive.temporal`` by a parity test.
+small calendar core. Its three-valued overlap is held equal to ``memspine.derive.information.check.temporal`` by a parity test.
 """
 
 from __future__ import annotations

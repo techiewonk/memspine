@@ -7,7 +7,7 @@ import random
 from datetime import UTC, datetime
 from typing import Any
 
-from memspine.derive.edges import (
+from memspine.derive.knowledge.edges import (
     GraphSnapshot,
     apply_delta,
     assertion_node_id,

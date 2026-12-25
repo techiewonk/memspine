@@ -249,7 +249,7 @@ async def test_observations_are_not_inputs_of_the_next_run() -> None:
 
 
 def test_render_observation_is_plain() -> None:
-    from memspine.derive.patterns import Observation
+    from memspine.derive.wisdom.patterns import Observation
 
     obs = Observation(
         observation_id="obs_x",

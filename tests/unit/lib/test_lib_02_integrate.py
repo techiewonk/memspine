@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from memspine.derive.integrate import (
+from memspine.derive.knowledge.integrate import (
     CardinalityRegistry,
     apply_decision,
     integrate,

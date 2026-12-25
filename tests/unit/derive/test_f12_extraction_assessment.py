@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from memspine.derive.non_generative_facts import (
+from memspine.derive.information.extract.non_generative_facts import (
     FactStageResult,
     UnresolvedAnnotation,
     mine_grounded_facts,

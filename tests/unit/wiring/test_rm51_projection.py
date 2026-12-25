@@ -12,7 +12,7 @@ from sqlalchemy import func, select, update
 
 from memspine import Engine
 from memspine.config.schema import MemspineConfig
-from memspine.derive.entity_registry import EntityRegistry
+from memspine.derive.knowledge.entity_registry import EntityRegistry
 from memspine.exceptions import StorageError
 from memspine.schemas.durable.semantic import SemanticEnvelope
 from memspine.services.graph.qualifier_columns import (

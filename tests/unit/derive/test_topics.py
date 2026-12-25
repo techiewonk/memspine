@@ -11,7 +11,11 @@ import pytest
 from memspine.config import constants
 from memspine.config.schema.model import GlinerSettings
 from memspine.config.schema.root import MemspineConfig
-from memspine.derive.topics import GlinerTopicTagger, parse_topic_hits, readable_label
+from memspine.derive.information.extract.topics import (
+    GlinerTopicTagger,
+    parse_topic_hits,
+    readable_label,
+)
 from memspine.exceptions import ConfigError
 from memspine.semantics.domains import atopic_domains, declared_domains
 from memspine.semantics.registry import load_builtin_registry

@@ -33,7 +33,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 
-from memspine.derive.gliner_mentions import MentionSpan, bind_gliner_mentions
+from memspine.derive.information.extract.gliner_mentions import MentionSpan, bind_gliner_mentions
 from memspine.memories.associative.entities import (
     ENTITY_LABEL,
     ENTITY_SURFACE_LABEL,

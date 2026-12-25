@@ -15,9 +15,9 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from memspine import Engine
 from memspine.config.schema import MemspineConfig
-from memspine.derive.envelope_stages import EnvelopeStageContext
-from memspine.derive.integrate import CardinalityRegistry
-from memspine.derive.integration_stage import (
+from memspine.derive.information.envelope.envelope_stages import EnvelopeStageContext
+from memspine.derive.knowledge.integrate import CardinalityRegistry
+from memspine.derive.knowledge.integration_stage import (
     ConflictLadder,
     DefaultVerdict,
     deposit_tags,
@@ -263,7 +263,7 @@ async def test_other_subject_does_not_conflict() -> None:
 # --- A-B-A and order swap ---------------------------------------------------------------------
 def final_live(envs: list[SemanticEnvelope]) -> set[str]:
     """Replay the ladder over the whole set, arrival order given, and return the live value texts."""
-    from memspine.derive.integrate import replay
+    from memspine.derive.knowledge.integrate import replay
 
     reg = CardinalityRegistry()
     reg.declare(NS, "lives_in", "one")

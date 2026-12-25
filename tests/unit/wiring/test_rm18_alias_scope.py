@@ -18,9 +18,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from test_w2_06a_envelope import ItemLLM, _engine
 from test_window_write import _send, _turns
 
-from memspine.derive.known_sources import prepass_known
-from memspine.derive.learned_state import LEARNED_ALIAS_MARKER, LearnedState
-from memspine.derive.prepass import Prepass
+from memspine.derive.information.extract.known_sources import prepass_known
+from memspine.derive.information.extract.learned_state import LEARNED_ALIAS_MARKER, LearnedState
+from memspine.derive.information.extract.prepass import Prepass
 from memspine.store.events import EventKind
 
 ALIAS = "Zelkova"  # the speaker of namespace A's turns becomes a learned subject surface

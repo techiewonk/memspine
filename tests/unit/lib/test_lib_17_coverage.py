@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from memspine.derive.coverage import (
+from memspine.derive.information.check.coverage import (
     CoverageBudget,
     WindowLine,
     coverage,

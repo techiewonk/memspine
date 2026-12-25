@@ -11,8 +11,8 @@ from memspine.compose.pipeline.render import record_envelope, tok
 from memspine.compose.pipeline.sections import _without_entity
 from memspine.config import constants
 from memspine.core.fact_chain import fact_projection_on
-from memspine.derive import feedback as fb
 from memspine.derive.pipeline.stages.index import DERIVED_STAGES, stage_marker
+from memspine.derive.wisdom import feedback as fb
 from memspine.exceptions import ConflictError, MemspineError
 from memspine.ingest.write import _NEIGHBOUR_BATCH, _message_sender
 from memspine.observability import tap

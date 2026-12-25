@@ -22,7 +22,7 @@ from memspine.core.read_filters import (
     record_scope,
     to_utc,
 )
-from memspine.derive.prepass import is_filler as _is_filler
+from memspine.derive.information.extract.prepass import is_filler as _is_filler
 from memspine.exceptions import MemspineError
 from memspine.models.encoders.query.shape import (
     core_terms,

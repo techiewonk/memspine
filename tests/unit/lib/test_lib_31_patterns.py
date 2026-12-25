@@ -8,9 +8,9 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from memspine.derive.histories import value_history
-from memspine.derive.integrate import CardinalityRegistry
-from memspine.derive.patterns import (
+from memspine.derive.knowledge.histories import value_history
+from memspine.derive.knowledge.integrate import CardinalityRegistry
+from memspine.derive.wisdom.patterns import (
     PatternConfig,
     find_observations,
     invalidate,

@@ -1,7 +1,7 @@
 """Derive: shared adapters for the opt-in offline stages that read stored facts as assertions (OW-C).
 
-``fact_envelope`` turns a stored semantic fact into the library input of ``derive/patterns.py`` and
-``derive/standing.py`` (never stored). ``archive_records`` retires a derived record the way the list-card
+``fact_envelope`` turns a stored semantic fact into the library input of ``derive/wisdom/patterns.py`` and
+``derive/wisdom/standing.py`` (never stored). ``archive_records`` retires a derived record the way the list-card
 step does (a ``DECAY_TRANSITION`` event through the write door).
 """
 
@@ -12,8 +12,12 @@ from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
 
 from memspine.core.event_date import happened_of, label_start
-from memspine.derive.fact_policy import DERIVED_VIEW_CHANNELS, FactPurpose, is_evidence_fact
-from memspine.derive.resolve import normalise_name
+from memspine.derive.knowledge.fact_policy import (
+    DERIVED_VIEW_CHANNELS,
+    FactPurpose,
+    is_evidence_fact,
+)
+from memspine.derive.knowledge.resolve import normalise_name
 from memspine.schemas.durable.assessment import Assessment, Support
 from memspine.schemas.durable.common import OwnerScope, Provenance
 from memspine.schemas.durable.evidence import Evidence, TurnRef
@@ -67,7 +71,7 @@ def _aware(t: datetime) -> datetime:
 
 def is_input_fact(r: MemoryRecord, purpose: FactPurpose = FactPurpose.PATTERNS) -> bool:
     """A stored fact the offline libraries may read: semantic, keyed by an entity, not a derived view.
-    Thin wrapper over :func:`memspine.derive.fact_policy.is_evidence_fact` (the single policy, MF-10)."""
+    Thin wrapper over :func:`memspine.derive.knowledge.fact_policy.is_evidence_fact` (the single policy, MF-10)."""
     return is_evidence_fact(r, purpose)
 
 

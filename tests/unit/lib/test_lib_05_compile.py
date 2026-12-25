@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from memspine.derive.compile import (
+from memspine.derive.information.envelope.compile import (
     CompileContext,
     RejectionCode,
     WindowLine,

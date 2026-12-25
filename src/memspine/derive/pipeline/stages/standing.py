@@ -18,9 +18,9 @@ from typing import Any
 
 from memspine.config import constants
 from memspine.core.escaping import escape_markers
-from memspine.derive import standing as lib
-from memspine.derive.fact_policy import FactPurpose
-from memspine.derive.histories import value_history
+from memspine.derive.knowledge.fact_policy import FactPurpose
+from memspine.derive.knowledge.histories import value_history
+from memspine.derive.knowledge.resolve import normalise_name
 from memspine.derive.pipeline.stages.context import (
     PipelineContext,
     _parents_gone,
@@ -36,7 +36,7 @@ from memspine.derive.pipeline.stages.offline_common import (
     split_statement,
     tag_value,
 )
-from memspine.derive.resolve import normalise_name
+from memspine.derive.wisdom import standing as lib
 from memspine.observability import tap
 from memspine.store.records import MemoryRecord, RecordStatus, SourceInfo
 

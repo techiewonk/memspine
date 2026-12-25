@@ -21,10 +21,15 @@ from test_window_write import FakeWindowLLM, _facts, _send, _turns
 
 from memspine import Engine
 from memspine.config.schema import MemspineConfig
-from memspine.derive.compile import RejectionCode, WindowLine
-from memspine.derive.envelope_compiler import KIND_CAP, EnvelopeCompiler, KindRegistry, storage_kind
-from memspine.derive.failure_ledger import FailureLedger
-from memspine.derive.items import ItemValidator, RepairAsk, process_items
+from memspine.derive.information.envelope.compile import RejectionCode, WindowLine
+from memspine.derive.information.envelope.envelope_compiler import (
+    KIND_CAP,
+    EnvelopeCompiler,
+    KindRegistry,
+    storage_kind,
+)
+from memspine.derive.information.envelope.items import ItemValidator, RepairAsk, process_items
+from memspine.derive.run.failure_ledger import FailureLedger
 from memspine.exceptions import LLMError
 from memspine.observability import tap
 from memspine.prompts.structured import (

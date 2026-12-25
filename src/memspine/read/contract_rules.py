@@ -2,7 +2,7 @@
 """Typed query contract by rules, for English, German, Dutch and Spanish (LIB-16).
 
 Pure and unwired (wired later by R3-02; decisions R-03, R-20 and ER-19). Imports only the standard
-library, pydantic, ``memspine.schemas`` and ``memspine.derive.temporal`` (LIB-01). No I/O, no clock read
+library, pydantic, ``memspine.schemas`` and ``memspine.derive.information.check.temporal`` (LIB-01). No I/O, no clock read
 ("now" is an argument), no model call, deterministic.
 
 :func:`build_contract` reads one question and fills a :class:`TypedContract`:
@@ -828,7 +828,7 @@ _AS_OF = _rx(
 )
 
 # Relative phrases. The English/German/Dutch tables and the calendar rules below mirror
-# ``memspine.derive.temporal`` (LIB-01): the layering contract forbids ``read`` importing ``derive``, so the
+# ``memspine.derive.information.check.temporal`` (LIB-01): the layering contract forbids ``read`` importing ``derive``, so the
 # few rules are repeated here and a parity test (tests/unit/lib/test_lib_16_contract_details.py) pins them
 # to LIB-01's own ``normalise_relative_phrase`` + ``anchor``.
 _FIXED: dict[tuple[str, ...], tuple[str, str, int | None]] = {

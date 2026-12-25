@@ -9,6 +9,7 @@ from memspine.config.schema import MemspineConfig
 from memspine.core.escaping import escape_markers
 from memspine.core.fact_chain import fact_projection_on
 from memspine.core.rule_miner import mine_rules
+from memspine.derive.knowledge.session_close import CALL2_SCHEMA
 from memspine.derive.pipeline.stages.context import (
     CalibrateEpisode,
     PredictEpisode,
@@ -17,7 +18,6 @@ from memspine.derive.pipeline.stages.context import (
     SummarizeIncremental,
 )
 from memspine.derive.pipeline.stages.extract_graph import resolve_mode
-from memspine.derive.session_close import CALL2_SCHEMA
 from memspine.exceptions import ConfigError
 from memspine.memories.associative.resolution import ResolveBatch
 from memspine.memories.semantic.write_pipeline import EdgeContext, ExtractEdges, extraction_rounds

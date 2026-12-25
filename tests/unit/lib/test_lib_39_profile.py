@@ -8,8 +8,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from memspine.derive.histories import value_history
-from memspine.derive.profile import (
+from memspine.derive.knowledge.histories import value_history
+from memspine.derive.wisdom.profile import (
     ChangedGroup,
     ProfileCard,
     ProfileConfig,
@@ -705,7 +705,7 @@ def test_reflection_plan_uses_value_histories():
         CARD, [op(section="identity", key="home", value="Delft", cites=[a.occurrence_id])], index(a)
     )
     b = ev("Ilse lives in Utrecht", "2026-05-01", attr="residence", value="Utrecht")
-    from memspine.derive.integrate import CardinalityRegistry
+    from memspine.derive.knowledge.integrate import CardinalityRegistry
 
     reg = CardinalityRegistry()
     reg.declare("t1", "residence", "one")

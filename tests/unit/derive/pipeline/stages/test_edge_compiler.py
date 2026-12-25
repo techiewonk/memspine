@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from memspine.derive.edges import GraphDelta, GraphEdge
+from memspine.derive.knowledge.edges import GraphDelta, GraphEdge
 from memspine.derive.pipeline.stages.edge_compiler import (
     CompiledEdges,
     ProjectionStats,

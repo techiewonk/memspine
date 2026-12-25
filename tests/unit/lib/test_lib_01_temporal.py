@@ -8,8 +8,8 @@ from zoneinfo import ZoneInfo
 import pytest
 from pydantic import ValidationError
 
-from memspine.derive import temporal as T
-from memspine.derive.temporal import TemporalCandidate as C
+from memspine.derive.information.check import temporal as T
+from memspine.derive.information.check.temporal import TemporalCandidate as C
 from memspine.schemas.durable.temporal import (
     Duration,
     Interval,

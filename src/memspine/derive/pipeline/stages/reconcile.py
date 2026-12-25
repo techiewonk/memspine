@@ -2,7 +2,7 @@
 
 Flag ``offline.reconcile`` (default off; the stage then reports ``skipped`` and the sleep cycle
 does not even schedule it). On: per namespace, under the namespace lock, the live semantic facts are
-projected to envelopes (``envelope_adapter``) and :func:`memspine.derive.reconcile.sweep` re-folds every
+projected to envelopes (``envelope_adapter``) and :func:`memspine.derive.knowledge.reconcile.sweep` re-folds every
 (entity, attribute) group in event-time order (LIB-02 ``integrate``). The plan is applied through the
 write door as lifecycle deltas:
 
@@ -22,18 +22,18 @@ from collections import Counter
 from collections.abc import Iterable
 from datetime import UTC, datetime
 
-from memspine.derive.fact_policy import FactPurpose
-from memspine.derive.integrate import CardinalityRegistry, ordering_key, record_id
-from memspine.derive.pipeline.stages.context import PipelineContext, live_records, sweep_namespaces
-from memspine.derive.pipeline.stages.envelope_adapter import is_fact, key_of, to_envelope
-from memspine.derive.reconcile import (
+from memspine.derive.knowledge.fact_policy import FactPurpose
+from memspine.derive.knowledge.integrate import CardinalityRegistry, ordering_key, record_id
+from memspine.derive.knowledge.reconcile import (
     PendingMerge,
     ReconcileQueue,
     SweepReport,
     apply_plan,
     sweep,
 )
-from memspine.derive.resolve import Candidate
+from memspine.derive.knowledge.resolve import Candidate
+from memspine.derive.pipeline.stages.context import PipelineContext, live_records, sweep_namespaces
+from memspine.derive.pipeline.stages.envelope_adapter import is_fact, key_of, to_envelope
 from memspine.observability import tap
 from memspine.observability.logging import get_logger
 from memspine.schemas.durable.semantic import SemanticEnvelope

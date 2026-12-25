@@ -21,7 +21,7 @@ import test_ds04_model_annotations as ds04
 import test_ds18_gliner_fact_extractor as ds18
 from gliner_fake import FakeGliner
 
-from memspine.derive.gliner_mentions import MentionSpan
+from memspine.derive.information.extract.gliner_mentions import MentionSpan
 
 
 class RecordingFinder(ds04.Finder):

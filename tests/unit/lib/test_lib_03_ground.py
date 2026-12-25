@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from labelled.loader import load_grounding
 
-from memspine.derive.ground import (
+from memspine.derive.information.check.ground import (
     Cite,
     CitedSpan,
     Claim,

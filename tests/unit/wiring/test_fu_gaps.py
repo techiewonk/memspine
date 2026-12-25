@@ -213,7 +213,7 @@ async def test_flag_off_forgets_on_restart(monkeypatch: pytest.MonkeyPatch, tmp_
 
 
 def test_kind_registry_restore_respects_the_cap() -> None:
-    from memspine.derive.envelope_compiler import KindRegistry
+    from memspine.derive.information.envelope.envelope_compiler import KindRegistry
 
     reg = KindRegistry(cap=3, known=("a",))  # "other" is always there
     assert reg.restore(["b", "c", "d"]) == 1
@@ -455,7 +455,7 @@ class _PgStub:
 
 
 def test_postgres_store_judges_lease_time_by_the_database_clock() -> None:
-    from memspine.derive.job import LeaseStore
+    from memspine.derive.run.job import LeaseStore
 
     store = LeaseStore.__new__(LeaseStore)  # no connection: only the clock choice is under test
     store.clock = lambda: 1_000.0  # this host's (skewed) clock
@@ -466,7 +466,7 @@ def test_postgres_store_judges_lease_time_by_the_database_clock() -> None:
 
 
 def test_sqlite_and_injected_clocks_are_unchanged() -> None:
-    from memspine.derive.job import LeaseStore
+    from memspine.derive.run.job import LeaseStore
 
     sq = LeaseStore(":memory:", clock=lambda: 42.0)
     assert sq._db_time is False and sq._lease_now(None) == 42.0
@@ -478,7 +478,7 @@ def test_sqlite_and_injected_clocks_are_unchanged() -> None:
 
 
 def test_default_postgres_store_uses_the_database_clock(monkeypatch: pytest.MonkeyPatch) -> None:
-    import memspine.derive.job as job
+    import memspine.derive.run.job as job
 
     monkeypatch.setattr(job.LeaseStore, "_conn", lambda self: _NoConn())
     default = job.LeaseStore("postgresql://u@h/db")
@@ -501,7 +501,7 @@ class _NoConn:
     not os.environ.get("MEMSPINE_TEST_PG_URL"), reason="Postgres leases: set MEMSPINE_TEST_PG_URL"
 )
 def test_live_pg_lease_expiry_ignores_a_skewed_process_clock() -> None:
-    from memspine.derive.job import LeaseStore
+    from memspine.derive.run.job import LeaseStore
 
     url = os.environ["MEMSPINE_TEST_PG_URL"]
     ns = f"fu-skew-{os.getpid()}"

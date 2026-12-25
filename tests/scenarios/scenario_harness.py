@@ -26,7 +26,7 @@ import pytest
 
 from memspine import Engine
 from memspine.config.schema import MemspineConfig
-from memspine.derive.non_generative_facts import (
+from memspine.derive.information.extract.non_generative_facts import (
     FactStageResult,
     GroundedFactCandidate,
     NonGenerativeFactExtractor,

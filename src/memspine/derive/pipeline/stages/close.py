@@ -1,4 +1,4 @@
-"""Derive: call 2 at session close (O4-02; LIB-40 ``derive/session_close.py``), opt-in.
+"""Derive: call 2 at session close (O4-02; LIB-40 ``derive/knowledge/session_close.py``), opt-in.
 
 ``offline.session_close`` off (default): the stub in ``close.py`` runs and nothing here does. On,
 one session close does:
@@ -25,6 +25,15 @@ from collections import Counter
 from datetime import datetime
 
 from memspine.config import constants
+from memspine.derive.knowledge.session_close import (
+    Call2Plan,
+    Call2Result,
+    DerivedSessionRecord,
+    ExistingEpisode,
+    plan_session_close,
+    render_prompt,
+    validate_call2,
+)
 from memspine.derive.pipeline.stages.context import (
     PipelineContext,
     SessionClosed,
@@ -34,15 +43,6 @@ from memspine.derive.pipeline.stages.context import (
 from memspine.derive.pipeline.stages.index import stage_marker
 from memspine.derive.pipeline.stages.profile_card import apply_session_ops
 from memspine.derive.pipeline.stages.session_stage import _live_members
-from memspine.derive.session_close import (
-    Call2Plan,
-    Call2Result,
-    DerivedSessionRecord,
-    ExistingEpisode,
-    plan_session_close,
-    render_prompt,
-    validate_call2,
-)
 from memspine.memories.episodic.lifecycle import session_of
 from memspine.observability import tap
 from memspine.schemas.steps.shared import Turn

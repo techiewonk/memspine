@@ -20,8 +20,8 @@ from test_window_write import _SENTENCES, FakeWindowLLM, _facts, _send
 from memspine import Engine
 from memspine.config.schema import MemspineConfig
 from memspine.core.window import WindowSegmenter, WindowSettings, WindowTurn
-from memspine.derive.call_batcher import BatchItem, CallBatcher
-from memspine.derive.segmenter import SegmentationSettings, StreamSegmenter
+from memspine.derive.run.call_batcher import BatchItem, CallBatcher
+from memspine.derive.run.segmenter import SegmentationSettings, StreamSegmenter
 from memspine.services.llm.base import LLMRouter
 from memspine.workers.windows import split_batch_section
 

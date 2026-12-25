@@ -9,8 +9,8 @@ from typing import Any
 import pytest
 
 from memspine import Engine
-from memspine.derive.compile import CompileContext, WindowLine, compile_items
-from memspine.derive.fact_policy import FactPurpose, is_evidence_fact
+from memspine.derive.information.envelope.compile import CompileContext, WindowLine, compile_items
+from memspine.derive.knowledge.fact_policy import FactPurpose, is_evidence_fact
 from memspine.derive.pipeline.stages.edge_compiler import (
     COMPILED,
     EdgeCompiler,

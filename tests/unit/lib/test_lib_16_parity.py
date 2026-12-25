@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from memspine.derive import temporal as T
+from memspine.derive.information.check import temporal as T
 from memspine.read import contract_rules as C
 
 BER = ZoneInfo("Europe/Berlin")

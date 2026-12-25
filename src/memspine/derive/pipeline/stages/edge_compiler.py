@@ -1,6 +1,6 @@
 """Derive stage: compile_edges (F-02c, ``graph.edge_compiler``): assertions -> typed graph edges.
 
-The wiring of the edge compiler (LIB-35, ``memspine.derive.edges``) and the link projection. Off by
+The wiring of the edge compiler (LIB-35, ``memspine.derive.knowledge.edges``) and the link projection. Off by
 default; the stage then reports ``skipped`` and the sleep cycle does not schedule it.
 
 * **EdgeCompiler** (pure): a live or superseded semantic fact becomes an assertion envelope (F-02a
@@ -54,8 +54,20 @@ from typing import Any, Literal, get_args
 from pydantic import ValidationError
 
 from memspine.config.constants import EDGE_LINEAGE_MAX_DEPTH
-from memspine.derive.edges import FIXED_ROLES, GraphDelta, GraphEdge, GraphNode, compile_edges
-from memspine.derive.fact_policy import FactPurpose
+from memspine.derive.information.check.sensitivity import (
+    NOT_CHECKED,
+    ClaimText,
+    SensitivityLabeller,
+    SensitivityResult,
+)
+from memspine.derive.knowledge.edges import (
+    FIXED_ROLES,
+    GraphDelta,
+    GraphEdge,
+    GraphNode,
+    compile_edges,
+)
+from memspine.derive.knowledge.fact_policy import FactPurpose
 from memspine.derive.pipeline.stages.context import (
     PipelineContext,
     live_record,
@@ -63,12 +75,6 @@ from memspine.derive.pipeline.stages.context import (
     sweep_namespaces,
 )
 from memspine.derive.pipeline.stages.envelope_adapter import is_fact
-from memspine.derive.sensitivity import (
-    NOT_CHECKED,
-    ClaimText,
-    SensitivityLabeller,
-    SensitivityResult,
-)
 from memspine.memories.associative.entities import (
     EntityPolicy,
     canonical_entity,

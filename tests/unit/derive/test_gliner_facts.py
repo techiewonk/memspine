@@ -12,8 +12,11 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gliner_fake import FakeBinding, FakeGliner
 
-from memspine.derive.gliner_facts import GLINER_FACT_REVISION, GlinerFactExtractor
-from memspine.derive.non_generative_facts import compile_grounded_facts
+from memspine.derive.information.extract.gliner_facts import (
+    GLINER_FACT_REVISION,
+    GlinerFactExtractor,
+)
+from memspine.derive.information.extract.non_generative_facts import compile_grounded_facts
 from memspine.schemas.durable.common import OwnerScope
 from memspine.store.records import MemoryRecord, SourceInfo
 

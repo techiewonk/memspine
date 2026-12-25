@@ -20,7 +20,7 @@ assert SPEC is not None and SPEC.origin is not None
 assert Path(SPEC.origin).resolve().is_relative_to(SOURCE)
 
 from memspine import Engine
-from memspine.derive.online_extractor import OnlineExtractor
+from memspine.derive.information.extract.online_extractor import OnlineExtractor
 from memspine.ingest import windows as ingest_windows
 from memspine.ingest.gateway import gateway_of
 from memspine.workers.windows import DISCOVERY_STAGE, WINDOW_STAGE

@@ -24,8 +24,8 @@ import sqlalchemy as sa
 
 from memspine import Engine
 from memspine.clients.sqlite.sync import sqlite_sync_engine
-from memspine.derive.failure_ledger import FailureLedger
-from memspine.derive.job import LeaseStore
+from memspine.derive.run.failure_ledger import FailureLedger
+from memspine.derive.run.job import LeaseStore
 from memspine.economy.ledger import CallCost, LedgerStore
 from memspine.services.storage.postgres import migrations as pg_migrations
 from memspine.services.storage.sqlite import migrations as sqlite_migrations
@@ -127,7 +127,7 @@ def test_two_engines_on_one_file_share_one_exclusive_lease(tmp_path: Path) -> No
 _CLAIM = textwrap.dedent(
     """
     import sys
-    from memspine.derive.job import LeaseStore
+    from memspine.derive.run.job import LeaseStore
     from memspine.clients.sqlite.sync import sqlite_sync_engine
     store = LeaseStore(sqlite_sync_engine(sys.argv[1], busy_timeout_s=10.0))
     lease = store.claim("ns", sys.argv[2], "job-" + sys.argv[2], 600.0)

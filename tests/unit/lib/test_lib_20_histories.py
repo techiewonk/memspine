@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from memspine.derive.histories import (
+from memspine.derive.knowledge.histories import (
     DupThresholds,
     apply_merge,
     check_guard,
@@ -18,7 +18,7 @@ from memspine.derive.histories import (
     shingle_similarity,
     value_history,
 )
-from memspine.derive.integrate import CardinalityRegistry
+from memspine.derive.knowledge.integrate import CardinalityRegistry
 from memspine.schemas.durable.assessment import Assessment, Support
 from memspine.schemas.durable.common import OwnerScope
 from memspine.schemas.durable.evidence import Evidence, TurnRef

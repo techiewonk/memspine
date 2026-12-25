@@ -14,7 +14,7 @@ from test_window_write import FakeWindowLLM, _Adjudicator, _facts, _send, _turns
 
 from memspine import Engine
 from memspine.config.schema import EconomyConfig, MemspineConfig
-from memspine.derive.backpressure import UNDERIVED_KEY
+from memspine.derive.run.backpressure import UNDERIVED_KEY
 from memspine.economy import ledger as costs
 from memspine.economy.ledger import Budget, WriteCostLedger, cost_scope
 from memspine.economy.targets import TargetFailure, TargetSet

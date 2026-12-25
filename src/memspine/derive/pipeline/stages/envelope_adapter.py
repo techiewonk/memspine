@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from memspine.derive.fact_policy import FactPurpose, is_evidence_fact
+from memspine.derive.knowledge.fact_policy import FactPurpose, is_evidence_fact
 from memspine.schemas.durable.assessment import Assessment
 from memspine.schemas.durable.common import OwnerScope, SrcClass
 from memspine.schemas.durable.evidence import Evidence, TurnRef
@@ -45,7 +45,7 @@ def is_fact(
 ) -> bool:
     """A semantic fact the offline libraries may read: live (or, with ``include_history``, archived
     with a successor), not held, not a derived view, with some content. Thin wrapper over
-    :func:`memspine.derive.fact_policy.is_evidence_fact` (the single policy, MF-10)."""
+    :func:`memspine.derive.knowledge.fact_policy.is_evidence_fact` (the single policy, MF-10)."""
     return is_evidence_fact(record, purpose, include_history=include_history)
 
 

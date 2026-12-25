@@ -33,11 +33,14 @@ from types import SimpleNamespace
 from typing import Any
 
 from memspine.config import constants
-from memspine.derive.compile import WindowLine, compile_items
-from memspine.derive.coverage_stage import make_coverage_stage
-from memspine.derive.envelope_compiler import EnvelopeCompiler
-from memspine.derive.envelope_stages import EnvelopeStageContext, run_envelope_stages
-from memspine.derive.grounding_stage import make_grounding_stage
+from memspine.derive.information.check.coverage_stage import make_coverage_stage
+from memspine.derive.information.check.grounding_stage import make_grounding_stage
+from memspine.derive.information.envelope.compile import WindowLine, compile_items
+from memspine.derive.information.envelope.envelope_compiler import EnvelopeCompiler
+from memspine.derive.information.envelope.envelope_stages import (
+    EnvelopeStageContext,
+    run_envelope_stages,
+)
 from memspine.schemas.durable import OwnerScope
 
 NOW = datetime(2024, 3, 9, 12, 0, tzinfo=UTC)

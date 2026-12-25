@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from memspine.derive.non_generative_facts import (
+from memspine.derive.information.extract.non_generative_facts import (
     FactStageResult,
     GroundedFactCandidate,
     compile_grounded_facts,

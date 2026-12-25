@@ -36,7 +36,7 @@ from typing import Any, ClassVar
 import pytest
 
 from memspine import Engine
-from memspine.derive.non_generative_facts import (
+from memspine.derive.information.extract.non_generative_facts import (
     CompiledFactStage,
     FactStageResult,
     GroundedFactCandidate,

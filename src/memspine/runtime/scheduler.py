@@ -36,7 +36,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from memspine.derive.backpressure import Backpressure
+from memspine.derive.run.backpressure import Backpressure
 from memspine.economy.slo import SloLedger
 from memspine.observability import tap
 from memspine.providers.shared import Lease, ResourceRegistry, resource_key, shared_registry

@@ -71,8 +71,7 @@ from memspine.core.read_filters import (
 )
 from memspine.core.vetting import VetFlag
 from memspine.derive import write as derive_write
-from memspine.derive.feedback import LatencyStats
-from memspine.derive.non_generative_facts import UnresolvedAnnotation
+from memspine.derive.information.extract.non_generative_facts import UnresolvedAnnotation
 from memspine.derive.pipeline import builders as derive_builders
 from memspine.derive.pipeline import graph as derive_graph
 from memspine.derive.pipeline import integrate as derive_integrate
@@ -88,7 +87,8 @@ from memspine.derive.pipeline.stages.context import (
     SummarizeIncremental,
 )
 from memspine.derive.pipeline.stages.table import PIPELINES
-from memspine.derive.scheduler import DerivationScheduler
+from memspine.derive.run.scheduler import DerivationScheduler
+from memspine.derive.wisdom.feedback import LatencyStats
 from memspine.economy import ledger as _economy_ledger
 from memspine.economy.slo import timed_read
 from memspine.exceptions import (
@@ -7058,7 +7058,7 @@ class Engine:
             return None
         try:
             from memspine.config.schema.model import gliner_settings
-            from memspine.derive.topics import GlinerTopicTagger
+            from memspine.derive.information.extract.topics import GlinerTopicTagger
 
             return GlinerTopicTagger(
                 self._gliner_pool,
@@ -7080,7 +7080,7 @@ class Engine:
         cached = self.__dict__.get("_sensitivity_detector")
         if cached is None or cached[0] is not pool:  # a restart builds a new pool
             from memspine.config.schema.model import gliner_settings
-            from memspine.derive.sensitivity import GlinerSensitivityDetector
+            from memspine.derive.information.check.sensitivity import GlinerSensitivityDetector
 
             detector = GlinerSensitivityDetector(pool, gliner_settings(config, "sensitivity"))
             cached = (pool, detector)

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from memspine.derive.resolve import (
+from memspine.derive.knowledge.resolve import (
     Candidate,
     MentionView,
     OnlineResolver,

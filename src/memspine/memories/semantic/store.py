@@ -23,7 +23,7 @@ from memspine.config.constants import CUE_TAG
 from memspine.core import trace_sink
 from memspine.core.policies.conflict import ConflictPolicy, ConflictVerdict
 from memspine.core.policies.dedup import DedupPolicy
-from memspine.derive.gliner_mentions import bind_gliner_mentions
+from memspine.derive.information.extract.gliner_mentions import bind_gliner_mentions
 from memspine.memories.base import BaseMemory
 from memspine.memories.semantic.entities import EntityExtractor
 from memspine.memories.semantic.write_pipeline import EDGE_CHANNEL, ScreenDerived, WritePipeline

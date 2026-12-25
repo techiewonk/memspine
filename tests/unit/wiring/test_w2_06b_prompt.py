@@ -19,7 +19,7 @@ from test_w2_06a_envelope import ItemLLM, _engine
 from test_window_write import _facts, _send, _turns
 
 from memspine.config.schema import MemspineConfig
-from memspine.derive.prompt_context import KnownEntity, PromptContextBuilder
+from memspine.derive.information.extract.prompt_context import KnownEntity, PromptContextBuilder
 from memspine.exceptions import LLMError
 from memspine.observability import tap
 from memspine.prompts.layout_aliases import render_known

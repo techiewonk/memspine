@@ -251,7 +251,7 @@ def _observer_results(
     ``integrity.enabled``, at the view trust, still subject to the admission threshold; the rest are
     dropped with a reason code. The result is read-only: records are copies, nothing is written.
     """
-    from memspine.derive import feedback as fb
+    from memspine.derive.wisdom import feedback as fb
     from memspine.trust.horizon import Grant
 
     types = {rec.memory_type for rec, _, _ in candidates}

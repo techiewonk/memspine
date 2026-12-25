@@ -13,8 +13,8 @@ import pytest
 
 from memspine import Engine
 from memspine.config.schema import MemspineConfig
-from memspine.derive.gliner_mentions import MentionSpan
-from memspine.derive.prepass import Prepass
+from memspine.derive.information.extract.gliner_mentions import MentionSpan
+from memspine.derive.information.extract.prepass import Prepass
 from memspine.schemas.durable import AnnotationBatch
 from memspine.services.llm.base import LLMRouter
 

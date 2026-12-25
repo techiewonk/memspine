@@ -37,7 +37,7 @@ from pathlib import Path
 from typing import Any
 
 from memspine.clients.sqlite import SQLiteClient, SQLiteSpec
-from memspine.derive.communities import CommunityEdge, detect_communities
+from memspine.derive.knowledge.communities import CommunityEdge, detect_communities
 from memspine.memories.associative.ppr import personalized_pagerank
 from memspine.services.graph.base import GraphEdge, GraphStore
 from memspine.services.graph.sql_adjacency import SqlAdjacencyGraph

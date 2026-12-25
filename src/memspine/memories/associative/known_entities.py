@@ -1,6 +1,6 @@
 """DS-11 (ADR-090 item 6): the window prompt's KNOWN entities, read from the RM-130 entity index.
 
-Every entry carries its provenance (:class:`~memspine.derive.prompt_context.KnownEntity`): the
+Every entry carries its provenance (:class:`~memspine.derive.information.extract.prompt_context.KnownEntity`): the
 index entry (``entity_id``), its ``version`` (the index sequence of its latest name or alias row),
 ``known_seq`` (the sequence at which its canonical name became known) and its visibility (the
 namespace that owns the index rows). Aliases are the index's evidence-cited aliases only, so an
@@ -17,7 +17,11 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from memspine.config import constants
-from memspine.derive.prompt_context import KnownEntity, KnownSet, KnownVisibility
+from memspine.derive.information.extract.prompt_context import (
+    KnownEntity,
+    KnownSet,
+    KnownVisibility,
+)
 from memspine.memories.associative.entity_index import (
     GONE_KIND,
     EntityIndexProjector,

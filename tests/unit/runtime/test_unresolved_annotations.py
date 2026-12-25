@@ -13,8 +13,8 @@ import pytest
 
 from memspine import Engine
 from memspine.config.schema import MemspineConfig
-from memspine.derive import non_generative_facts
-from memspine.derive.non_generative_facts import UnresolvedAnnotation
+from memspine.derive.information.extract import non_generative_facts
+from memspine.derive.information.extract.non_generative_facts import UnresolvedAnnotation
 from memspine.exceptions import MemspineError
 from memspine.ingest import windows as ingest_windows
 from memspine.observability import bindings, tap

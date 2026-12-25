@@ -15,8 +15,8 @@ import pytest
 
 from memspine import Engine
 from memspine.config.schema import EconomyConfig, OfflineConfig
-from memspine.derive.job import LeaseStore, is_pg_url, pg_sql
 from memspine.derive.pipeline.stages.context import PipelineContext, sweep_namespaces
+from memspine.derive.run.job import LeaseStore, is_pg_url, pg_sql
 from memspine.economy import ledger as costs
 from memspine.economy.ledger import LedgerStore, WriteCostLedger, cost_scope
 from memspine.prompts.models import ExtractedFact
@@ -416,7 +416,7 @@ class _Crash(BaseException):
 
 
 async def test_pg_namespace_job_resumes_after_a_crash(pg_store: Any) -> None:
-    from memspine.derive.job import NamespaceJob
+    from memspine.derive.run.job import NamespaceJob
 
     store, clock = pg_store
     ns = f"fu-{uuid.uuid4().hex[:10]}"

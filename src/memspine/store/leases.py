@@ -1,4 +1,4 @@
-"""Namespace leases and stage watermarks for the sleep job (moved from derive/job.py).
+"""Namespace leases and stage watermarks for the sleep job (moved from derive/run/job.py).
 
 The lease store is storage: it lives in the authoritative database (side tables, RM-111
 WP5) and is used by the records port of the storage engines, so it sits in the store

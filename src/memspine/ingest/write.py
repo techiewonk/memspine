@@ -36,7 +36,7 @@ from memspine.core.sensitivity import (
     passes_gate,
     query_topics,
 )
-from memspine.derive.budget import COVERS_SEQ
+from memspine.derive.run.budget import COVERS_SEQ
 from memspine.exceptions import (
     ConflictError,
     MissingServiceError,

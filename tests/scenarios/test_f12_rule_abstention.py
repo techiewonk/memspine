@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 from scenario_harness import boot, claims, edges, msg, send, settle
 
-from memspine.derive import non_generative_facts
-from memspine.derive.non_generative_facts import FactStageResult
+from memspine.derive.information.extract import non_generative_facts
+from memspine.derive.information.extract.non_generative_facts import FactStageResult
 
 
 @pytest.mark.parametrize(

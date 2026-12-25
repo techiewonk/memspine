@@ -20,8 +20,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labelled.loader import load_grounding
 
-from memspine.derive.ground import Cite, CitedSpan, Claim, WindowTurn
-from memspine.derive.grounding_stage import Adjudicator, GroundingChecker
+from memspine.derive.information.check.ground import Cite, CitedSpan, Claim, WindowTurn
+from memspine.derive.information.check.grounding_stage import Adjudicator, GroundingChecker
 
 LABELS = ("supported", "partly", "unsupported")
 

@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 
 from memspine.api.engine import Engine
-from memspine.derive.asserter import AsserterSubjectCheck, CitedLine
+from memspine.derive.information.check.asserter import AsserterSubjectCheck, CitedLine
 from memspine.ingest.provenance import AssentChecker, SourceClassifier
 from memspine.ingest.stamping import ClockStamper, RoleStamper, participants_of_call
 from memspine.store.records import MemoryRecord, RecordAxes

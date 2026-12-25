@@ -19,7 +19,7 @@ from memspine.clients.mongodb.driver import (
     ReturnDocument,
     WriteConcern,
 )
-from memspine.derive.failure_ledger import DeadLetter, item_hash
+from memspine.derive.run.failure_ledger import DeadLetter, item_hash
 from memspine.exceptions import StorageError
 from memspine.observability import tap
 

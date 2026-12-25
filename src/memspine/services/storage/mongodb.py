@@ -50,7 +50,7 @@ from memspine.clients.mongodb.driver import (
     WriteConcern,
 )
 from memspine.config.constants import ZSTD_LEVEL
-from memspine.derive.failure_ledger import FailureLedgerPort
+from memspine.derive.run.failure_ledger import FailureLedgerPort
 from memspine.exceptions import ConfigError, RebuildUnavailableError, StorageError
 from memspine.observability.logging import get_logger
 from memspine.schemas.durable.lineage import LineageEdge

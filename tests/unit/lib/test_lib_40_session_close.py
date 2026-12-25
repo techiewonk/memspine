@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from memspine.derive.session_close import (
+from memspine.derive.knowledge.session_close import (
     ExistingEpisode,
     RejectionReason,
     StitchRule,

@@ -9,11 +9,11 @@ from datetime import UTC, datetime
 from typing import Any
 
 from memspine import Engine
+from memspine.derive.information.extract.topics import GlinerTopicTagger
 from memspine.derive.pipeline.stages.edge_compiler import (
     compile_graph_edges,
     requalify_namespace,
 )
-from memspine.derive.topics import GlinerTopicTagger
 from memspine.services.graph.qualifiers import edge_qualifiers
 from memspine.store.records import SourceInfo
 

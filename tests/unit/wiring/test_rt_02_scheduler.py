@@ -18,7 +18,7 @@ import pytest
 from memspine.clients.sqlite.sync import memory_sync_engine
 from memspine.config.schema import MemspineConfig, RuntimeConfig
 from memspine.config.schema.observability import TapConfig
-from memspine.derive.backpressure import (
+from memspine.derive.run.backpressure import (
     UNDERIVED_KEY,
     Backlog,
     Backpressure,

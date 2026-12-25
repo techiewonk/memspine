@@ -8,9 +8,9 @@ from datetime import UTC, datetime
 
 import pytest
 
-from memspine.derive.histories import value_history
-from memspine.derive.integrate import CardinalityRegistry
-from memspine.derive.standing import (
+from memspine.derive.knowledge.histories import value_history
+from memspine.derive.knowledge.integrate import CardinalityRegistry
+from memspine.derive.wisdom.standing import (
     GroupKey,
     HitEvent,
     QuestionKey,

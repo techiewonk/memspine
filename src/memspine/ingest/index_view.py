@@ -326,7 +326,7 @@ def is_phatic(text: str) -> bool:
     """True for a turn that only keeps the conversation going: greeting, thanks, acknowledgement,
     laughter, emoji or punctuation only, or a closed-vocabulary pleasantry ("that sounds lovely").
     A bare answer ("yes", "no, that one") is NOT phatic: it points back at the previous turn."""
-    from memspine.derive.prepass import is_filler
+    from memspine.derive.information.extract.prepass import is_filler
 
     if not is_filler(text):
         return False

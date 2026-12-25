@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 
 from memspine.compose.compression import CompressionPolicy
-from memspine.derive import role_filter
+from memspine.derive.information.check import role_filter
 from memspine.derive.pipeline.stages.context import PipelineContext, live_record
 from memspine.derive.pipeline.stages.index import _members_fp, stage_marker
 from memspine.observability import inspect as insp

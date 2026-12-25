@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from memspine import Engine
-from memspine.derive.gliner_mentions import MentionSpan
+from memspine.derive.information.extract.gliner_mentions import MentionSpan
 
 
 class _ExactMentionFinder:

@@ -24,7 +24,7 @@ and discovery has settled any sources with a durable policy exclusion. Without t
 stay ``pending``. ``profile`` is ``unavailable``: no per-write step produces it.
 
 Names from the plan: ``IdempotencyKey`` and ``SourceVersioner`` are defined here;
-``DerivationIntent`` is ``memspine.derive.intent``.
+``DerivationIntent`` is ``memspine.derive.run.intent``.
 """
 
 from __future__ import annotations
@@ -42,8 +42,8 @@ from typing import Any
 from uuid import uuid4
 
 from memspine.config import constants
-from memspine.derive import role_filter
-from memspine.derive.intent import DerivationIntent
+from memspine.derive.information.check import role_filter
+from memspine.derive.run.intent import DerivationIntent
 from memspine.exceptions import ConfigError, ConflictError
 from memspine.ingest import intake_store as store
 from memspine.ingest import role_wiring

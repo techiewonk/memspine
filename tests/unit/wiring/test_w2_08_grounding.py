@@ -21,17 +21,20 @@ from test_w2_06a_envelope import ItemLLM, _engine
 from test_window_write import _facts, _send
 
 from memspine.config.schema import MemspineConfig
-from memspine.derive.compile import WindowLine
-from memspine.derive.envelope_compiler import EnvelopeCompiler
-from memspine.derive.envelope_stages import EnvelopeStageContext, run_envelope_stages
-from memspine.derive.grounding_stage import (
+from memspine.derive.information.check.grounding_stage import (
     GROUND_STAGE_ORDER,
     Adjudicator,
     build_grounding_stage,
     lexical_support,
     make_grounding_stage,
 )
-from memspine.derive.items import ItemValidator
+from memspine.derive.information.envelope.compile import WindowLine
+from memspine.derive.information.envelope.envelope_compiler import EnvelopeCompiler
+from memspine.derive.information.envelope.envelope_stages import (
+    EnvelopeStageContext,
+    run_envelope_stages,
+)
+from memspine.derive.information.envelope.items import ItemValidator
 from memspine.ingest.windows import _envelope_stages
 from memspine.observability import tap
 from memspine.schemas.durable import OwnerScope

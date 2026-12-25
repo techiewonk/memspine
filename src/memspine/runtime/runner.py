@@ -59,7 +59,7 @@ from typing import Any, Literal
 
 from memspine.config.constants import OUTBOX_CANCELLED_KEY as CANCELLED_KEY
 from memspine.config.constants import OUTBOX_FINISHED_JOBS_KEPT
-from memspine.derive.backpressure import (
+from memspine.derive.run.backpressure import (
     UNDERIVED_KEY,
     Backlog,
     Backpressure,

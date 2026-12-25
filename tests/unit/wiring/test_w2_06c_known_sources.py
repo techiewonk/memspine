@@ -15,10 +15,14 @@ from test_w2_06a_envelope import _engine
 from test_w2_06b_prompt import WindowLLM
 from test_window_write import _send
 
-from memspine.derive.entity_registry import EntityRegistry
-from memspine.derive.known_sources import prepass_known, resolver_known
-from memspine.derive.prepass import Prepass
-from memspine.derive.prompt_context import KnownEntity, KnownVisibility, PromptContextBuilder
+from memspine.derive.information.extract.known_sources import prepass_known, resolver_known
+from memspine.derive.information.extract.prepass import Prepass
+from memspine.derive.information.extract.prompt_context import (
+    KnownEntity,
+    KnownVisibility,
+    PromptContextBuilder,
+)
+from memspine.derive.knowledge.entity_registry import EntityRegistry
 
 T0 = datetime(2023, 6, 1, 9, 0, tzinfo=UTC)
 TEXT = (

@@ -26,7 +26,7 @@ import pytest
 from memspine import Engine
 from memspine.config.schema import StorageConfig
 from memspine.config.schema.observability import TapConfig
-from memspine.derive.gliner_mentions import MentionSpan, bind_gliner_mentions
+from memspine.derive.information.extract.gliner_mentions import MentionSpan, bind_gliner_mentions
 from memspine.exceptions import ConfigError
 from memspine.memories.associative.projector import GraphProjector
 from memspine.observability import tap

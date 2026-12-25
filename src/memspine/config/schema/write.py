@@ -287,7 +287,7 @@ class WriteConfig(ConfigModel):
     #: ``write.resolve.*``. ``False`` (default): no resolution, mentions keep ``entity_id=None``.
     resolver: bool = False
     #: W2-09: embedding cosine at or above which a mention is the same entity (calibrated on the
-    #: synthetic homonym/alias set in ``derive/resolve_calibration.py``).
+    #: synthetic homonym/alias set in ``derive/knowledge/resolve_calibration.py``).
     resolve_high: float = Field(default=0.9, gt=0.0, le=1.0)
     #: W2-09: embedding cosine at or above which (and below ``resolve_high``) a mention is a
     #: ``pending_merge`` candidate.

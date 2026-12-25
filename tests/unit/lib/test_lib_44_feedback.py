@@ -7,7 +7,8 @@ from datetime import UTC, datetime
 import pytest
 from pydantic import ValidationError
 
-from memspine.derive.feedback import (
+from memspine.derive.knowledge.integrate import CardinalityRegistry, integrate
+from memspine.derive.wisdom.feedback import (
     Actor,
     ExposureRecord,
     FeedbackError,
@@ -18,7 +19,6 @@ from memspine.derive.feedback import (
     observer_view,
     to_assertions,
 )
-from memspine.derive.integrate import CardinalityRegistry, integrate
 from memspine.schemas.durable import (
     AssertionKey,
     Assessment,

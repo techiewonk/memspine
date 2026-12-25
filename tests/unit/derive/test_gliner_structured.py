@@ -5,7 +5,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from memspine.derive.gliner_structured import (
+from memspine.derive.information.extract.gliner_structured import (
     GLiNER25StructuredExtractor,
     RecordSchema,
     RelationSchema,

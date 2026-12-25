@@ -19,8 +19,7 @@ from test_w2_06a_envelope import ItemLLM, _engine
 from test_window_write import _facts, _send
 
 from memspine.config.schema import MemspineConfig
-from memspine.derive.envelope_stages import EnvelopeStageContext
-from memspine.derive.temporal_stage import (
+from memspine.derive.information.check.temporal_stage import (
     EXTRAS_KEY,
     apply_temporal,
     audit_precision,
@@ -29,6 +28,7 @@ from memspine.derive.temporal_stage import (
     happened_label_for,
     resolve_text,
 )
+from memspine.derive.information.envelope.envelope_stages import EnvelopeStageContext
 from memspine.read.legs.core import LegContext
 from memspine.read.legs.temporal import TemporalLeg
 from memspine.schemas.durable import (

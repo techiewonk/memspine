@@ -22,7 +22,7 @@ from test_window_write import FakeWindowLLM, _facts, _send, _turns
 from memspine import Engine
 from memspine.config.schema import MemspineConfig
 from memspine.config.schema.write import WriteConfig
-from memspine.derive.online_extractor import OnlineExtractor
+from memspine.derive.information.extract.online_extractor import OnlineExtractor
 from memspine.ingest import windows as ingest_windows
 from memspine.read.pending_barrier import PendingBarrier
 from memspine.schemas.durable import AnnotationBatch, SemanticEnvelope

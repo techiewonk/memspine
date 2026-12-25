@@ -6,10 +6,10 @@ import asyncio
 from datetime import timedelta
 from typing import Any
 
-from memspine.derive.budget import COVERS_SEQ, DerivationBudget
-from memspine.derive.job import LeaseStore
-from memspine.derive.scheduler import DerivationScheduler, job_namespace
-from memspine.derive.triggers import TriggerConfig, TriggerPolicy
+from memspine.derive.run.budget import COVERS_SEQ, DerivationBudget
+from memspine.derive.run.job import LeaseStore
+from memspine.derive.run.scheduler import DerivationScheduler, job_namespace
+from memspine.derive.run.triggers import TriggerConfig, TriggerPolicy
 from memspine.exceptions import MemspineError, StorageError
 from memspine.memories.procedural.prompt_registry import prompt_version_records
 from memspine.observability.logging import EVENT_WRITE, get_logger
@@ -126,7 +126,7 @@ async def sleep(eng: Any) -> Any:
     compress → prune. All steps are idempotent; P3 gives them teeth.
 
     Under ``offline.sleep`` (O4-01a) this does not block: it starts a namespace job and returns
-    its :class:`~memspine.derive.job.SleepHandle`."""
+    its :class:`~memspine.derive.run.job.SleepHandle`."""
     eng._require_started()
     if eng._derive_sched is not None:
         return eng._derive_sched.sleep()

@@ -1,0 +1,201 @@
+# Split the flat derive/ folder by stage (owner 2026-12-25). Pure move, no behaviour change.
+
+[[move]]
+from = "memspine.derive.non_generative_facts"
+to = "memspine.derive.information.extract.non_generative_facts"
+
+[[move]]
+from = "memspine.derive.discourse_rules"
+to = "memspine.derive.information.extract.discourse_rules"
+
+[[move]]
+from = "memspine.derive.gliner_facts"
+to = "memspine.derive.information.extract.gliner_facts"
+
+[[move]]
+from = "memspine.derive.gliner_mentions"
+to = "memspine.derive.information.extract.gliner_mentions"
+
+[[move]]
+from = "memspine.derive.gliner_structured"
+to = "memspine.derive.information.extract.gliner_structured"
+
+[[move]]
+from = "memspine.derive.online_extractor"
+to = "memspine.derive.information.extract.online_extractor"
+
+[[move]]
+from = "memspine.derive.prepass"
+to = "memspine.derive.information.extract.prepass"
+
+[[move]]
+from = "memspine.derive.prompt_context"
+to = "memspine.derive.information.extract.prompt_context"
+
+[[move]]
+from = "memspine.derive.known_sources"
+to = "memspine.derive.information.extract.known_sources"
+
+[[move]]
+from = "memspine.derive.learned_state"
+to = "memspine.derive.information.extract.learned_state"
+
+[[move]]
+from = "memspine.derive.rule_source_snapshot"
+to = "memspine.derive.information.extract.rule_source_snapshot"
+
+[[move]]
+from = "memspine.derive.topics"
+to = "memspine.derive.information.extract.topics"
+
+[[move]]
+from = "memspine.derive.compile"
+to = "memspine.derive.information.envelope.compile"
+
+[[move]]
+from = "memspine.derive.envelope_compiler"
+to = "memspine.derive.information.envelope.envelope_compiler"
+
+[[move]]
+from = "memspine.derive.envelope_stages"
+to = "memspine.derive.information.envelope.envelope_stages"
+
+[[move]]
+from = "memspine.derive.items"
+to = "memspine.derive.information.envelope.items"
+
+[[move]]
+from = "memspine.derive.asserter"
+to = "memspine.derive.information.check.asserter"
+
+[[move]]
+from = "memspine.derive.ground"
+to = "memspine.derive.information.check.ground"
+
+[[move]]
+from = "memspine.derive.grounding_stage"
+to = "memspine.derive.information.check.grounding_stage"
+
+[[move]]
+from = "memspine.derive.coverage"
+to = "memspine.derive.information.check.coverage"
+
+[[move]]
+from = "memspine.derive.coverage_stage"
+to = "memspine.derive.information.check.coverage_stage"
+
+[[move]]
+from = "memspine.derive.temporal"
+to = "memspine.derive.information.check.temporal"
+
+[[move]]
+from = "memspine.derive.temporal_stage"
+to = "memspine.derive.information.check.temporal_stage"
+
+[[move]]
+from = "memspine.derive.role_filter"
+to = "memspine.derive.information.check.role_filter"
+
+[[move]]
+from = "memspine.derive.sensitivity"
+to = "memspine.derive.information.check.sensitivity"
+
+[[move]]
+from = "memspine.derive.resolve"
+to = "memspine.derive.knowledge.resolve"
+
+[[move]]
+from = "memspine.derive.resolve_stage"
+to = "memspine.derive.knowledge.resolve_stage"
+
+[[move]]
+from = "memspine.derive.resolve_calibration"
+to = "memspine.derive.knowledge.resolve_calibration"
+
+[[move]]
+from = "memspine.derive.entity_registry"
+to = "memspine.derive.knowledge.entity_registry"
+
+[[move]]
+from = "memspine.derive.integrate"
+to = "memspine.derive.knowledge.integrate"
+
+[[move]]
+from = "memspine.derive.integration_stage"
+to = "memspine.derive.knowledge.integration_stage"
+
+[[move]]
+from = "memspine.derive.fact_policy"
+to = "memspine.derive.knowledge.fact_policy"
+
+[[move]]
+from = "memspine.derive.histories"
+to = "memspine.derive.knowledge.histories"
+
+[[move]]
+from = "memspine.derive.reconcile"
+to = "memspine.derive.knowledge.reconcile"
+
+[[move]]
+from = "memspine.derive.edges"
+to = "memspine.derive.knowledge.edges"
+
+[[move]]
+from = "memspine.derive.communities"
+to = "memspine.derive.knowledge.communities"
+
+[[move]]
+from = "memspine.derive.session_close"
+to = "memspine.derive.knowledge.session_close"
+
+[[move]]
+from = "memspine.derive.patterns"
+to = "memspine.derive.wisdom.patterns"
+
+[[move]]
+from = "memspine.derive.profile"
+to = "memspine.derive.wisdom.profile"
+
+[[move]]
+from = "memspine.derive.standing"
+to = "memspine.derive.wisdom.standing"
+
+[[move]]
+from = "memspine.derive.feedback"
+to = "memspine.derive.wisdom.feedback"
+
+[[move]]
+from = "memspine.derive.scheduler"
+to = "memspine.derive.run.scheduler"
+
+[[move]]
+from = "memspine.derive.job"
+to = "memspine.derive.run.job"
+
+[[move]]
+from = "memspine.derive.budget"
+to = "memspine.derive.run.budget"
+
+[[move]]
+from = "memspine.derive.backpressure"
+to = "memspine.derive.run.backpressure"
+
+[[move]]
+from = "memspine.derive.call_batcher"
+to = "memspine.derive.run.call_batcher"
+
+[[move]]
+from = "memspine.derive.segmenter"
+to = "memspine.derive.run.segmenter"
+
+[[move]]
+from = "memspine.derive.triggers"
+to = "memspine.derive.run.triggers"
+
+[[move]]
+from = "memspine.derive.failure_ledger"
+to = "memspine.derive.run.failure_ledger"
+
+[[move]]
+from = "memspine.derive.intent"
+to = "memspine.derive.run.intent"

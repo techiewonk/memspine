@@ -7,7 +7,10 @@ from typing import Any
 from memspine.clients.sqlite import SQLiteClient, SQLiteSpec
 from memspine.core.policies.conflict import ConflictPolicy
 from memspine.core.policies.dedup import DedupPolicy
-from memspine.derive.gliner_mentions import bind_gliner_mentions, parse_gliner_mentions
+from memspine.derive.information.extract.gliner_mentions import (
+    bind_gliner_mentions,
+    parse_gliner_mentions,
+)
 from memspine.memories.semantic.store import SemanticMemory
 from memspine.services.embedding.hash import HashEmbedding
 from memspine.services.storage.projector import RecordProjector

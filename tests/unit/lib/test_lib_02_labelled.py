@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 from labelled.loader import Assertion, ContradictionItem, load_contradictions
 
-from memspine.derive.integrate import CardinalityRegistry, apply_decision, integrate
+from memspine.derive.knowledge.integrate import CardinalityRegistry, apply_decision, integrate
 from memspine.schemas.durable.assessment import Assessment
 from memspine.schemas.durable.common import OwnerScope
 from memspine.schemas.durable.evidence import Evidence, TurnRef

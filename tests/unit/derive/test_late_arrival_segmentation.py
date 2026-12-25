@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 from memspine.core.window import WindowSettings, WindowTurn
-from memspine.derive.segmenter import SegmentationSettings, StreamSegmenter
+from memspine.derive.run.segmenter import SegmentationSettings, StreamSegmenter
 
 
 def _turn(record_id: str, when: datetime, *, session: str = "s") -> WindowTurn:

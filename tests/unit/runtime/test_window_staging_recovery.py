@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from memspine.core.window import WindowSettings
-from memspine.derive.backpressure import BackpressureReceipt, BackpressureRejected
+from memspine.derive.run.backpressure import BackpressureReceipt, BackpressureRejected
 from memspine.schemas.durable.common import OwnerScope
 from memspine.workers.windows import WindowPipeline
 

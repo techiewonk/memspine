@@ -10,7 +10,7 @@ from typing import Any
 from memspine import Engine
 from memspine.config.schema import MemspineConfig, OfflineConfig, ReadConfig
 from memspine.config.schema.observability import TapConfig
-from memspine.derive.budget import (
+from memspine.derive.run.budget import (
     COVERS_SEQ,
     DerivationBudget,
     Spend,
@@ -18,7 +18,7 @@ from memspine.derive.budget import (
     is_model_stage,
     stage_usage,
 )
-from memspine.derive.job import LeaseStore, NamespaceJob
+from memspine.derive.run.job import LeaseStore, NamespaceJob
 from memspine.observability import tap
 from memspine.observability.trace import search_forensics
 from memspine.read import freshness as fresh

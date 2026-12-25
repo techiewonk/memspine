@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from memspine.derive.non_generative_facts import (
+from memspine.derive.information.extract.non_generative_facts import (
     FactStageResult,
     GroundedFactCandidate,
     compile_grounded_facts,
@@ -342,7 +342,10 @@ def test_same_scope_context_is_cited_as_binding_not_support() -> None:
 def test_rules_claim_carries_known_at_and_the_source_binding_hash() -> None:
     """RM-146 (ADR-088): the rules producer stamps the claim's known time and binds it to the
     same source snapshot hash a GLiNER mention of that record carries."""
-    from memspine.derive.gliner_mentions import MentionSpan, bind_gliner_mentions
+    from memspine.derive.information.extract.gliner_mentions import (
+        MentionSpan,
+        bind_gliner_mentions,
+    )
     from memspine.store.source_binding import source_binding
 
     scope = OwnerScope(tenant="tenant", owner="tenant/alice")

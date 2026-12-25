@@ -9,7 +9,7 @@ import pytest
 from memspine import Engine
 from memspine.config.constants import PROFILE_CARD_MARKER
 from memspine.derive.pipeline.stages.profile_card import card_to_dict
-from memspine.derive.profile import ProfileCard, ProfileEntry, SupportRef
+from memspine.derive.wisdom.profile import ProfileCard, ProfileEntry, SupportRef
 from memspine.store.events import EventKind, MemoryEvent
 
 NS = "profile-card-read"

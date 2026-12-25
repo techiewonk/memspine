@@ -8,7 +8,7 @@ from collections.abc import Callable, Sequence
 
 import pytest
 
-from memspine.derive.prompt_context import (
+from memspine.derive.information.extract.prompt_context import (
     KnownEntity,
     KnownSet,
     KnownVisibility,

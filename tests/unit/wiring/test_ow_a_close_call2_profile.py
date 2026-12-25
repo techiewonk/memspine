@@ -17,7 +17,7 @@ import pytest
 from memspine import Engine
 from memspine.config.schema import MemspineConfig
 from memspine.derive.pipeline.stages import profile_card
-from memspine.derive.profile import ProfileCard
+from memspine.derive.wisdom.profile import ProfileCard
 from memspine.services.llm.base import LLMRouter
 from memspine.store import lineage as lineage_store
 
@@ -440,7 +440,7 @@ async def test_sleep_without_the_card_flag_has_no_card_stats(
 
 
 def test_card_serialisation_round_trips() -> None:
-    from memspine.derive.profile import ProfileEntry, SupportRef
+    from memspine.derive.wisdom.profile import ProfileEntry, SupportRef
 
     t = T0
     card = ProfileCard(

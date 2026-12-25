@@ -44,32 +44,35 @@ from memspine.core.window import (
     WindowTurn,
     estimate_tokens,
 )
-from memspine.derive import role_filter
-from memspine.derive.backpressure import BackpressureRejected
-from memspine.derive.call_batcher import BatchItem, CallBatcher
-from memspine.derive.compile import WindowLine
-from memspine.derive.envelope_compiler import EnvelopeCompiler, storage_kind
-from memspine.derive.envelope_stages import (
+from memspine.derive.information.check import role_filter
+from memspine.derive.information.check.temporal_stage import happened_label_for
+from memspine.derive.information.envelope.compile import WindowLine
+from memspine.derive.information.envelope.envelope_compiler import EnvelopeCompiler, storage_kind
+from memspine.derive.information.envelope.envelope_stages import (
     EnvelopeStage,
     EnvelopeStageContext,
     run_envelope_stages,
 )
-from memspine.derive.failure_ledger import FailureLedgerPort
-from memspine.derive.gliner_mentions import GlinerMentionError, bind_gliner_mentions
-from memspine.derive.integration_stage import deposit_attribute as integration_attribute
-from memspine.derive.integration_stage import deposit_tags as integration_deposit_tags
-from memspine.derive.items import (
+from memspine.derive.information.envelope.items import (
     ItemsOutcome,
     ItemValidator,
     RepairAsk,
     process_items,
 )
-from memspine.derive.online_extractor import _flush_timeout
+from memspine.derive.information.extract.gliner_mentions import (
+    GlinerMentionError,
+    bind_gliner_mentions,
+)
+from memspine.derive.information.extract.online_extractor import _flush_timeout
+from memspine.derive.information.extract.prompt_context import PromptContextBuilder
+from memspine.derive.knowledge.integration_stage import deposit_attribute as integration_attribute
+from memspine.derive.knowledge.integration_stage import deposit_tags as integration_deposit_tags
 from memspine.derive.pipeline.stages.context import SessionClosed, WindowEdgeBatch
 from memspine.derive.pipeline.stages.mining import _fact_date
-from memspine.derive.prompt_context import PromptContextBuilder
-from memspine.derive.segmenter import SegmentationSettings, StreamSegmenter
-from memspine.derive.temporal_stage import happened_label_for
+from memspine.derive.run.backpressure import BackpressureRejected
+from memspine.derive.run.call_batcher import BatchItem, CallBatcher
+from memspine.derive.run.failure_ledger import FailureLedgerPort
+from memspine.derive.run.segmenter import SegmentationSettings, StreamSegmenter
 from memspine.economy import ledger as _costs
 from memspine.exceptions import LLMError
 from memspine.observability import inspect as insp
@@ -3739,7 +3742,7 @@ class WindowPipeline:
         window = job.window
         assert window is not None
         if self._rule_only:
-            from memspine.derive.non_generative_facts import (
+            from memspine.derive.information.extract.non_generative_facts import (
                 FactStageResult,
                 UnresolvedAnnotation,
                 UnresolvedFactCandidate,
@@ -3935,8 +3938,11 @@ class WindowPipeline:
         self, ns: str, reply: MemoryRecord, scope: OwnerScope
     ) -> tuple[Any | None, MemoryRecord | None]:
         """Load only the canonical parent of a live explicit reply for the F5 rule."""
-        from memspine.derive.discourse_rules import reply_move_origin
-        from memspine.derive.non_generative_facts import assertion_owner, document_owner
+        from memspine.derive.information.extract.discourse_rules import reply_move_origin
+        from memspine.derive.information.extract.non_generative_facts import (
+            assertion_owner,
+            document_owner,
+        )
 
         message = reply.source.message
         if not isinstance(message, dict) or reply.namespace != ns:
@@ -3988,7 +3994,7 @@ class WindowPipeline:
         ends, among the stored claims and the claims of this window's earlier turns."""
         if not any(fact.predicate == "move_destination" for fact in result.facts):
             return result
-        from memspine.derive.discourse_rules import resolve_move
+        from memspine.derive.information.extract.discourse_rules import resolve_move
 
         claims = await self._list_claims(ns) if self._list_claims is not None else []
         sources = {record.record_id: record for record in records}
@@ -4014,8 +4020,8 @@ class WindowPipeline:
         pending = tuple(getattr(result, "pending", ()) or ())
         if not pending:
             return result, []
-        from memspine.derive.discourse_rules import resolve_pending
-        from memspine.derive.non_generative_facts import UnresolvedFactCandidate
+        from memspine.derive.information.extract.discourse_rules import resolve_pending
+        from memspine.derive.information.extract.non_generative_facts import UnresolvedFactCandidate
 
         claims = await self._list_claims(ns) if self._list_claims is not None else []
         sources: dict[str, MemoryRecord | None] = {record.record_id: record}

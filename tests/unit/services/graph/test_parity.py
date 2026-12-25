@@ -20,7 +20,7 @@ from collections.abc import AsyncIterator, Sequence
 import pytest
 
 from memspine.clients.sqlite import SQLiteClient, SQLiteSpec
-from memspine.derive.gliner_mentions import MentionSpan, bind_gliner_mentions
+from memspine.derive.information.extract.gliner_mentions import MentionSpan, bind_gliner_mentions
 from memspine.memories.associative.links import link_event
 from memspine.memories.associative.projector import GraphProjector
 from memspine.services.graph.base import GraphEdge, GraphStore, capped_neighbors

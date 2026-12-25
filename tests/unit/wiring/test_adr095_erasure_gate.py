@@ -441,7 +441,7 @@ class _MentionFinder:
     """A GLiNER stand-in: exact, typed spans of the capitalised names in the text."""
 
     async def extract_mentions(self, content: str) -> list[Any]:
-        from memspine.derive.gliner_mentions import MentionSpan
+        from memspine.derive.information.extract.gliner_mentions import MentionSpan
 
         spans = []
         for name in ("Zebulon Quartz", "Vrbnik", "Dana"):

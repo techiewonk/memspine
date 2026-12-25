@@ -3,7 +3,7 @@ from __future__ import annotations
 import itertools
 import random
 
-from memspine.derive.communities import (
+from memspine.derive.knowledge.communities import (
     CommunityConfig,
     CommunityEdge,
     GraphDelta,

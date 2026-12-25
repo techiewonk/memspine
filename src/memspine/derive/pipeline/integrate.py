@@ -10,8 +10,8 @@ from typing import Any
 from memspine.config import constants
 from memspine.core.event_date import SAID_PREFIX, happened_tag
 from memspine.core.fact_views import view_tags
-from memspine.derive import role_filter
-from memspine.derive.rule_source_snapshot import rule_input_snapshot
+from memspine.derive.information.check import role_filter
+from memspine.derive.information.extract.rule_source_snapshot import rule_input_snapshot
 from memspine.derive.write import write_derived
 from memspine.exceptions import MemspineError
 from memspine.models.encoders.query.perspective import inherit_perspective_tags

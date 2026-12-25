@@ -6,7 +6,10 @@ from collections.abc import Callable
 
 import pytest
 
-from memspine.derive.gliner_mentions import bind_gliner_mentions, parse_gliner_mentions
+from memspine.derive.information.extract.gliner_mentions import (
+    bind_gliner_mentions,
+    parse_gliner_mentions,
+)
 from memspine.memories.associative.links import link_event
 from memspine.memories.associative.projector import GraphProjector
 from memspine.services.graph.sql_adjacency import SqlAdjacencyGraph

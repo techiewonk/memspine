@@ -642,7 +642,10 @@ async def test_audit_events_carry_full_rejected_snapshot() -> None:
 
 def _claim_record(text: str, record_id: str) -> MemoryRecord:
     """A rules claim (canonical envelope) mined from one message ``record_id``."""
-    from memspine.derive.non_generative_facts import compile_grounded_facts, mine_grounded_facts
+    from memspine.derive.information.extract.non_generative_facts import (
+        compile_grounded_facts,
+        mine_grounded_facts,
+    )
     from memspine.schemas.durable.common import OwnerScope
     from memspine.store.records import RecordFingerprint, SourceInfo
 

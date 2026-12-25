@@ -1,6 +1,6 @@
 """Derive stage: entity communities and their summaries (O4-06, ``offline.communities``).
 
-The wiring of ``memspine.derive.communities`` (LIB-36) clusters the entity graph and rebuilds
+The wiring of ``memspine.derive.knowledge.communities`` (LIB-36) clusters the entity graph and rebuilds
 only the summaries whose supported membership changed:
 
 1. **Adapter in.** A live record that names two or more entities (live ``mentions`` edges, the entity
@@ -28,7 +28,7 @@ from itertools import combinations
 from memspine.compose.compression import CompressionPolicy
 from memspine.config import constants
 from memspine.core.policies.consolidation import extractive_summary
-from memspine.derive.communities import (
+from memspine.derive.knowledge.communities import (
     Community,
     CommunityConfig,
     CommunityEdge,

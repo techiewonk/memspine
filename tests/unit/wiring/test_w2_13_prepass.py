@@ -20,12 +20,12 @@ from test_window_write import FakeWindowLLM, _facts, _send
 from test_window_write import _engine as legacy_engine
 
 from memspine.config.schema import MemspineConfig
-from memspine.derive.compile import WindowLine
-from memspine.derive.envelope_compiler import EnvelopeCompiler
-from memspine.derive.envelope_stages import EnvelopeStageContext
-from memspine.derive.gliner_mentions import MentionSpan
-from memspine.derive.items import ItemValidator
-from memspine.derive.prepass import (
+from memspine.derive.information.envelope.compile import WindowLine
+from memspine.derive.information.envelope.envelope_compiler import EnvelopeCompiler
+from memspine.derive.information.envelope.envelope_stages import EnvelopeStageContext
+from memspine.derive.information.envelope.items import ItemValidator
+from memspine.derive.information.extract.gliner_mentions import MentionSpan
+from memspine.derive.information.extract.prepass import (
     GlinerHints,
     Hints,
     Prepass,
@@ -266,9 +266,9 @@ async def test_stage_flags_unseen_names_and_never_adds_or_drops(
 
 
 async def test_stage_direct_flags_only() -> None:
-    from memspine.derive.compile import WindowLine
-    from memspine.derive.envelope_compiler import EnvelopeCompiler
-    from memspine.derive.items import ItemValidator
+    from memspine.derive.information.envelope.compile import WindowLine
+    from memspine.derive.information.envelope.envelope_compiler import EnvelopeCompiler
+    from memspine.derive.information.envelope.items import ItemValidator
     from memspine.schemas.durable import OwnerScope
 
     compiler = EnvelopeCompiler(clock=lambda: T0)
@@ -468,7 +468,7 @@ async def test_gliner_hints_uses_shared_settings_and_pool(
 
 
 async def test_prepass_stage_binds_mentions_only_to_cited_source_and_roundtrips() -> None:
-    from memspine.derive.gliner_mentions import MentionSpan
+    from memspine.derive.information.extract.gliner_mentions import MentionSpan
 
     content = "Mira met Mira near 東京."
     record = MemoryRecord(

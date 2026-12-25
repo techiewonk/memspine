@@ -16,19 +16,23 @@ from pydantic import ValidationError
 from memspine.config import constants
 from memspine.config.schema import MemspineConfig
 from memspine.core.window import WindowSettings
-from memspine.derive.envelope_compiler import EnvelopeCompiler
-from memspine.derive.failure_ledger import FailureLedger, FailureLedgerPort
-from memspine.derive.grounding_stage import build_grounding_stage
-from memspine.derive.items import ItemValidator, RepairAsk
-from memspine.derive.known_sources import prepass_known, resolver_known
-from memspine.derive.non_generative_facts import UnresolvedAnnotation
-from memspine.derive.online_extractor import OnlineExtractor, _flush_timeout
+from memspine.derive.information.check.grounding_stage import build_grounding_stage
+from memspine.derive.information.envelope.envelope_compiler import EnvelopeCompiler
+from memspine.derive.information.envelope.items import ItemValidator, RepairAsk
+from memspine.derive.information.extract.known_sources import prepass_known, resolver_known
+from memspine.derive.information.extract.non_generative_facts import UnresolvedAnnotation
+from memspine.derive.information.extract.online_extractor import OnlineExtractor, _flush_timeout
+from memspine.derive.information.extract.prepass import Prepass, prepass_stage
+from memspine.derive.information.extract.prompt_context import (
+    KnownEntity,
+    KnownSource,
+    PromptContextBuilder,
+)
+from memspine.derive.knowledge.resolve_stage import ResolveSettings, build_resolve_stage
 from memspine.derive.pipeline.stages.close import session_close
 from memspine.derive.pipeline.stages.context import SessionClosed
-from memspine.derive.prepass import Prepass, prepass_stage
-from memspine.derive.prompt_context import KnownEntity, KnownSource, PromptContextBuilder
-from memspine.derive.resolve_stage import ResolveSettings, build_resolve_stage
-from memspine.derive.segmenter import SegmentationSettings
+from memspine.derive.run.failure_ledger import FailureLedger, FailureLedgerPort
+from memspine.derive.run.segmenter import SegmentationSettings
 from memspine.derive.write import write_derived
 from memspine.exceptions import (
     ConfigError,
@@ -538,7 +542,7 @@ def _envelope_write(eng: Any, config: MemspineConfig) -> EnvelopeWrite:
     compiler = EnvelopeCompiler(prompt_hash=f"{STRUCTURED_PROMPT_ID}@{STRUCTURED_VERSION}")
     learned = None
     if config.write.learned_persist:  # FU-GAPS: the kind set and the aliases survive a restart
-        from memspine.derive.learned_state import LearnedState
+        from memspine.derive.information.extract.learned_state import LearnedState
 
         learned = LearnedState(
             lambda: eng._storage, kinds=compiler.kinds, prepass=_prepass(eng, config)
@@ -556,10 +560,10 @@ def _envelope_write(eng: Any, config: MemspineConfig) -> EnvelopeWrite:
 
 def _envelope_stages(eng: Any, config: MemspineConfig) -> tuple[Any, ...]:
     """W2-06c: the post-compile stage list. Each W2 package appends ONE builder line here, gated
-    on its own flag (see ``derive/envelope_stages.py`` for the order)."""
+    on its own flag (see ``derive/information/envelope/envelope_stages.py`` for the order)."""
     stages: list[Any] = []
     if config.write.temporal:  # W2-14, order 100
-        from memspine.derive.temporal_stage import build_stage
+        from memspine.derive.information.check.temporal_stage import build_stage
 
         stages.append(build_stage(trust_valid_from=not config.write.stamping))
     if config.write.integration:  # W2-10 (order 400)
@@ -581,7 +585,10 @@ def _coverage_stage(eng: Any, config: MemspineConfig, earlier: tuple[Any, ...]) 
     inside a W2-12 cost scope (stage ``coverage_reextract``) so the ledger counts the call."""
     from contextlib import nullcontext
 
-    from memspine.derive.coverage_stage import COVERAGE_COST_STAGE, make_coverage_stage
+    from memspine.derive.information.check.coverage_stage import (
+        COVERAGE_COST_STAGE,
+        make_coverage_stage,
+    )
     from memspine.economy import ledger as costs
 
     w = config.write
@@ -608,7 +615,7 @@ def _coverage_stage(eng: Any, config: MemspineConfig, earlier: tuple[Any, ...]) 
 
 def _integration_stage(eng: Any, config: MemspineConfig) -> Any:
     """W2-10: the integration ladder stage over the namespace's live semantic facts."""
-    from memspine.derive.integration_stage import DefaultVerdict, integration_stage
+    from memspine.derive.knowledge.integration_stage import DefaultVerdict, integration_stage
 
     async def list_live(namespace: str) -> Any:
         return await eng._storage.list_records(namespace, "semantic")
@@ -644,7 +651,7 @@ async def forget_learned_aliases(eng: Any, namespace: str) -> None:
     pre: Prepass | None = getattr(eng, "_window_prepass", None)
     if pre is None:
         return
-    from memspine.derive.learned_state import alias_reset_event
+    from memspine.derive.information.extract.learned_state import alias_reset_event
 
     pre.forget(namespace)
     await eng._require_started().append_event(alias_reset_event(namespace))

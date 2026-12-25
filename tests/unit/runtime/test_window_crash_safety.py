@@ -27,7 +27,7 @@ from memspine import Engine
 from memspine.clients.sqlite.sync import sqlite_sync_engine
 from memspine.config.schema import MemspineConfig
 from memspine.core.window import Window, WindowSettings, WindowTurn
-from memspine.derive.backpressure import Backpressure
+from memspine.derive.run.backpressure import Backpressure
 from memspine.runtime.outbox import SqlJobStore
 from memspine.schemas.durable.common import OwnerScope
 from memspine.schemas.durable.ingestion import AnnotationBatch

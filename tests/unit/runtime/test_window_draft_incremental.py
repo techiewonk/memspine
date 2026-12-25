@@ -23,7 +23,7 @@ from test_outbox_windows import _engine
 from test_window_write import FakeWindowLLM, _facts
 
 from memspine import Engine
-from memspine.derive.segmenter import StreamSegmenter
+from memspine.derive.run.segmenter import StreamSegmenter
 from memspine.workers.windows import WindowPipeline
 
 T0 = datetime(2024, 3, 2, 10, tzinfo=UTC)

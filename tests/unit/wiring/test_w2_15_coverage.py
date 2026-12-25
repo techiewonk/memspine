@@ -25,11 +25,17 @@ from test_window_write import _facts, _send
 
 from memspine.config import constants
 from memspine.config.schema import MemspineConfig
-from memspine.derive.compile import WindowLine, compile_items
-from memspine.derive.coverage_stage import COVERAGE_STAGE_ORDER, make_coverage_stage
-from memspine.derive.envelope_compiler import EnvelopeCompiler
-from memspine.derive.envelope_stages import EnvelopeStageContext, run_envelope_stages
-from memspine.derive.grounding_stage import make_grounding_stage
+from memspine.derive.information.check.coverage_stage import (
+    COVERAGE_STAGE_ORDER,
+    make_coverage_stage,
+)
+from memspine.derive.information.check.grounding_stage import make_grounding_stage
+from memspine.derive.information.envelope.compile import WindowLine, compile_items
+from memspine.derive.information.envelope.envelope_compiler import EnvelopeCompiler
+from memspine.derive.information.envelope.envelope_stages import (
+    EnvelopeStageContext,
+    run_envelope_stages,
+)
 from memspine.ingest.windows import _envelope_stages
 from memspine.observability import tap
 from memspine.schemas.durable import OwnerScope

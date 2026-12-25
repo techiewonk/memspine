@@ -7,8 +7,13 @@ from datetime import UTC, datetime
 
 import pytest
 
-from memspine.derive import temporal as lib01
-from memspine.derive.integrate import CardinalityRegistry, apply_decision, integrate, replay
+from memspine.derive.information.check import temporal as lib01
+from memspine.derive.knowledge.integrate import (
+    CardinalityRegistry,
+    apply_decision,
+    integrate,
+    replay,
+)
 from memspine.read.timeview import (
     TimeView,
     TimeViewInput,

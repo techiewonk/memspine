@@ -8,7 +8,7 @@ from decimal import Decimal
 import pytest
 
 from memspine.core.claim_classification import ClaimClass, classify_claim
-from memspine.derive.non_generative_facts import (
+from memspine.derive.information.extract.non_generative_facts import (
     CompiledFactStage,
     FactStageResult,
     GroundedFactCandidate,

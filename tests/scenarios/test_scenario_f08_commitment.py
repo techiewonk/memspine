@@ -33,7 +33,10 @@ from scenario_harness import (
 )
 from scenario_harness import boot as _boot
 
-from memspine.derive.non_generative_facts import FactStageResult, PendingClaimChange
+from memspine.derive.information.extract.non_generative_facts import (
+    FactStageResult,
+    PendingClaimChange,
+)
 
 COMMIT = "I will send the quarterly report to Kim by 2026-11-05T17:00+01:00."
 CANCEL = "I cancel my quarterly report commitment."

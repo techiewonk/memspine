@@ -1,4 +1,4 @@
-"""Derive: the profile card (O4-07; LIB-39 ``derive/profile.py``), opt-in.
+"""Derive: the profile card (O4-07; LIB-39 ``derive/wisdom/profile.py``), opt-in.
 
 ``offline.profile_card`` off (default): nothing here runs. On:
 
@@ -38,9 +38,10 @@ from typing import Any
 
 from memspine.config.constants import PROFILE_CARD_MARKER
 from memspine.core.escaping import escape_markers
+from memspine.derive.knowledge.session_close import ProposedProfileOp
 from memspine.derive.pipeline.stages.context import PipelineContext, live_record
 from memspine.derive.pipeline.stages.index import SessionIndex
-from memspine.derive.profile import (
+from memspine.derive.wisdom.profile import (
     ChangedGroup,
     ContestNote,
     DriftState,
@@ -54,7 +55,6 @@ from memspine.derive.profile import (
     invalidate,
     reflection_plan,
 )
-from memspine.derive.session_close import ProposedProfileOp
 from memspine.observability import tap
 from memspine.schemas.durable.assessment import Assessment
 from memspine.schemas.durable.common import OwnerScope

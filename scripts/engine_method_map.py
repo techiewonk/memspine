@@ -136,12 +136,12 @@ RULES: list[tuple[str, str]] = [
     (r"^Engine\._(edge_extract_callable|predict_calibrate_role)$", "derive/stages.py"),
     (
         r"^Engine\._deposit_(surprise_fact|profile_reflection|anticipated_cues|mined_fact|list_card)$",
-        "derive/integrate.py",
+        "derive/knowledge/integrate.py",
     ),
-    (r"^Engine\._(write_extracted_fact|auto_watch)$", "derive/integrate.py"),
+    (r"^Engine\._(write_extracted_fact|auto_watch)$", "derive/knowledge/integrate.py"),
     (r"^Engine\._(reflect|evolve_links)$|^Engine\.(reflect|associate|related)$", "derive/graph.py"),
-    (r"^Engine\.(sleep|rebuild|_inflate_all|sync_prompt_versions)$", "derive/scheduler.py"),
-    (r"^_fact_value$", "derive/integrate.py"),
+    (r"^Engine\.(sleep|rebuild|_inflate_all|sync_prompt_versions)$", "derive/run/scheduler.py"),
+    (r"^_fact_value$", "derive/knowledge/integrate.py"),
     # ---- sync wrappers, stats and admin facade -> api
     (
         r"^Engine\.(start_sync|write_sync|retrieve_sync|stop_sync|_run_sync|_close_sync_loop)$",
@@ -385,7 +385,10 @@ MANUAL: dict[str, tuple[str, str]] = {
         "session reopen belongs with window/session segmentation",
     ),
     "Engine.end_session": ("ingest/segment.py", "session lifecycle"),
-    "Engine.add_cues": ("derive/integrate.py", "cue derivation write; deposits derived cues"),
+    "Engine.add_cues": (
+        "derive/knowledge/integrate.py",
+        "cue derivation write; deposits derived cues",
+    ),
     "Engine.correct": (
         "ingest/write.py",
         "correction is a write (supersede) with firewall screening",
@@ -398,7 +401,7 @@ MANUAL: dict[str, tuple[str, str]] = {
     "Engine.export": ("store/export.py", "export of a namespace; store.export"),
     "Engine.rebuild": ("store/migrate.py", "projection rebuild from the log"),
     "Engine.sync_prompt_versions": (
-        "derive/scheduler.py",
+        "derive/run/scheduler.py",
         "prompt-version resync triggers re-derivation",
     ),
     "Engine._deposit_window_episode": (

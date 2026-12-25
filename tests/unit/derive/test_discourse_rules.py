@@ -7,8 +7,12 @@ from decimal import Decimal
 
 import pytest
 
-from memspine.derive.discourse_rules import event_ref, resolve_pending, sentence_span
-from memspine.derive.non_generative_facts import (
+from memspine.derive.information.extract.discourse_rules import (
+    event_ref,
+    resolve_pending,
+    sentence_span,
+)
+from memspine.derive.information.extract.non_generative_facts import (
     GroundedFactCandidate,
     compile_grounded_facts,
     mine_grounded_facts,
@@ -315,7 +319,7 @@ def _measure_candidate(record: MemoryRecord, **typed: object) -> GroundedFactCan
 
 
 def test_compiler_passes_typed_values_to_the_registry() -> None:
-    from memspine.derive.non_generative_facts import FactStageResult
+    from memspine.derive.information.extract.non_generative_facts import FactStageResult
 
     record = _msg("The hike is 5 km long.")
     good = _measure_candidate(record, attribute_key="distance", unit="km", amount=Decimal("5"))
@@ -375,7 +379,7 @@ def _claim(
             ),
         }
     )
-    from memspine.derive.non_generative_facts import FactStageResult
+    from memspine.derive.information.extract.non_generative_facts import FactStageResult
 
     [env] = compile_grounded_facts(FactStageResult(facts=(candidate,)), [source], SCOPE).envelopes
     return MemoryRecord(
@@ -477,7 +481,7 @@ def test_document_statement_is_reported_and_attributed_to_the_document() -> None
 
 
 def test_document_chunk_is_not_a_user_source() -> None:
-    from memspine.derive.non_generative_facts import source_ineligible
+    from memspine.derive.information.extract.non_generative_facts import source_ineligible
 
     gate = source_ineligible(_chunk("I live in Lisbon."))
     assert gate is not None and gate.unresolved[0].reason == "source_not_user"
@@ -486,7 +490,7 @@ def test_document_chunk_is_not_a_user_source() -> None:
 
 
 def test_a_reported_claim_from_a_message_is_never_compiled() -> None:
-    from memspine.derive.non_generative_facts import FactStageResult
+    from memspine.derive.information.extract.non_generative_facts import FactStageResult
 
     record = _msg("I live in Lisbon.")
     fact = mine_grounded_facts(record, SCOPE).facts[0].model_copy(update={"modality": "reported"})

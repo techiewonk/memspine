@@ -7,7 +7,6 @@ from datetime import UTC
 from typing import Any
 
 from memspine.config import constants
-from memspine.derive import patterns as lib
 from memspine.derive.pipeline.stages.context import (
     PipelineContext,
     _parents_gone,
@@ -22,6 +21,7 @@ from memspine.derive.pipeline.stages.offline_common import (
     short_hash,
     tag_value,
 )
+from memspine.derive.wisdom import patterns as lib
 from memspine.observability import tap
 from memspine.store.records import MemoryRecord, RecordStatus, SourceInfo
 

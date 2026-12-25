@@ -9,8 +9,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from labelled.loader import Assertion, ContradictionItem, load_contradictions
 
-from memspine.derive.integrate import CardinalityRegistry, record_id
-from memspine.derive.reconcile import (
+from memspine.derive.knowledge.integrate import CardinalityRegistry, record_id
+from memspine.derive.knowledge.reconcile import (
     PendingMerge,
     QueueItem,
     ReconcilePlan,
@@ -19,7 +19,7 @@ from memspine.derive.reconcile import (
     merge_aliases,
     sweep,
 )
-from memspine.derive.resolve import Candidate
+from memspine.derive.knowledge.resolve import Candidate
 from memspine.schemas.durable.assessment import Assessment
 from memspine.schemas.durable.common import OwnerScope
 from memspine.schemas.durable.evidence import Evidence, TurnRef

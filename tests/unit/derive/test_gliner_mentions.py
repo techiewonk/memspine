@@ -7,7 +7,7 @@ import math
 import pytest
 from pydantic import ValidationError
 
-from memspine.derive.gliner_mentions import (
+from memspine.derive.information.extract.gliner_mentions import (
     GlinerMentionError,
     MentionSpan,
     parse_gliner_mentions,

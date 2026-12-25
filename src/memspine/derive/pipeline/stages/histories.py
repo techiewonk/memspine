@@ -26,15 +26,15 @@ from collections.abc import Iterable
 from dataclasses import replace
 from datetime import UTC, datetime
 
-from memspine.derive.fact_policy import FactPurpose
-from memspine.derive.histories import (
+from memspine.derive.knowledge.fact_policy import FactPurpose
+from memspine.derive.knowledge.histories import (
     DupThresholds,
     ValueHistory,
     merge_group,
     scan_near_duplicates,
     value_history,
 )
-from memspine.derive.integrate import CardinalityRegistry
+from memspine.derive.knowledge.integrate import CardinalityRegistry
 from memspine.derive.pipeline.stages.context import PipelineContext, live_records, sweep_namespaces
 from memspine.derive.pipeline.stages.envelope_adapter import is_fact, key_of, to_envelope
 from memspine.observability import tap

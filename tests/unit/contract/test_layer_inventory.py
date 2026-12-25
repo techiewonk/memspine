@@ -6,7 +6,7 @@ import pytest
 
 from memspine import Engine
 from memspine.derive.pipeline.stages.profile_card import card_to_dict
-from memspine.derive.profile import ProfileCard, ProfileEntry, SupportRef
+from memspine.derive.wisdom.profile import ProfileCard, ProfileEntry, SupportRef
 from memspine.read.pipeline.request import layer_inventory
 from memspine.store.events import EventKind, MemoryEvent
 

@@ -22,14 +22,14 @@ from test_window_write import FakeWindowLLM, _send
 from memspine import Engine
 from memspine.clients.sqlite import SQLiteClient, SQLiteSpec
 from memspine.config.schema import MemspineConfig
-from memspine.derive import resolve_stage as rs
-from memspine.derive.compile import WindowLine
-from memspine.derive.entity_registry import EntityRegistry
-from memspine.derive.envelope_compiler import EnvelopeCompiler
-from memspine.derive.envelope_stages import EnvelopeStageContext
-from memspine.derive.items import ItemValidator
-from memspine.derive.resolve_calibration import calibrate, evaluate, synthetic_cases
-from memspine.derive.resolve_stage import EntityResolveStage, ResolveSettings
+from memspine.derive.information.envelope.compile import WindowLine
+from memspine.derive.information.envelope.envelope_compiler import EnvelopeCompiler
+from memspine.derive.information.envelope.envelope_stages import EnvelopeStageContext
+from memspine.derive.information.envelope.items import ItemValidator
+from memspine.derive.knowledge import resolve_stage as rs
+from memspine.derive.knowledge.entity_registry import EntityRegistry
+from memspine.derive.knowledge.resolve_calibration import calibrate, evaluate, synthetic_cases
+from memspine.derive.knowledge.resolve_stage import EntityResolveStage, ResolveSettings
 from memspine.exceptions import StorageError
 from memspine.ingest.windows import _envelope_stages
 from memspine.observability import tap

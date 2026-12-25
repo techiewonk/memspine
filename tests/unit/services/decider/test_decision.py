@@ -322,7 +322,7 @@ async def test_planner_failure_falls_back_to_rules(monkeypatch: pytest.MonkeyPat
 
 
 async def test_ner_adapter_uses_shared_settings_and_pool(monkeypatch: pytest.MonkeyPatch) -> None:
-    from memspine.derive.gliner_mentions import MentionSpan
+    from memspine.derive.information.extract.gliner_mentions import MentionSpan
     from memspine.memories.semantic.entities import GlinerEntityExtractor
 
     _FakeModel.loaded = []
@@ -341,7 +341,7 @@ async def test_ner_adapter_uses_shared_settings_and_pool(monkeypatch: pytest.Mon
 
 
 async def test_engine_consumers_share_one_lazy_model_instance() -> None:
-    from memspine.derive.prepass import GlinerHints
+    from memspine.derive.information.extract.prepass import GlinerHints
     from memspine.memories.semantic.entities import GlinerEntityExtractor
 
     loads: list[str] = []
@@ -358,7 +358,7 @@ async def test_engine_consumers_share_one_lazy_model_instance() -> None:
     assert loads == []  # construction and engine wiring do not load weights
 
     assert await decision.choose("q", OPTS) == ("b", 0.7)
-    from memspine.derive.gliner_mentions import MentionSpan
+    from memspine.derive.information.extract.gliner_mentions import MentionSpan
 
     assert await semantic.extract("Mira") == []
     mentions = await semantic.extract_mentions("Mira")
@@ -373,7 +373,7 @@ async def test_engine_injects_one_owned_pool_into_enabled_consumers(
 ) -> None:
     from types import SimpleNamespace
 
-    from memspine.derive.prepass import GlinerHints
+    from memspine.derive.information.extract.prepass import GlinerHints
     from memspine.ingest.windows import _prepass
     from memspine.memories.semantic.entities import GlinerEntityExtractor
     from memspine.services.extraction import gliner2 as extraction_gliner2

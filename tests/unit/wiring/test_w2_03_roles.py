@@ -22,7 +22,7 @@ from test_window_write import FakeWindowLLM, _engine
 from memspine.api.engine import Engine
 from memspine.config import constants
 from memspine.config.schema import MemspineConfig
-from memspine.derive import role_filter
+from memspine.derive.information.check import role_filter
 from memspine.derive.pipeline.stages.session_stage import _live_members
 from memspine.ingest import role_wiring
 from memspine.ingest.roles import wrap_recall
