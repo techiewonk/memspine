@@ -1,12 +1,12 @@
 {
-  "checked_at": "2026-11-15T10:04:40.503886+00:00",
+  "checked_at": "2026-12-25T07:54:25.623206+00:00",
   "target_python": "3.13.0",
   "evidence_level": "Published Requires-Python and release-file metadata, not runtime proof",
   "host_wheel_scope": "Interpreter/platform running this audit only; not a cross-platform guarantee",
   "manifest_source": "pyproject.toml and uv.lock",
   "source_sha256": {
-    "pyproject.toml": "6f43734642ce154f474d99114fd19b24933e7e3b660b2d418f46b27e2767bff0",
-    "uv.lock": "fd2c52e1c2d68616d580ff27c83e233ad259b20eed4607292014827da5833591"
+    "pyproject.toml": "916ed13e6f7c7b711c09f37f9e030b343fb235375dfc93928a556e977051d42e",
+    "uv.lock": "79663be36f97707c675bac8f2087b0a6275a6d04355026e2e4cc5b7ec76dce34"
   },
   "packages": [
     {
@@ -60,21 +60,21 @@
       "references": [
         {
           "area": "anyllm",
-          "requirement": "any-llm-sdk>=1.40.1,<2"
+          "requirement": "any-llm-sdk>=1.50.0,<2"
         }
       ],
       "locked": [
-        "1.41.0"
+        "1.50.0"
       ],
-      "latest_python313": "1.50.0",
-      "latest_within_constraints": "1.50.0",
+      "latest_python313": "1.59.3",
+      "latest_within_constraints": "1.59.3",
       "lock_current": false,
       "requires_python": [
         ">=3.11"
       ],
       "host_compatible_wheel": true,
       "wheel_filenames": [
-        "any_llm_sdk-1.50.0-py3-none-any.whl"
+        "any_llm_sdk-1.59.3-py3-none-any.whl"
       ],
       "source": "https://pypi.org/pypi/any-llm-sdk/json"
     },
@@ -89,19 +89,19 @@
       "locked": [
         "0.50.2"
       ],
-      "latest_python313": "0.50.2",
-      "latest_within_constraints": "0.50.2",
-      "lock_current": true,
+      "latest_python313": "0.51.0",
+      "latest_within_constraints": "0.51.0",
+      "lock_current": false,
       "requires_python": [
         ">=3.10"
       ],
       "host_compatible_wheel": true,
       "wheel_filenames": [
-        "bitsandbytes-0.50.2-py3-none-macosx_14_0_arm64.whl",
-        "bitsandbytes-0.50.2-py3-none-manylinux_2_24_aarch64.whl",
-        "bitsandbytes-0.50.2-py3-none-manylinux_2_24_x86_64.whl",
-        "bitsandbytes-0.50.2-py3-none-win_amd64.whl",
-        "bitsandbytes-0.50.2-py3-none-win_arm64.whl"
+        "bitsandbytes-0.51.0-py3-none-macosx_14_0_arm64.whl",
+        "bitsandbytes-0.51.0-py3-none-manylinux_2_24_aarch64.whl",
+        "bitsandbytes-0.51.0-py3-none-manylinux_2_24_x86_64.whl",
+        "bitsandbytes-0.51.0-py3-none-win_amd64.whl",
+        "bitsandbytes-0.51.0-py3-none-win_arm64.whl"
       ],
       "source": "https://pypi.org/pypi/bitsandbytes/json"
     },
@@ -110,21 +110,21 @@
       "references": [
         {
           "area": "aws",
-          "requirement": "boto3>=1.43.114"
+          "requirement": "boto3>=1.44.3"
         }
       ],
       "locked": [
-        "1.43.123"
+        "1.44.3"
       ],
-      "latest_python313": "1.44.3",
-      "latest_within_constraints": "1.44.3",
+      "latest_python313": "1.45.8",
+      "latest_within_constraints": "1.45.8",
       "lock_current": false,
       "requires_python": [
         ">=3.10"
       ],
       "host_compatible_wheel": true,
       "wheel_filenames": [
-        "boto3-1.44.3-py3-none-any.whl"
+        "boto3-1.45.8-py3-none-any.whl"
       ],
       "source": "https://pypi.org/pypi/boto3/json"
     },
@@ -185,15 +185,15 @@
       "locked": [
         "2.0.0"
       ],
-      "latest_python313": "2.0.0",
-      "latest_within_constraints": "2.0.0",
-      "lock_current": true,
+      "latest_python313": "2.1.0",
+      "latest_within_constraints": "2.1.0",
+      "lock_current": false,
       "requires_python": [
-        ">=3.9"
+        ">=3.11"
       ],
       "host_compatible_wheel": true,
       "wheel_filenames": [
-        "datasketch-2.0.0-py3-none-any.whl"
+        "datasketch-2.1.0-py3-none-any.whl"
       ],
       "source": "https://pypi.org/pypi/datasketch/json"
     },
@@ -231,15 +231,15 @@
       "locked": [
         "2.40.0"
       ],
-      "latest_python313": "2.40.0",
-      "latest_within_constraints": "2.40.0",
-      "lock_current": true,
+      "latest_python313": "2.42.0",
+      "latest_within_constraints": "2.42.0",
+      "lock_current": false,
       "requires_python": [
         ">=3.8"
       ],
       "host_compatible_wheel": true,
       "wheel_filenames": [
-        "fakeredis-2.40.0-py3-none-any.whl"
+        "fakeredis-2.42.0-py3-none-any.whl"
       ],
       "source": "https://pypi.org/pypi/fakeredis/json"
     },
@@ -248,25 +248,25 @@
       "references": [
         {
           "area": "rest",
-          "requirement": "fastapi>=0.143.3"
+          "requirement": "fastapi>=0.163.1"
         },
         {
           "area": "group:dev",
-          "requirement": "fastapi>=0.143.3"
+          "requirement": "fastapi>=0.163.1"
         }
       ],
       "locked": [
-        "0.162.0"
+        "0.163.1"
       ],
-      "latest_python313": "0.163.1",
-      "latest_within_constraints": "0.163.1",
+      "latest_python313": "0.168.4",
+      "latest_within_constraints": "0.168.4",
       "lock_current": false,
       "requires_python": [
         ">=3.11"
       ],
       "host_compatible_wheel": true,
       "wheel_filenames": [
-        "fastapi-0.163.1-py3-none-any.whl"
+        "fastapi-0.168.4-py3-none-any.whl"
       ],
       "source": "https://pypi.org/pypi/fastapi/json"
     },
@@ -403,15 +403,15 @@
       "locked": [
         "2.1.0"
       ],
-      "latest_python313": "2.1.0",
-      "latest_within_constraints": "2.1.0",
-      "lock_current": true,
+      "latest_python313": "2.2.2",
+      "latest_within_constraints": "2.2.2",
+      "lock_current": false,
       "requires_python": [
         ">=3.10"
       ],
       "host_compatible_wheel": true,
       "wheel_filenames": [
-        "gliner2-2.1.0-py3-none-any.whl"
+        "gliner2-2.2.2-py3-none-any.whl"
       ],
       "source": "https://pypi.org/pypi/gliner2/json"
     },
@@ -520,7 +520,7 @@
       "references": [
         {
           "area": "build",
-          "requirement": "hatchling>=1.32.4"
+          "requirement": "hatchling>=1.33.0"
         }
       ],
       "locked": [],
@@ -547,15 +547,15 @@
       "locked": [
         "0.28.1"
       ],
-      "latest_python313": "0.28.1",
-      "latest_within_constraints": "0.28.1",
-      "lock_current": true,
+      "latest_python313": "0.29.0",
+      "latest_within_constraints": "0.29.0",
+      "lock_current": false,
       "requires_python": [
-        ">=3.8"
+        ">=3.10"
       ],
       "host_compatible_wheel": true,
       "wheel_filenames": [
-        "httpx-0.28.1-py3-none-any.whl"
+        "httpx-0.29.0-py3-none-any.whl"
       ],
       "source": "https://pypi.org/pypi/httpx/json"
     },
@@ -574,15 +574,15 @@
       "locked": [
         "2.4.0"
       ],
-      "latest_python313": "2.4.0",
-      "latest_within_constraints": "2.4.0",
-      "lock_current": true,
+      "latest_python313": "2.8.0",
+      "latest_within_constraints": "2.8.0",
+      "lock_current": false,
       "requires_python": [
         ">=3.10.0"
       ],
       "host_compatible_wheel": true,
       "wheel_filenames": [
-        "huggingface_hub-2.4.0-py3-none-any.whl"
+        "huggingface_hub-2.8.0-py3-none-any.whl"
       ],
       "source": "https://pypi.org/pypi/huggingface-hub/json"
     },
@@ -591,21 +591,21 @@
       "references": [
         {
           "area": "dev",
-          "requirement": "import-linter>=2.15"
+          "requirement": "import-linter>=2.16"
         }
       ],
       "locked": [
-        "2.15"
+        "2.16"
       ],
-      "latest_python313": "2.16",
-      "latest_within_constraints": "2.16",
+      "latest_python313": "2.18",
+      "latest_within_constraints": "2.18",
       "lock_current": false,
       "requires_python": [
         ">=3.11"
       ],
       "host_compatible_wheel": true,
       "wheel_filenames": [
-        "import_linter-2.16-py3-none-any.whl"
+        "import_linter-2.18-py3-none-any.whl"
       ],
       "source": "https://pypi.org/pypi/import-linter/json"
     },
@@ -637,21 +637,21 @@
       "references": [
         {
           "area": "core",
-          "requirement": "json-repair>=0.64.0"
+          "requirement": "json-repair>=0.64.9"
         }
       ],
       "locked": [
-        "0.64.2"
+        "0.64.9"
       ],
-      "latest_python313": "0.64.9",
-      "latest_within_constraints": "0.64.9",
+      "latest_python313": "0.64.10",
+      "latest_within_constraints": "0.64.10",
       "lock_current": false,
       "requires_python": [
         ">=3.10"
       ],
       "host_compatible_wheel": true,
       "wheel_filenames": [
-        "json_repair-0.64.9-py3-none-any.whl"
+        "json_repair-0.64.10-py3-none-any.whl"
       ],
       "source": "https://pypi.org/pypi/json-repair/json"
     },
@@ -664,11 +664,11 @@
         }
       ],
       "locked": [
-        "0.22.1"
+        "0.22.3"
       ],
-      "latest_python313": "0.22.3",
+      "latest_python313": "0.24.1",
       "latest_within_constraints": "0.22.3",
-      "lock_current": false,
+      "lock_current": true,
       "requires_python": [
         "<3.15,>=3.10"
       ],
@@ -728,18 +728,18 @@
       "locked": [
         "0.41.0"
       ],
-      "latest_python313": "0.41.0",
-      "latest_within_constraints": "0.41.0",
-      "lock_current": true,
+      "latest_python313": "0.42.1",
+      "latest_within_constraints": "0.42.1",
+      "lock_current": false,
       "requires_python": [
-        ">=3.10"
+        ">=3.11"
       ],
       "host_compatible_wheel": true,
       "wheel_filenames": [
-        "lancedb-0.41.0-cp310-abi3-macosx_11_0_arm64.whl",
-        "lancedb-0.41.0-cp310-abi3-manylinux_2_28_aarch64.whl",
-        "lancedb-0.41.0-cp310-abi3-manylinux_2_28_x86_64.whl",
-        "lancedb-0.41.0-cp310-abi3-win_amd64.whl"
+        "lancedb-0.42.1-cp311-abi3-macosx_11_0_arm64.whl",
+        "lancedb-0.42.1-cp311-abi3-manylinux_2_28_aarch64.whl",
+        "lancedb-0.42.1-cp311-abi3-manylinux_2_28_x86_64.whl",
+        "lancedb-0.42.1-cp311-abi3-win_amd64.whl"
       ],
       "source": "https://pypi.org/pypi/lancedb/json"
     },
@@ -771,14 +771,14 @@
       "references": [
         {
           "area": "llmlocal",
-          "requirement": "llama-cpp-python>=0.3.36"
+          "requirement": "llama-cpp-python>=0.3.37"
         }
       ],
       "locked": [
-        "0.3.36"
+        "0.3.37"
       ],
-      "latest_python313": "0.3.37",
-      "latest_within_constraints": "0.3.37",
+      "latest_python313": "0.3.38",
+      "latest_within_constraints": "0.3.38",
       "lock_current": false,
       "requires_python": [
         ">=3.8"
@@ -821,15 +821,15 @@
       "locked": [
         "0.1.9"
       ],
-      "latest_python313": "0.1.9",
-      "latest_within_constraints": "0.1.9",
-      "lock_current": true,
+      "latest_python313": "0.1.10",
+      "latest_within_constraints": "0.1.10",
+      "lock_current": false,
       "requires_python": [
         "<3.15,>=3.10"
       ],
       "host_compatible_wheel": true,
       "wheel_filenames": [
-        "markitdown-0.1.9-py3-none-any.whl"
+        "markitdown-0.1.10-py3-none-any.whl"
       ],
       "source": "https://pypi.org/pypi/markitdown/json"
     },
@@ -838,21 +838,21 @@
       "references": [
         {
           "area": "dev",
-          "requirement": "mkdocs-material>=9.7.7"
+          "requirement": "mkdocs-material>=9.8.1"
         }
       ],
       "locked": [
-        "9.8.0"
+        "9.8.1"
       ],
-      "latest_python313": "9.8.1",
-      "latest_within_constraints": "9.8.1",
+      "latest_python313": "9.8.3",
+      "latest_within_constraints": "9.8.3",
       "lock_current": false,
       "requires_python": [
         ">=3.11"
       ],
       "host_compatible_wheel": true,
       "wheel_filenames": [
-        "mkdocs_material-9.8.1-py3-none-any.whl"
+        "mkdocs_material-9.8.3-py3-none-any.whl"
       ],
       "source": "https://pypi.org/pypi/mkdocs-material/json"
     },
@@ -890,15 +890,15 @@
       "locked": [
         "0.10.0"
       ],
-      "latest_python313": "0.10.0",
-      "latest_within_constraints": "0.10.0",
-      "lock_current": true,
+      "latest_python313": "0.13.0",
+      "latest_within_constraints": "0.13.0",
+      "lock_current": false,
       "requires_python": [
         ">=3.10"
       ],
       "host_compatible_wheel": true,
       "wheel_filenames": [
-        "model2vec-0.10.0-py3-none-any.whl"
+        "model2vec-0.13.0-py3-none-any.whl"
       ],
       "source": "https://pypi.org/pypi/model2vec/json"
     },
@@ -913,65 +913,65 @@
       "locked": [
         "2.4.1"
       ],
-      "latest_python313": "2.4.1",
-      "latest_within_constraints": "2.4.1",
-      "lock_current": true,
+      "latest_python313": "2.5.0",
+      "latest_within_constraints": "2.5.0",
+      "lock_current": false,
       "requires_python": [
         ">=3.10"
       ],
       "host_compatible_wheel": true,
       "wheel_filenames": [
-        "mypy-2.4.1-cp310-cp310-macosx_11_0_arm64.whl",
-        "mypy-2.4.1-cp310-cp310-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
-        "mypy-2.4.1-cp310-cp310-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-        "mypy-2.4.1-cp310-cp310-musllinux_1_2_x86_64.whl",
-        "mypy-2.4.1-cp310-cp310-win_amd64.whl",
-        "mypy-2.4.1-cp310-cp310-win_arm64.whl",
-        "mypy-2.4.1-cp311-cp311-macosx_11_0_arm64.whl",
-        "mypy-2.4.1-cp311-cp311-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
-        "mypy-2.4.1-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-        "mypy-2.4.1-cp311-cp311-musllinux_1_2_x86_64.whl",
-        "mypy-2.4.1-cp311-cp311-win_amd64.whl",
-        "mypy-2.4.1-cp311-cp311-win_arm64.whl",
-        "mypy-2.4.1-cp312-cp312-macosx_11_0_arm64.whl",
-        "mypy-2.4.1-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
-        "mypy-2.4.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-        "mypy-2.4.1-cp312-cp312-musllinux_1_2_x86_64.whl",
-        "mypy-2.4.1-cp312-cp312-win_amd64.whl",
-        "mypy-2.4.1-cp312-cp312-win_arm64.whl",
-        "mypy-2.4.1-cp313-cp313-macosx_11_0_arm64.whl",
-        "mypy-2.4.1-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
-        "mypy-2.4.1-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-        "mypy-2.4.1-cp313-cp313-musllinux_1_2_x86_64.whl",
-        "mypy-2.4.1-cp313-cp313-win_amd64.whl",
-        "mypy-2.4.1-cp313-cp313-win_arm64.whl",
-        "mypy-2.4.1-cp314-cp314-macosx_11_0_arm64.whl",
-        "mypy-2.4.1-cp314-cp314-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
-        "mypy-2.4.1-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-        "mypy-2.4.1-cp314-cp314-musllinux_1_2_x86_64.whl",
-        "mypy-2.4.1-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
-        "mypy-2.4.1-cp314-cp314t-macosx_11_0_arm64.whl",
-        "mypy-2.4.1-cp314-cp314t-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
-        "mypy-2.4.1-cp314-cp314t-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-        "mypy-2.4.1-cp314-cp314t-musllinux_1_2_x86_64.whl",
-        "mypy-2.4.1-cp314-cp314t-win_amd64.whl",
-        "mypy-2.4.1-cp314-cp314t-win_arm64.whl",
-        "mypy-2.4.1-cp314-cp314-win_amd64.whl",
-        "mypy-2.4.1-cp314-cp314-win_arm64.whl",
-        "mypy-2.4.1-cp315-cp315-macosx_11_0_arm64.whl",
-        "mypy-2.4.1-cp315-cp315-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
-        "mypy-2.4.1-cp315-cp315-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-        "mypy-2.4.1-cp315-cp315-musllinux_1_2_x86_64.whl",
-        "mypy-2.4.1-cp315-cp315-pyemscripten_2026_5_wasm32.whl",
-        "mypy-2.4.1-cp315-cp315t-macosx_11_0_arm64.whl",
-        "mypy-2.4.1-cp315-cp315t-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
-        "mypy-2.4.1-cp315-cp315t-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-        "mypy-2.4.1-cp315-cp315t-musllinux_1_2_x86_64.whl",
-        "mypy-2.4.1-cp315-cp315t-win_amd64.whl",
-        "mypy-2.4.1-cp315-cp315t-win_arm64.whl",
-        "mypy-2.4.1-cp315-cp315-win_amd64.whl",
-        "mypy-2.4.1-cp315-cp315-win_arm64.whl",
-        "mypy-2.4.1-py3-none-any.whl"
+        "mypy-2.5.0-cp310-cp310-macosx_11_0_arm64.whl",
+        "mypy-2.5.0-cp310-cp310-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+        "mypy-2.5.0-cp310-cp310-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "mypy-2.5.0-cp310-cp310-musllinux_1_2_x86_64.whl",
+        "mypy-2.5.0-cp310-cp310-win_amd64.whl",
+        "mypy-2.5.0-cp310-cp310-win_arm64.whl",
+        "mypy-2.5.0-cp311-cp311-macosx_11_0_arm64.whl",
+        "mypy-2.5.0-cp311-cp311-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+        "mypy-2.5.0-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "mypy-2.5.0-cp311-cp311-musllinux_1_2_x86_64.whl",
+        "mypy-2.5.0-cp311-cp311-win_amd64.whl",
+        "mypy-2.5.0-cp311-cp311-win_arm64.whl",
+        "mypy-2.5.0-cp312-cp312-macosx_11_0_arm64.whl",
+        "mypy-2.5.0-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+        "mypy-2.5.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "mypy-2.5.0-cp312-cp312-musllinux_1_2_x86_64.whl",
+        "mypy-2.5.0-cp312-cp312-win_amd64.whl",
+        "mypy-2.5.0-cp312-cp312-win_arm64.whl",
+        "mypy-2.5.0-cp313-cp313-macosx_11_0_arm64.whl",
+        "mypy-2.5.0-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+        "mypy-2.5.0-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "mypy-2.5.0-cp313-cp313-musllinux_1_2_x86_64.whl",
+        "mypy-2.5.0-cp313-cp313-win_amd64.whl",
+        "mypy-2.5.0-cp313-cp313-win_arm64.whl",
+        "mypy-2.5.0-cp314-cp314-macosx_11_0_arm64.whl",
+        "mypy-2.5.0-cp314-cp314-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+        "mypy-2.5.0-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "mypy-2.5.0-cp314-cp314-musllinux_1_2_x86_64.whl",
+        "mypy-2.5.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
+        "mypy-2.5.0-cp314-cp314t-macosx_11_0_arm64.whl",
+        "mypy-2.5.0-cp314-cp314t-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+        "mypy-2.5.0-cp314-cp314t-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "mypy-2.5.0-cp314-cp314t-musllinux_1_2_x86_64.whl",
+        "mypy-2.5.0-cp314-cp314t-win_amd64.whl",
+        "mypy-2.5.0-cp314-cp314t-win_arm64.whl",
+        "mypy-2.5.0-cp314-cp314-win_amd64.whl",
+        "mypy-2.5.0-cp314-cp314-win_arm64.whl",
+        "mypy-2.5.0-cp315-cp315-macosx_11_0_arm64.whl",
+        "mypy-2.5.0-cp315-cp315-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+        "mypy-2.5.0-cp315-cp315-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "mypy-2.5.0-cp315-cp315-musllinux_1_2_x86_64.whl",
+        "mypy-2.5.0-cp315-cp315-pyemscripten_2026_5_wasm32.whl",
+        "mypy-2.5.0-cp315-cp315t-macosx_11_0_arm64.whl",
+        "mypy-2.5.0-cp315-cp315t-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+        "mypy-2.5.0-cp315-cp315t-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "mypy-2.5.0-cp315-cp315t-musllinux_1_2_x86_64.whl",
+        "mypy-2.5.0-cp315-cp315t-win_amd64.whl",
+        "mypy-2.5.0-cp315-cp315t-win_arm64.whl",
+        "mypy-2.5.0-cp315-cp315-win_amd64.whl",
+        "mypy-2.5.0-cp315-cp315-win_arm64.whl",
+        "mypy-2.5.0-py3-none-any.whl"
       ],
       "source": "https://pypi.org/pypi/mypy/json"
     },
@@ -1003,15 +1003,15 @@
       "references": [
         {
           "area": "core",
-          "requirement": "onnxruntime>=1.31.0"
+          "requirement": "onnxruntime>=1.32.0"
         }
       ],
       "locked": [
-        "1.31.1"
+        "1.32.0"
       ],
       "latest_python313": "1.32.0",
       "latest_within_constraints": "1.32.0",
-      "lock_current": false,
+      "lock_current": true,
       "requires_python": [
         ">=3.11"
       ],
@@ -1078,15 +1078,15 @@
       "locked": [
         "1.45.2"
       ],
-      "latest_python313": "1.45.2",
-      "latest_within_constraints": "1.45.2",
-      "lock_current": true,
+      "latest_python313": "1.46.2",
+      "latest_within_constraints": "1.46.2",
+      "lock_current": false,
       "requires_python": [
         ">=3.10"
       ],
       "host_compatible_wheel": true,
       "wheel_filenames": [
-        "opentelemetry_api-1.45.2-py3-none-any.whl"
+        "opentelemetry_api-1.46.2-py3-none-any.whl"
       ],
       "source": "https://pypi.org/pypi/opentelemetry-api/json"
     },
@@ -1101,15 +1101,15 @@
       "locked": [
         "1.45.2"
       ],
-      "latest_python313": "1.45.2",
-      "latest_within_constraints": "1.45.2",
-      "lock_current": true,
+      "latest_python313": "1.46.2",
+      "latest_within_constraints": "1.46.2",
+      "lock_current": false,
       "requires_python": [
         ">=3.10"
       ],
       "host_compatible_wheel": true,
       "wheel_filenames": [
-        "opentelemetry_sdk-1.45.2-py3-none-any.whl"
+        "opentelemetry_sdk-1.46.2-py3-none-any.whl"
       ],
       "source": "https://pypi.org/pypi/opentelemetry-sdk/json"
     },
@@ -1204,15 +1204,15 @@
       "locked": [
         "26.3"
       ],
-      "latest_python313": "26.3",
-      "latest_within_constraints": "26.3",
-      "lock_current": true,
+      "latest_python313": "26.4",
+      "latest_within_constraints": "26.4",
+      "lock_current": false,
       "requires_python": [
-        ">=3.9"
+        ">=3.10"
       ],
       "host_compatible_wheel": true,
       "wheel_filenames": [
-        "packaging-26.3-py3-none-any.whl"
+        "packaging-26.4-py3-none-any.whl"
       ],
       "source": "https://pypi.org/pypi/packaging/json"
     },
@@ -1244,21 +1244,21 @@
       "references": [
         {
           "area": "postgres",
-          "requirement": "psycopg[binary]>=3.3.6"
+          "requirement": "psycopg[binary]>=3.3.9"
         }
       ],
       "locked": [
-        "3.3.6"
+        "3.3.9"
       ],
-      "latest_python313": "3.3.9",
-      "latest_within_constraints": "3.3.9",
+      "latest_python313": "3.3.11",
+      "latest_within_constraints": "3.3.11",
       "lock_current": false,
       "requires_python": [
         ">=3.10"
       ],
       "host_compatible_wheel": true,
       "wheel_filenames": [
-        "psycopg-3.3.9-py3-none-any.whl"
+        "psycopg-3.3.11-py3-none-any.whl"
       ],
       "source": "https://pypi.org/pypi/psycopg/json"
     },
@@ -1267,21 +1267,21 @@
       "references": [
         {
           "area": "core",
-          "requirement": "pydantic>=2.14.1"
+          "requirement": "pydantic>=2.14.3"
         }
       ],
       "locked": [
-        "2.14.2"
+        "2.14.3"
       ],
-      "latest_python313": "2.14.3",
-      "latest_within_constraints": "2.14.3",
+      "latest_python313": "2.14.4",
+      "latest_within_constraints": "2.14.4",
       "lock_current": false,
       "requires_python": [
         ">=3.10"
       ],
       "host_compatible_wheel": true,
       "wheel_filenames": [
-        "pydantic-2.14.3-py3-none-any.whl"
+        "pydantic-2.14.4-py3-none-any.whl"
       ],
       "source": "https://pypi.org/pypi/pydantic/json"
     },
@@ -1290,21 +1290,21 @@
       "references": [
         {
           "area": "core",
-          "requirement": "pydantic-settings>=2.16.0"
+          "requirement": "pydantic-settings>=2.16.3"
         }
       ],
       "locked": [
-        "2.16.2"
+        "2.16.3"
       ],
-      "latest_python313": "2.16.3",
-      "latest_within_constraints": "2.16.3",
+      "latest_python313": "2.16.4",
+      "latest_within_constraints": "2.16.4",
       "lock_current": false,
       "requires_python": [
         ">=3.11"
       ],
       "host_compatible_wheel": true,
       "wheel_filenames": [
-        "pydantic_settings-2.16.3-py3-none-any.whl"
+        "pydantic_settings-2.16.4-py3-none-any.whl"
       ],
       "source": "https://pypi.org/pypi/pydantic-settings/json"
     },
@@ -1313,90 +1313,90 @@
       "references": [
         {
           "area": "mongodb",
-          "requirement": "pymongo>=4.13,<5"
+          "requirement": "pymongo>=4.20.0,<5"
         }
       ],
       "locked": [
-        "4.19.0"
+        "4.20.0"
       ],
-      "latest_python313": "4.20.0",
-      "latest_within_constraints": "4.20.0",
+      "latest_python313": "4.20.3",
+      "latest_within_constraints": "4.20.3",
       "lock_current": false,
       "requires_python": [
         ">=3.11"
       ],
       "host_compatible_wheel": true,
       "wheel_filenames": [
-        "pymongo-4.20.0-cp311-cp311-macosx_10_9_x86_64.whl",
-        "pymongo-4.20.0-cp311-cp311-macosx_11_0_arm64.whl",
-        "pymongo-4.20.0-cp311-cp311-manylinux1_i686.manylinux_2_28_i686.manylinux_2_5_i686.whl",
-        "pymongo-4.20.0-cp311-cp311-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
-        "pymongo-4.20.0-cp311-cp311-manylinux2014_ppc64le.manylinux_2_17_ppc64le.manylinux_2_28_ppc64le.whl",
-        "pymongo-4.20.0-cp311-cp311-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl",
-        "pymongo-4.20.0-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-        "pymongo-4.20.0-cp311-cp311-win32.whl",
-        "pymongo-4.20.0-cp311-cp311-win_amd64.whl",
-        "pymongo-4.20.0-cp311-cp311-win_arm64.whl",
-        "pymongo-4.20.0-cp312-cp312-macosx_10_13_x86_64.whl",
-        "pymongo-4.20.0-cp312-cp312-macosx_11_0_arm64.whl",
-        "pymongo-4.20.0-cp312-cp312-manylinux1_i686.manylinux_2_28_i686.manylinux_2_5_i686.whl",
-        "pymongo-4.20.0-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
-        "pymongo-4.20.0-cp312-cp312-manylinux2014_ppc64le.manylinux_2_17_ppc64le.manylinux_2_28_ppc64le.whl",
-        "pymongo-4.20.0-cp312-cp312-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl",
-        "pymongo-4.20.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-        "pymongo-4.20.0-cp312-cp312-win32.whl",
-        "pymongo-4.20.0-cp312-cp312-win_amd64.whl",
-        "pymongo-4.20.0-cp312-cp312-win_arm64.whl",
-        "pymongo-4.20.0-cp313-cp313-macosx_10_13_x86_64.whl",
-        "pymongo-4.20.0-cp313-cp313-macosx_11_0_arm64.whl",
-        "pymongo-4.20.0-cp313-cp313-manylinux1_i686.manylinux_2_28_i686.manylinux_2_5_i686.whl",
-        "pymongo-4.20.0-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
-        "pymongo-4.20.0-cp313-cp313-manylinux2014_ppc64le.manylinux_2_17_ppc64le.manylinux_2_28_ppc64le.whl",
-        "pymongo-4.20.0-cp313-cp313-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl",
-        "pymongo-4.20.0-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-        "pymongo-4.20.0-cp313-cp313-win32.whl",
-        "pymongo-4.20.0-cp313-cp313-win_amd64.whl",
-        "pymongo-4.20.0-cp313-cp313-win_arm64.whl",
-        "pymongo-4.20.0-cp314-cp314-macosx_10_15_x86_64.whl",
-        "pymongo-4.20.0-cp314-cp314-macosx_11_0_arm64.whl",
-        "pymongo-4.20.0-cp314-cp314-manylinux1_i686.manylinux_2_28_i686.manylinux_2_5_i686.whl",
-        "pymongo-4.20.0-cp314-cp314-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
-        "pymongo-4.20.0-cp314-cp314-manylinux2014_ppc64le.manylinux_2_17_ppc64le.manylinux_2_28_ppc64le.whl",
-        "pymongo-4.20.0-cp314-cp314-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl",
-        "pymongo-4.20.0-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-        "pymongo-4.20.0-cp314-cp314t-macosx_10_15_x86_64.whl",
-        "pymongo-4.20.0-cp314-cp314t-macosx_11_0_arm64.whl",
-        "pymongo-4.20.0-cp314-cp314t-manylinux1_i686.manylinux_2_28_i686.manylinux_2_5_i686.whl",
-        "pymongo-4.20.0-cp314-cp314t-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
-        "pymongo-4.20.0-cp314-cp314t-manylinux2014_ppc64le.manylinux_2_17_ppc64le.manylinux_2_28_ppc64le.whl",
-        "pymongo-4.20.0-cp314-cp314t-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl",
-        "pymongo-4.20.0-cp314-cp314t-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-        "pymongo-4.20.0-cp314-cp314t-win32.whl",
-        "pymongo-4.20.0-cp314-cp314t-win_amd64.whl",
-        "pymongo-4.20.0-cp314-cp314t-win_arm64.whl",
-        "pymongo-4.20.0-cp314-cp314-win32.whl",
-        "pymongo-4.20.0-cp314-cp314-win_amd64.whl",
-        "pymongo-4.20.0-cp314-cp314-win_arm64.whl",
-        "pymongo-4.20.0-cp315-cp315-macosx_10_15_x86_64.whl",
-        "pymongo-4.20.0-cp315-cp315-macosx_11_0_arm64.whl",
-        "pymongo-4.20.0-cp315-cp315-manylinux1_i686.manylinux_2_28_i686.manylinux_2_5_i686.whl",
-        "pymongo-4.20.0-cp315-cp315-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
-        "pymongo-4.20.0-cp315-cp315-manylinux2014_ppc64le.manylinux_2_17_ppc64le.manylinux_2_28_ppc64le.whl",
-        "pymongo-4.20.0-cp315-cp315-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl",
-        "pymongo-4.20.0-cp315-cp315-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-        "pymongo-4.20.0-cp315-cp315t-macosx_10_15_x86_64.whl",
-        "pymongo-4.20.0-cp315-cp315t-macosx_11_0_arm64.whl",
-        "pymongo-4.20.0-cp315-cp315t-manylinux1_i686.manylinux_2_28_i686.manylinux_2_5_i686.whl",
-        "pymongo-4.20.0-cp315-cp315t-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
-        "pymongo-4.20.0-cp315-cp315t-manylinux2014_ppc64le.manylinux_2_17_ppc64le.manylinux_2_28_ppc64le.whl",
-        "pymongo-4.20.0-cp315-cp315t-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl",
-        "pymongo-4.20.0-cp315-cp315t-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-        "pymongo-4.20.0-cp315-cp315t-win32.whl",
-        "pymongo-4.20.0-cp315-cp315t-win_amd64.whl",
-        "pymongo-4.20.0-cp315-cp315t-win_arm64.whl",
-        "pymongo-4.20.0-cp315-cp315-win32.whl",
-        "pymongo-4.20.0-cp315-cp315-win_amd64.whl",
-        "pymongo-4.20.0-cp315-cp315-win_arm64.whl"
+        "pymongo-4.20.3-cp311-cp311-macosx_10_9_x86_64.whl",
+        "pymongo-4.20.3-cp311-cp311-macosx_11_0_arm64.whl",
+        "pymongo-4.20.3-cp311-cp311-manylinux1_i686.manylinux_2_28_i686.manylinux_2_5_i686.whl",
+        "pymongo-4.20.3-cp311-cp311-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+        "pymongo-4.20.3-cp311-cp311-manylinux2014_ppc64le.manylinux_2_17_ppc64le.manylinux_2_28_ppc64le.whl",
+        "pymongo-4.20.3-cp311-cp311-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl",
+        "pymongo-4.20.3-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "pymongo-4.20.3-cp311-cp311-win32.whl",
+        "pymongo-4.20.3-cp311-cp311-win_amd64.whl",
+        "pymongo-4.20.3-cp311-cp311-win_arm64.whl",
+        "pymongo-4.20.3-cp312-cp312-macosx_10_13_x86_64.whl",
+        "pymongo-4.20.3-cp312-cp312-macosx_11_0_arm64.whl",
+        "pymongo-4.20.3-cp312-cp312-manylinux1_i686.manylinux_2_28_i686.manylinux_2_5_i686.whl",
+        "pymongo-4.20.3-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+        "pymongo-4.20.3-cp312-cp312-manylinux2014_ppc64le.manylinux_2_17_ppc64le.manylinux_2_28_ppc64le.whl",
+        "pymongo-4.20.3-cp312-cp312-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl",
+        "pymongo-4.20.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "pymongo-4.20.3-cp312-cp312-win32.whl",
+        "pymongo-4.20.3-cp312-cp312-win_amd64.whl",
+        "pymongo-4.20.3-cp312-cp312-win_arm64.whl",
+        "pymongo-4.20.3-cp313-cp313-macosx_10_13_x86_64.whl",
+        "pymongo-4.20.3-cp313-cp313-macosx_11_0_arm64.whl",
+        "pymongo-4.20.3-cp313-cp313-manylinux1_i686.manylinux_2_28_i686.manylinux_2_5_i686.whl",
+        "pymongo-4.20.3-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+        "pymongo-4.20.3-cp313-cp313-manylinux2014_ppc64le.manylinux_2_17_ppc64le.manylinux_2_28_ppc64le.whl",
+        "pymongo-4.20.3-cp313-cp313-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl",
+        "pymongo-4.20.3-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "pymongo-4.20.3-cp313-cp313-win32.whl",
+        "pymongo-4.20.3-cp313-cp313-win_amd64.whl",
+        "pymongo-4.20.3-cp313-cp313-win_arm64.whl",
+        "pymongo-4.20.3-cp314-cp314-macosx_10_15_x86_64.whl",
+        "pymongo-4.20.3-cp314-cp314-macosx_11_0_arm64.whl",
+        "pymongo-4.20.3-cp314-cp314-manylinux1_i686.manylinux_2_28_i686.manylinux_2_5_i686.whl",
+        "pymongo-4.20.3-cp314-cp314-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+        "pymongo-4.20.3-cp314-cp314-manylinux2014_ppc64le.manylinux_2_17_ppc64le.manylinux_2_28_ppc64le.whl",
+        "pymongo-4.20.3-cp314-cp314-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl",
+        "pymongo-4.20.3-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "pymongo-4.20.3-cp314-cp314t-macosx_10_15_x86_64.whl",
+        "pymongo-4.20.3-cp314-cp314t-macosx_11_0_arm64.whl",
+        "pymongo-4.20.3-cp314-cp314t-manylinux1_i686.manylinux_2_28_i686.manylinux_2_5_i686.whl",
+        "pymongo-4.20.3-cp314-cp314t-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+        "pymongo-4.20.3-cp314-cp314t-manylinux2014_ppc64le.manylinux_2_17_ppc64le.manylinux_2_28_ppc64le.whl",
+        "pymongo-4.20.3-cp314-cp314t-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl",
+        "pymongo-4.20.3-cp314-cp314t-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "pymongo-4.20.3-cp314-cp314t-win32.whl",
+        "pymongo-4.20.3-cp314-cp314t-win_amd64.whl",
+        "pymongo-4.20.3-cp314-cp314t-win_arm64.whl",
+        "pymongo-4.20.3-cp314-cp314-win32.whl",
+        "pymongo-4.20.3-cp314-cp314-win_amd64.whl",
+        "pymongo-4.20.3-cp314-cp314-win_arm64.whl",
+        "pymongo-4.20.3-cp315-cp315-macosx_10_15_x86_64.whl",
+        "pymongo-4.20.3-cp315-cp315-macosx_11_0_arm64.whl",
+        "pymongo-4.20.3-cp315-cp315-manylinux1_i686.manylinux_2_28_i686.manylinux_2_5_i686.whl",
+        "pymongo-4.20.3-cp315-cp315-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+        "pymongo-4.20.3-cp315-cp315-manylinux2014_ppc64le.manylinux_2_17_ppc64le.manylinux_2_28_ppc64le.whl",
+        "pymongo-4.20.3-cp315-cp315-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl",
+        "pymongo-4.20.3-cp315-cp315-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "pymongo-4.20.3-cp315-cp315t-macosx_10_15_x86_64.whl",
+        "pymongo-4.20.3-cp315-cp315t-macosx_11_0_arm64.whl",
+        "pymongo-4.20.3-cp315-cp315t-manylinux1_i686.manylinux_2_28_i686.manylinux_2_5_i686.whl",
+        "pymongo-4.20.3-cp315-cp315t-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+        "pymongo-4.20.3-cp315-cp315t-manylinux2014_ppc64le.manylinux_2_17_ppc64le.manylinux_2_28_ppc64le.whl",
+        "pymongo-4.20.3-cp315-cp315t-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl",
+        "pymongo-4.20.3-cp315-cp315t-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "pymongo-4.20.3-cp315-cp315t-win32.whl",
+        "pymongo-4.20.3-cp315-cp315t-win_amd64.whl",
+        "pymongo-4.20.3-cp315-cp315t-win_arm64.whl",
+        "pymongo-4.20.3-cp315-cp315-win32.whl",
+        "pymongo-4.20.3-cp315-cp315-win_amd64.whl",
+        "pymongo-4.20.3-cp315-cp315-win_arm64.whl"
       ],
       "source": "https://pypi.org/pypi/pymongo/json"
     },
@@ -1428,15 +1428,15 @@
       "references": [
         {
           "area": "dev",
-          "requirement": "pytest-asyncio>=1.4.0"
+          "requirement": "pytest-asyncio>=1.5.0"
         }
       ],
       "locked": [
-        "1.4.1"
+        "1.5.0"
       ],
       "latest_python313": "1.5.0",
       "latest_within_constraints": "1.5.0",
-      "lock_current": false,
+      "lock_current": true,
       "requires_python": [
         ">=3.10"
       ],
@@ -1480,86 +1480,88 @@
       "locked": [
         "6.0.3"
       ],
-      "latest_python313": "6.0.3",
-      "latest_within_constraints": "6.0.3",
-      "lock_current": true,
+      "latest_python313": "6.0.5",
+      "latest_within_constraints": "6.0.5",
+      "lock_current": false,
       "requires_python": [
-        ">=3.8"
+        ">=3.10"
       ],
       "host_compatible_wheel": true,
       "wheel_filenames": [
-        "pyyaml-6.0.3-cp310-cp310-macosx_10_13_x86_64.whl",
-        "pyyaml-6.0.3-cp310-cp310-macosx_11_0_arm64.whl",
-        "pyyaml-6.0.3-cp310-cp310-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
-        "pyyaml-6.0.3-cp310-cp310-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl",
-        "pyyaml-6.0.3-cp310-cp310-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-        "pyyaml-6.0.3-cp310-cp310-musllinux_1_2_aarch64.whl",
-        "pyyaml-6.0.3-cp310-cp310-musllinux_1_2_x86_64.whl",
-        "pyyaml-6.0.3-cp310-cp310-win32.whl",
-        "pyyaml-6.0.3-cp310-cp310-win_amd64.whl",
-        "pyyaml-6.0.3-cp311-cp311-macosx_10_13_x86_64.whl",
-        "pyyaml-6.0.3-cp311-cp311-macosx_11_0_arm64.whl",
-        "pyyaml-6.0.3-cp311-cp311-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
-        "pyyaml-6.0.3-cp311-cp311-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl",
-        "pyyaml-6.0.3-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-        "pyyaml-6.0.3-cp311-cp311-musllinux_1_2_aarch64.whl",
-        "pyyaml-6.0.3-cp311-cp311-musllinux_1_2_x86_64.whl",
-        "pyyaml-6.0.3-cp311-cp311-win32.whl",
-        "pyyaml-6.0.3-cp311-cp311-win_amd64.whl",
-        "pyyaml-6.0.3-cp312-cp312-macosx_10_13_x86_64.whl",
-        "pyyaml-6.0.3-cp312-cp312-macosx_11_0_arm64.whl",
-        "pyyaml-6.0.3-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
-        "pyyaml-6.0.3-cp312-cp312-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl",
-        "pyyaml-6.0.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-        "pyyaml-6.0.3-cp312-cp312-musllinux_1_2_aarch64.whl",
-        "pyyaml-6.0.3-cp312-cp312-musllinux_1_2_x86_64.whl",
-        "pyyaml-6.0.3-cp312-cp312-win32.whl",
-        "pyyaml-6.0.3-cp312-cp312-win_amd64.whl",
-        "pyyaml-6.0.3-cp312-cp312-win_arm64.whl",
-        "pyyaml-6.0.3-cp313-cp313-macosx_10_13_x86_64.whl",
-        "pyyaml-6.0.3-cp313-cp313-macosx_11_0_arm64.whl",
-        "pyyaml-6.0.3-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
-        "pyyaml-6.0.3-cp313-cp313-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl",
-        "pyyaml-6.0.3-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-        "pyyaml-6.0.3-cp313-cp313-musllinux_1_2_aarch64.whl",
-        "pyyaml-6.0.3-cp313-cp313-musllinux_1_2_x86_64.whl",
-        "pyyaml-6.0.3-cp313-cp313-win32.whl",
-        "pyyaml-6.0.3-cp313-cp313-win_amd64.whl",
-        "pyyaml-6.0.3-cp313-cp313-win_arm64.whl",
-        "pyyaml-6.0.3-cp314-cp314-macosx_10_13_x86_64.whl",
-        "pyyaml-6.0.3-cp314-cp314-macosx_11_0_arm64.whl",
-        "pyyaml-6.0.3-cp314-cp314-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
-        "pyyaml-6.0.3-cp314-cp314-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl",
-        "pyyaml-6.0.3-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-        "pyyaml-6.0.3-cp314-cp314-musllinux_1_2_aarch64.whl",
-        "pyyaml-6.0.3-cp314-cp314-musllinux_1_2_x86_64.whl",
-        "pyyaml-6.0.3-cp314-cp314t-macosx_10_13_x86_64.whl",
-        "pyyaml-6.0.3-cp314-cp314t-macosx_11_0_arm64.whl",
-        "pyyaml-6.0.3-cp314-cp314t-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
-        "pyyaml-6.0.3-cp314-cp314t-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl",
-        "pyyaml-6.0.3-cp314-cp314t-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-        "pyyaml-6.0.3-cp314-cp314t-musllinux_1_2_aarch64.whl",
-        "pyyaml-6.0.3-cp314-cp314t-musllinux_1_2_x86_64.whl",
-        "pyyaml-6.0.3-cp314-cp314t-win_amd64.whl",
-        "pyyaml-6.0.3-cp314-cp314t-win_arm64.whl",
-        "pyyaml-6.0.3-cp314-cp314-win_amd64.whl",
-        "pyyaml-6.0.3-cp314-cp314-win_arm64.whl",
-        "PyYAML-6.0.3-cp38-cp38-macosx_10_13_x86_64.whl",
-        "PyYAML-6.0.3-cp38-cp38-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
-        "PyYAML-6.0.3-cp38-cp38-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl",
-        "PyYAML-6.0.3-cp38-cp38-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-        "PyYAML-6.0.3-cp38-cp38-musllinux_1_2_x86_64.whl",
-        "PyYAML-6.0.3-cp38-cp38-win32.whl",
-        "PyYAML-6.0.3-cp38-cp38-win_amd64.whl",
-        "pyyaml-6.0.3-cp39-cp39-macosx_10_13_x86_64.whl",
-        "pyyaml-6.0.3-cp39-cp39-macosx_11_0_arm64.whl",
-        "pyyaml-6.0.3-cp39-cp39-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
-        "pyyaml-6.0.3-cp39-cp39-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl",
-        "pyyaml-6.0.3-cp39-cp39-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-        "pyyaml-6.0.3-cp39-cp39-musllinux_1_2_aarch64.whl",
-        "pyyaml-6.0.3-cp39-cp39-musllinux_1_2_x86_64.whl",
-        "pyyaml-6.0.3-cp39-cp39-win32.whl",
-        "pyyaml-6.0.3-cp39-cp39-win_amd64.whl"
+        "pyyaml-6.0.5-cp310-cp310-macosx_10_15_x86_64.whl",
+        "pyyaml-6.0.5-cp310-cp310-macosx_11_0_arm64.whl",
+        "pyyaml-6.0.5-cp310-cp310-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+        "pyyaml-6.0.5-cp310-cp310-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl",
+        "pyyaml-6.0.5-cp310-cp310-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "pyyaml-6.0.5-cp310-cp310-musllinux_1_2_aarch64.whl",
+        "pyyaml-6.0.5-cp310-cp310-musllinux_1_2_x86_64.whl",
+        "pyyaml-6.0.5-cp310-cp310-win32.whl",
+        "pyyaml-6.0.5-cp310-cp310-win_amd64.whl",
+        "pyyaml-6.0.5-cp311-cp311-macosx_10_15_x86_64.whl",
+        "pyyaml-6.0.5-cp311-cp311-macosx_11_0_arm64.whl",
+        "pyyaml-6.0.5-cp311-cp311-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+        "pyyaml-6.0.5-cp311-cp311-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl",
+        "pyyaml-6.0.5-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "pyyaml-6.0.5-cp311-cp311-musllinux_1_2_aarch64.whl",
+        "pyyaml-6.0.5-cp311-cp311-musllinux_1_2_x86_64.whl",
+        "pyyaml-6.0.5-cp311-cp311-win32.whl",
+        "pyyaml-6.0.5-cp311-cp311-win_amd64.whl",
+        "pyyaml-6.0.5-cp312-cp312-macosx_10_15_x86_64.whl",
+        "pyyaml-6.0.5-cp312-cp312-macosx_11_0_arm64.whl",
+        "pyyaml-6.0.5-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+        "pyyaml-6.0.5-cp312-cp312-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl",
+        "pyyaml-6.0.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "pyyaml-6.0.5-cp312-cp312-musllinux_1_2_aarch64.whl",
+        "pyyaml-6.0.5-cp312-cp312-musllinux_1_2_x86_64.whl",
+        "pyyaml-6.0.5-cp312-cp312-win32.whl",
+        "pyyaml-6.0.5-cp312-cp312-win_amd64.whl",
+        "pyyaml-6.0.5-cp312-cp312-win_arm64.whl",
+        "pyyaml-6.0.5-cp313-cp313-macosx_10_15_x86_64.whl",
+        "pyyaml-6.0.5-cp313-cp313-macosx_11_0_arm64.whl",
+        "pyyaml-6.0.5-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+        "pyyaml-6.0.5-cp313-cp313-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl",
+        "pyyaml-6.0.5-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "pyyaml-6.0.5-cp313-cp313-musllinux_1_2_aarch64.whl",
+        "pyyaml-6.0.5-cp313-cp313-musllinux_1_2_x86_64.whl",
+        "pyyaml-6.0.5-cp313-cp313-win32.whl",
+        "pyyaml-6.0.5-cp313-cp313-win_amd64.whl",
+        "pyyaml-6.0.5-cp313-cp313-win_arm64.whl",
+        "pyyaml-6.0.5-cp314-cp314-macosx_10_15_x86_64.whl",
+        "pyyaml-6.0.5-cp314-cp314-macosx_11_0_arm64.whl",
+        "pyyaml-6.0.5-cp314-cp314-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+        "pyyaml-6.0.5-cp314-cp314-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl",
+        "pyyaml-6.0.5-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "pyyaml-6.0.5-cp314-cp314-musllinux_1_2_aarch64.whl",
+        "pyyaml-6.0.5-cp314-cp314-musllinux_1_2_x86_64.whl",
+        "pyyaml-6.0.5-cp314-cp314t-macosx_10_15_x86_64.whl",
+        "pyyaml-6.0.5-cp314-cp314t-macosx_11_0_arm64.whl",
+        "pyyaml-6.0.5-cp314-cp314t-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+        "pyyaml-6.0.5-cp314-cp314t-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl",
+        "pyyaml-6.0.5-cp314-cp314t-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "pyyaml-6.0.5-cp314-cp314t-musllinux_1_2_aarch64.whl",
+        "pyyaml-6.0.5-cp314-cp314t-musllinux_1_2_x86_64.whl",
+        "pyyaml-6.0.5-cp314-cp314t-win_amd64.whl",
+        "pyyaml-6.0.5-cp314-cp314t-win_arm64.whl",
+        "pyyaml-6.0.5-cp314-cp314-win_amd64.whl",
+        "pyyaml-6.0.5-cp314-cp314-win_arm64.whl",
+        "pyyaml-6.0.5-cp315-cp315-macosx_10_15_x86_64.whl",
+        "pyyaml-6.0.5-cp315-cp315-macosx_11_0_arm64.whl",
+        "pyyaml-6.0.5-cp315-cp315-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+        "pyyaml-6.0.5-cp315-cp315-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl",
+        "pyyaml-6.0.5-cp315-cp315-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "pyyaml-6.0.5-cp315-cp315-musllinux_1_2_aarch64.whl",
+        "pyyaml-6.0.5-cp315-cp315-musllinux_1_2_x86_64.whl",
+        "pyyaml-6.0.5-cp315-cp315t-macosx_10_15_x86_64.whl",
+        "pyyaml-6.0.5-cp315-cp315t-macosx_11_0_arm64.whl",
+        "pyyaml-6.0.5-cp315-cp315t-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+        "pyyaml-6.0.5-cp315-cp315t-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl",
+        "pyyaml-6.0.5-cp315-cp315t-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "pyyaml-6.0.5-cp315-cp315t-musllinux_1_2_aarch64.whl",
+        "pyyaml-6.0.5-cp315-cp315t-musllinux_1_2_x86_64.whl",
+        "pyyaml-6.0.5-cp315-cp315t-win_amd64.whl",
+        "pyyaml-6.0.5-cp315-cp315t-win_arm64.whl",
+        "pyyaml-6.0.5-cp315-cp315-win_amd64.whl",
+        "pyyaml-6.0.5-cp315-cp315-win_arm64.whl"
       ],
       "source": "https://pypi.org/pypi/pyyaml/json"
     },
@@ -1591,37 +1593,37 @@
       "references": [
         {
           "area": "dev",
-          "requirement": "ruff>=0.17.1"
+          "requirement": "ruff>=0.17.5"
         }
       ],
       "locked": [
-        "0.17.3"
+        "0.17.5"
       ],
-      "latest_python313": "0.17.5",
-      "latest_within_constraints": "0.17.5",
+      "latest_python313": "0.17.8",
+      "latest_within_constraints": "0.17.8",
       "lock_current": false,
       "requires_python": [
         ">=3.7"
       ],
       "host_compatible_wheel": true,
       "wheel_filenames": [
-        "ruff-0.17.5-py3-none-linux_armv6l.whl",
-        "ruff-0.17.5-py3-none-macosx_10_12_x86_64.whl",
-        "ruff-0.17.5-py3-none-macosx_11_0_arm64.whl",
-        "ruff-0.17.5-py3-none-manylinux_2_17_aarch64.manylinux2014_aarch64.whl",
-        "ruff-0.17.5-py3-none-manylinux_2_17_armv7l.manylinux2014_armv7l.whl",
-        "ruff-0.17.5-py3-none-manylinux_2_17_i686.manylinux2014_i686.whl",
-        "ruff-0.17.5-py3-none-manylinux_2_17_ppc64le.manylinux2014_ppc64le.whl",
-        "ruff-0.17.5-py3-none-manylinux_2_17_s390x.manylinux2014_s390x.whl",
-        "ruff-0.17.5-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
-        "ruff-0.17.5-py3-none-manylinux_2_31_riscv64.whl",
-        "ruff-0.17.5-py3-none-musllinux_1_2_aarch64.whl",
-        "ruff-0.17.5-py3-none-musllinux_1_2_armv7l.whl",
-        "ruff-0.17.5-py3-none-musllinux_1_2_i686.whl",
-        "ruff-0.17.5-py3-none-musllinux_1_2_x86_64.whl",
-        "ruff-0.17.5-py3-none-win32.whl",
-        "ruff-0.17.5-py3-none-win_amd64.whl",
-        "ruff-0.17.5-py3-none-win_arm64.whl"
+        "ruff-0.17.8-py3-none-linux_armv6l.whl",
+        "ruff-0.17.8-py3-none-macosx_10_12_x86_64.whl",
+        "ruff-0.17.8-py3-none-macosx_11_0_arm64.whl",
+        "ruff-0.17.8-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl",
+        "ruff-0.17.8-py3-none-manylinux2014_armv7l.manylinux_2_17_armv7l.whl",
+        "ruff-0.17.8-py3-none-manylinux2014_i686.manylinux_2_17_i686.whl",
+        "ruff-0.17.8-py3-none-manylinux2014_ppc64le.manylinux_2_17_ppc64le.whl",
+        "ruff-0.17.8-py3-none-manylinux2014_s390x.manylinux_2_17_s390x.whl",
+        "ruff-0.17.8-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+        "ruff-0.17.8-py3-none-manylinux_2_31_riscv64.whl",
+        "ruff-0.17.8-py3-none-musllinux_1_2_aarch64.whl",
+        "ruff-0.17.8-py3-none-musllinux_1_2_armv7l.whl",
+        "ruff-0.17.8-py3-none-musllinux_1_2_i686.whl",
+        "ruff-0.17.8-py3-none-musllinux_1_2_x86_64.whl",
+        "ruff-0.17.8-py3-none-win32.whl",
+        "ruff-0.17.8-py3-none-win_amd64.whl",
+        "ruff-0.17.8-py3-none-win_arm64.whl"
       ],
       "source": "https://pypi.org/pypi/ruff/json"
     },
@@ -1668,15 +1670,15 @@
       "references": [
         {
           "area": "st",
-          "requirement": "sentence-transformers>=6.1.0"
+          "requirement": "sentence-transformers>=6.3.0"
         }
       ],
       "locked": [
-        "6.2.0"
+        "6.3.0"
       ],
       "latest_python313": "6.3.0",
       "latest_within_constraints": "6.3.0",
-      "lock_current": false,
+      "lock_current": true,
       "requires_python": [
         ">=3.10"
       ],
@@ -1691,91 +1693,91 @@
       "references": [
         {
           "area": "core",
-          "requirement": "sqlalchemy>=2.1.5"
+          "requirement": "sqlalchemy>=2.1.8"
         }
       ],
       "locked": [
-        "2.1.6"
+        "2.1.8"
       ],
-      "latest_python313": "2.1.8",
-      "latest_within_constraints": "2.1.8",
+      "latest_python313": "2.1.10",
+      "latest_within_constraints": "2.1.10",
       "lock_current": false,
       "requires_python": [
         ">=3.11"
       ],
       "host_compatible_wheel": true,
       "wheel_filenames": [
-        "sqlalchemy-2.1.8-cp311-cp311-macosx_11_0_arm64.whl",
-        "sqlalchemy-2.1.8-cp311-cp311-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
-        "sqlalchemy-2.1.8-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-        "sqlalchemy-2.1.8-cp311-cp311-manylinux_2_31_riscv64.manylinux_2_39_riscv64.whl",
-        "sqlalchemy-2.1.8-cp311-cp311-musllinux_1_2_aarch64.whl",
-        "sqlalchemy-2.1.8-cp311-cp311-musllinux_1_2_riscv64.whl",
-        "sqlalchemy-2.1.8-cp311-cp311-musllinux_1_2_x86_64.whl",
-        "sqlalchemy-2.1.8-cp311-cp311-win32.whl",
-        "sqlalchemy-2.1.8-cp311-cp311-win_amd64.whl",
-        "sqlalchemy-2.1.8-cp311-cp311-win_arm64.whl",
-        "sqlalchemy-2.1.8-cp312-cp312-macosx_11_0_arm64.whl",
-        "sqlalchemy-2.1.8-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
-        "sqlalchemy-2.1.8-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-        "sqlalchemy-2.1.8-cp312-cp312-manylinux_2_31_riscv64.manylinux_2_39_riscv64.whl",
-        "sqlalchemy-2.1.8-cp312-cp312-musllinux_1_2_aarch64.whl",
-        "sqlalchemy-2.1.8-cp312-cp312-musllinux_1_2_riscv64.whl",
-        "sqlalchemy-2.1.8-cp312-cp312-musllinux_1_2_x86_64.whl",
-        "sqlalchemy-2.1.8-cp312-cp312-win32.whl",
-        "sqlalchemy-2.1.8-cp312-cp312-win_amd64.whl",
-        "sqlalchemy-2.1.8-cp312-cp312-win_arm64.whl",
-        "sqlalchemy-2.1.8-cp313-cp313-macosx_11_0_arm64.whl",
-        "sqlalchemy-2.1.8-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
-        "sqlalchemy-2.1.8-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-        "sqlalchemy-2.1.8-cp313-cp313-manylinux_2_31_riscv64.manylinux_2_39_riscv64.whl",
-        "sqlalchemy-2.1.8-cp313-cp313-musllinux_1_2_aarch64.whl",
-        "sqlalchemy-2.1.8-cp313-cp313-musllinux_1_2_riscv64.whl",
-        "sqlalchemy-2.1.8-cp313-cp313-musllinux_1_2_x86_64.whl",
-        "sqlalchemy-2.1.8-cp313-cp313-win32.whl",
-        "sqlalchemy-2.1.8-cp313-cp313-win_amd64.whl",
-        "sqlalchemy-2.1.8-cp313-cp313-win_arm64.whl",
-        "sqlalchemy-2.1.8-cp314-cp314-macosx_11_0_arm64.whl",
-        "sqlalchemy-2.1.8-cp314-cp314-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
-        "sqlalchemy-2.1.8-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-        "sqlalchemy-2.1.8-cp314-cp314-manylinux_2_31_riscv64.manylinux_2_39_riscv64.whl",
-        "sqlalchemy-2.1.8-cp314-cp314-musllinux_1_2_aarch64.whl",
-        "sqlalchemy-2.1.8-cp314-cp314-musllinux_1_2_riscv64.whl",
-        "sqlalchemy-2.1.8-cp314-cp314-musllinux_1_2_x86_64.whl",
-        "sqlalchemy-2.1.8-cp314-cp314t-macosx_11_0_arm64.whl",
-        "sqlalchemy-2.1.8-cp314-cp314t-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
-        "sqlalchemy-2.1.8-cp314-cp314t-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-        "sqlalchemy-2.1.8-cp314-cp314t-manylinux_2_31_riscv64.manylinux_2_39_riscv64.whl",
-        "sqlalchemy-2.1.8-cp314-cp314t-musllinux_1_2_aarch64.whl",
-        "sqlalchemy-2.1.8-cp314-cp314t-musllinux_1_2_riscv64.whl",
-        "sqlalchemy-2.1.8-cp314-cp314t-musllinux_1_2_x86_64.whl",
-        "sqlalchemy-2.1.8-cp314-cp314t-win32.whl",
-        "sqlalchemy-2.1.8-cp314-cp314t-win_amd64.whl",
-        "sqlalchemy-2.1.8-cp314-cp314t-win_arm64.whl",
-        "sqlalchemy-2.1.8-cp314-cp314-win32.whl",
-        "sqlalchemy-2.1.8-cp314-cp314-win_amd64.whl",
-        "sqlalchemy-2.1.8-cp314-cp314-win_arm64.whl",
-        "sqlalchemy-2.1.8-cp315-cp315-macosx_11_0_arm64.whl",
-        "sqlalchemy-2.1.8-cp315-cp315-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
-        "sqlalchemy-2.1.8-cp315-cp315-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-        "sqlalchemy-2.1.8-cp315-cp315-manylinux_2_31_riscv64.manylinux_2_39_riscv64.whl",
-        "sqlalchemy-2.1.8-cp315-cp315-musllinux_1_2_aarch64.whl",
-        "sqlalchemy-2.1.8-cp315-cp315-musllinux_1_2_riscv64.whl",
-        "sqlalchemy-2.1.8-cp315-cp315-musllinux_1_2_x86_64.whl",
-        "sqlalchemy-2.1.8-cp315-cp315t-macosx_11_0_arm64.whl",
-        "sqlalchemy-2.1.8-cp315-cp315t-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
-        "sqlalchemy-2.1.8-cp315-cp315t-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-        "sqlalchemy-2.1.8-cp315-cp315t-manylinux_2_31_riscv64.manylinux_2_39_riscv64.whl",
-        "sqlalchemy-2.1.8-cp315-cp315t-musllinux_1_2_aarch64.whl",
-        "sqlalchemy-2.1.8-cp315-cp315t-musllinux_1_2_riscv64.whl",
-        "sqlalchemy-2.1.8-cp315-cp315t-musllinux_1_2_x86_64.whl",
-        "sqlalchemy-2.1.8-cp315-cp315t-win32.whl",
-        "sqlalchemy-2.1.8-cp315-cp315t-win_amd64.whl",
-        "sqlalchemy-2.1.8-cp315-cp315t-win_arm64.whl",
-        "sqlalchemy-2.1.8-cp315-cp315-win32.whl",
-        "sqlalchemy-2.1.8-cp315-cp315-win_amd64.whl",
-        "sqlalchemy-2.1.8-cp315-cp315-win_arm64.whl",
-        "sqlalchemy-2.1.8-py3-none-any.whl"
+        "sqlalchemy-2.1.10-cp311-cp311-macosx_11_0_arm64.whl",
+        "sqlalchemy-2.1.10-cp311-cp311-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+        "sqlalchemy-2.1.10-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "sqlalchemy-2.1.10-cp311-cp311-manylinux_2_31_riscv64.manylinux_2_39_riscv64.whl",
+        "sqlalchemy-2.1.10-cp311-cp311-musllinux_1_2_aarch64.whl",
+        "sqlalchemy-2.1.10-cp311-cp311-musllinux_1_2_riscv64.whl",
+        "sqlalchemy-2.1.10-cp311-cp311-musllinux_1_2_x86_64.whl",
+        "sqlalchemy-2.1.10-cp311-cp311-win32.whl",
+        "sqlalchemy-2.1.10-cp311-cp311-win_amd64.whl",
+        "sqlalchemy-2.1.10-cp311-cp311-win_arm64.whl",
+        "sqlalchemy-2.1.10-cp312-cp312-macosx_11_0_arm64.whl",
+        "sqlalchemy-2.1.10-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+        "sqlalchemy-2.1.10-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "sqlalchemy-2.1.10-cp312-cp312-manylinux_2_31_riscv64.manylinux_2_39_riscv64.whl",
+        "sqlalchemy-2.1.10-cp312-cp312-musllinux_1_2_aarch64.whl",
+        "sqlalchemy-2.1.10-cp312-cp312-musllinux_1_2_riscv64.whl",
+        "sqlalchemy-2.1.10-cp312-cp312-musllinux_1_2_x86_64.whl",
+        "sqlalchemy-2.1.10-cp312-cp312-win32.whl",
+        "sqlalchemy-2.1.10-cp312-cp312-win_amd64.whl",
+        "sqlalchemy-2.1.10-cp312-cp312-win_arm64.whl",
+        "sqlalchemy-2.1.10-cp313-cp313-macosx_11_0_arm64.whl",
+        "sqlalchemy-2.1.10-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+        "sqlalchemy-2.1.10-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "sqlalchemy-2.1.10-cp313-cp313-manylinux_2_31_riscv64.manylinux_2_39_riscv64.whl",
+        "sqlalchemy-2.1.10-cp313-cp313-musllinux_1_2_aarch64.whl",
+        "sqlalchemy-2.1.10-cp313-cp313-musllinux_1_2_riscv64.whl",
+        "sqlalchemy-2.1.10-cp313-cp313-musllinux_1_2_x86_64.whl",
+        "sqlalchemy-2.1.10-cp313-cp313-win32.whl",
+        "sqlalchemy-2.1.10-cp313-cp313-win_amd64.whl",
+        "sqlalchemy-2.1.10-cp313-cp313-win_arm64.whl",
+        "sqlalchemy-2.1.10-cp314-cp314-macosx_11_0_arm64.whl",
+        "sqlalchemy-2.1.10-cp314-cp314-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+        "sqlalchemy-2.1.10-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "sqlalchemy-2.1.10-cp314-cp314-manylinux_2_31_riscv64.manylinux_2_39_riscv64.whl",
+        "sqlalchemy-2.1.10-cp314-cp314-musllinux_1_2_aarch64.whl",
+        "sqlalchemy-2.1.10-cp314-cp314-musllinux_1_2_riscv64.whl",
+        "sqlalchemy-2.1.10-cp314-cp314-musllinux_1_2_x86_64.whl",
+        "sqlalchemy-2.1.10-cp314-cp314t-macosx_11_0_arm64.whl",
+        "sqlalchemy-2.1.10-cp314-cp314t-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+        "sqlalchemy-2.1.10-cp314-cp314t-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "sqlalchemy-2.1.10-cp314-cp314t-manylinux_2_31_riscv64.manylinux_2_39_riscv64.whl",
+        "sqlalchemy-2.1.10-cp314-cp314t-musllinux_1_2_aarch64.whl",
+        "sqlalchemy-2.1.10-cp314-cp314t-musllinux_1_2_riscv64.whl",
+        "sqlalchemy-2.1.10-cp314-cp314t-musllinux_1_2_x86_64.whl",
+        "sqlalchemy-2.1.10-cp314-cp314t-win32.whl",
+        "sqlalchemy-2.1.10-cp314-cp314t-win_amd64.whl",
+        "sqlalchemy-2.1.10-cp314-cp314t-win_arm64.whl",
+        "sqlalchemy-2.1.10-cp314-cp314-win32.whl",
+        "sqlalchemy-2.1.10-cp314-cp314-win_amd64.whl",
+        "sqlalchemy-2.1.10-cp314-cp314-win_arm64.whl",
+        "sqlalchemy-2.1.10-cp315-cp315-macosx_11_0_arm64.whl",
+        "sqlalchemy-2.1.10-cp315-cp315-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+        "sqlalchemy-2.1.10-cp315-cp315-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "sqlalchemy-2.1.10-cp315-cp315-manylinux_2_31_riscv64.manylinux_2_39_riscv64.whl",
+        "sqlalchemy-2.1.10-cp315-cp315-musllinux_1_2_aarch64.whl",
+        "sqlalchemy-2.1.10-cp315-cp315-musllinux_1_2_riscv64.whl",
+        "sqlalchemy-2.1.10-cp315-cp315-musllinux_1_2_x86_64.whl",
+        "sqlalchemy-2.1.10-cp315-cp315t-macosx_11_0_arm64.whl",
+        "sqlalchemy-2.1.10-cp315-cp315t-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+        "sqlalchemy-2.1.10-cp315-cp315t-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "sqlalchemy-2.1.10-cp315-cp315t-manylinux_2_31_riscv64.manylinux_2_39_riscv64.whl",
+        "sqlalchemy-2.1.10-cp315-cp315t-musllinux_1_2_aarch64.whl",
+        "sqlalchemy-2.1.10-cp315-cp315t-musllinux_1_2_riscv64.whl",
+        "sqlalchemy-2.1.10-cp315-cp315t-musllinux_1_2_x86_64.whl",
+        "sqlalchemy-2.1.10-cp315-cp315t-win32.whl",
+        "sqlalchemy-2.1.10-cp315-cp315t-win_amd64.whl",
+        "sqlalchemy-2.1.10-cp315-cp315t-win_arm64.whl",
+        "sqlalchemy-2.1.10-cp315-cp315-win32.whl",
+        "sqlalchemy-2.1.10-cp315-cp315-win_amd64.whl",
+        "sqlalchemy-2.1.10-cp315-cp315-win_arm64.whl",
+        "sqlalchemy-2.1.10-py3-none-any.whl"
       ],
       "source": "https://pypi.org/pypi/sqlalchemy/json"
     },
@@ -1784,119 +1786,119 @@
       "references": [
         {
           "area": "encrypt",
-          "requirement": "sqlcipher3>=0.6.4"
+          "requirement": "sqlcipher3>=0.6.5"
         }
       ],
       "locked": [
-        "0.6.4"
+        "0.6.5"
       ],
-      "latest_python313": "0.6.5",
-      "latest_within_constraints": "0.6.5",
+      "latest_python313": "0.7.0",
+      "latest_within_constraints": "0.7.0",
       "lock_current": false,
       "requires_python": [
         ">=3.9"
       ],
       "host_compatible_wheel": true,
       "wheel_filenames": [
-        "sqlcipher3-0.6.5-cp310-cp310-macosx_10_9_universal2.whl",
-        "sqlcipher3-0.6.5-cp310-cp310-macosx_10_9_x86_64.whl",
-        "sqlcipher3-0.6.5-cp310-cp310-macosx_11_0_arm64.whl",
-        "sqlcipher3-0.6.5-cp310-cp310-manylinux_2_28_aarch64.whl",
-        "sqlcipher3-0.6.5-cp310-cp310-manylinux_2_28_i686.whl",
-        "sqlcipher3-0.6.5-cp310-cp310-manylinux_2_28_x86_64.whl",
-        "sqlcipher3-0.6.5-cp310-cp310-musllinux_1_2_aarch64.whl",
-        "sqlcipher3-0.6.5-cp310-cp310-musllinux_1_2_x86_64.whl",
-        "sqlcipher3-0.6.5-cp310-cp310-win32.whl",
-        "sqlcipher3-0.6.5-cp310-cp310-win_amd64.whl",
-        "sqlcipher3-0.6.5-cp310-cp310-win_arm64.whl",
-        "sqlcipher3-0.6.5-cp311-cp311-macosx_10_9_universal2.whl",
-        "sqlcipher3-0.6.5-cp311-cp311-macosx_10_9_x86_64.whl",
-        "sqlcipher3-0.6.5-cp311-cp311-macosx_11_0_arm64.whl",
-        "sqlcipher3-0.6.5-cp311-cp311-manylinux_2_28_aarch64.whl",
-        "sqlcipher3-0.6.5-cp311-cp311-manylinux_2_28_i686.whl",
-        "sqlcipher3-0.6.5-cp311-cp311-manylinux_2_28_x86_64.whl",
-        "sqlcipher3-0.6.5-cp311-cp311-musllinux_1_2_aarch64.whl",
-        "sqlcipher3-0.6.5-cp311-cp311-musllinux_1_2_x86_64.whl",
-        "sqlcipher3-0.6.5-cp311-cp311-win32.whl",
-        "sqlcipher3-0.6.5-cp311-cp311-win_amd64.whl",
-        "sqlcipher3-0.6.5-cp311-cp311-win_arm64.whl",
-        "sqlcipher3-0.6.5-cp312-cp312-macosx_10_13_universal2.whl",
-        "sqlcipher3-0.6.5-cp312-cp312-macosx_10_13_x86_64.whl",
-        "sqlcipher3-0.6.5-cp312-cp312-macosx_11_0_arm64.whl",
-        "sqlcipher3-0.6.5-cp312-cp312-manylinux_2_28_aarch64.whl",
-        "sqlcipher3-0.6.5-cp312-cp312-manylinux_2_28_i686.whl",
-        "sqlcipher3-0.6.5-cp312-cp312-manylinux_2_28_x86_64.whl",
-        "sqlcipher3-0.6.5-cp312-cp312-musllinux_1_2_aarch64.whl",
-        "sqlcipher3-0.6.5-cp312-cp312-musllinux_1_2_x86_64.whl",
-        "sqlcipher3-0.6.5-cp312-cp312-win32.whl",
-        "sqlcipher3-0.6.5-cp312-cp312-win_amd64.whl",
-        "sqlcipher3-0.6.5-cp312-cp312-win_arm64.whl",
-        "sqlcipher3-0.6.5-cp313-cp313-macosx_10_13_universal2.whl",
-        "sqlcipher3-0.6.5-cp313-cp313-macosx_10_13_x86_64.whl",
-        "sqlcipher3-0.6.5-cp313-cp313-macosx_11_0_arm64.whl",
-        "sqlcipher3-0.6.5-cp313-cp313-manylinux_2_28_aarch64.whl",
-        "sqlcipher3-0.6.5-cp313-cp313-manylinux_2_28_i686.whl",
-        "sqlcipher3-0.6.5-cp313-cp313-manylinux_2_28_x86_64.whl",
-        "sqlcipher3-0.6.5-cp313-cp313-musllinux_1_2_aarch64.whl",
-        "sqlcipher3-0.6.5-cp313-cp313-musllinux_1_2_x86_64.whl",
-        "sqlcipher3-0.6.5-cp313-cp313-win32.whl",
-        "sqlcipher3-0.6.5-cp313-cp313-win_amd64.whl",
-        "sqlcipher3-0.6.5-cp313-cp313-win_arm64.whl",
-        "sqlcipher3-0.6.5-cp314-cp314-macosx_10_15_universal2.whl",
-        "sqlcipher3-0.6.5-cp314-cp314-macosx_10_15_x86_64.whl",
-        "sqlcipher3-0.6.5-cp314-cp314-macosx_11_0_arm64.whl",
-        "sqlcipher3-0.6.5-cp314-cp314-manylinux_2_28_aarch64.whl",
-        "sqlcipher3-0.6.5-cp314-cp314-manylinux_2_28_i686.whl",
-        "sqlcipher3-0.6.5-cp314-cp314-manylinux_2_28_x86_64.whl",
-        "sqlcipher3-0.6.5-cp314-cp314-musllinux_1_2_aarch64.whl",
-        "sqlcipher3-0.6.5-cp314-cp314-musllinux_1_2_x86_64.whl",
-        "sqlcipher3-0.6.5-cp314-cp314t-macosx_10_15_universal2.whl",
-        "sqlcipher3-0.6.5-cp314-cp314t-macosx_10_15_x86_64.whl",
-        "sqlcipher3-0.6.5-cp314-cp314t-macosx_11_0_arm64.whl",
-        "sqlcipher3-0.6.5-cp314-cp314t-manylinux_2_28_aarch64.whl",
-        "sqlcipher3-0.6.5-cp314-cp314t-manylinux_2_28_i686.whl",
-        "sqlcipher3-0.6.5-cp314-cp314t-manylinux_2_28_x86_64.whl",
-        "sqlcipher3-0.6.5-cp314-cp314t-musllinux_1_2_aarch64.whl",
-        "sqlcipher3-0.6.5-cp314-cp314t-musllinux_1_2_x86_64.whl",
-        "sqlcipher3-0.6.5-cp314-cp314t-win32.whl",
-        "sqlcipher3-0.6.5-cp314-cp314t-win_amd64.whl",
-        "sqlcipher3-0.6.5-cp314-cp314t-win_arm64.whl",
-        "sqlcipher3-0.6.5-cp314-cp314-win32.whl",
-        "sqlcipher3-0.6.5-cp314-cp314-win_amd64.whl",
-        "sqlcipher3-0.6.5-cp314-cp314-win_arm64.whl",
-        "sqlcipher3-0.6.5-cp315-cp315-macosx_10_15_universal2.whl",
-        "sqlcipher3-0.6.5-cp315-cp315-macosx_10_15_x86_64.whl",
-        "sqlcipher3-0.6.5-cp315-cp315-macosx_11_0_arm64.whl",
-        "sqlcipher3-0.6.5-cp315-cp315-manylinux_2_28_aarch64.whl",
-        "sqlcipher3-0.6.5-cp315-cp315-manylinux_2_28_i686.whl",
-        "sqlcipher3-0.6.5-cp315-cp315-manylinux_2_28_x86_64.whl",
-        "sqlcipher3-0.6.5-cp315-cp315-musllinux_1_2_aarch64.whl",
-        "sqlcipher3-0.6.5-cp315-cp315-musllinux_1_2_x86_64.whl",
-        "sqlcipher3-0.6.5-cp315-cp315t-macosx_10_15_universal2.whl",
-        "sqlcipher3-0.6.5-cp315-cp315t-macosx_10_15_x86_64.whl",
-        "sqlcipher3-0.6.5-cp315-cp315t-macosx_11_0_arm64.whl",
-        "sqlcipher3-0.6.5-cp315-cp315t-manylinux_2_28_aarch64.whl",
-        "sqlcipher3-0.6.5-cp315-cp315t-manylinux_2_28_i686.whl",
-        "sqlcipher3-0.6.5-cp315-cp315t-manylinux_2_28_x86_64.whl",
-        "sqlcipher3-0.6.5-cp315-cp315t-musllinux_1_2_aarch64.whl",
-        "sqlcipher3-0.6.5-cp315-cp315t-musllinux_1_2_x86_64.whl",
-        "sqlcipher3-0.6.5-cp315-cp315t-win32.whl",
-        "sqlcipher3-0.6.5-cp315-cp315t-win_amd64.whl",
-        "sqlcipher3-0.6.5-cp315-cp315t-win_arm64.whl",
-        "sqlcipher3-0.6.5-cp315-cp315-win32.whl",
-        "sqlcipher3-0.6.5-cp315-cp315-win_amd64.whl",
-        "sqlcipher3-0.6.5-cp315-cp315-win_arm64.whl",
-        "sqlcipher3-0.6.5-cp39-cp39-macosx_10_9_universal2.whl",
-        "sqlcipher3-0.6.5-cp39-cp39-macosx_10_9_x86_64.whl",
-        "sqlcipher3-0.6.5-cp39-cp39-macosx_11_0_arm64.whl",
-        "sqlcipher3-0.6.5-cp39-cp39-manylinux_2_28_aarch64.whl",
-        "sqlcipher3-0.6.5-cp39-cp39-manylinux_2_28_i686.whl",
-        "sqlcipher3-0.6.5-cp39-cp39-manylinux_2_28_x86_64.whl",
-        "sqlcipher3-0.6.5-cp39-cp39-musllinux_1_2_aarch64.whl",
-        "sqlcipher3-0.6.5-cp39-cp39-musllinux_1_2_x86_64.whl",
-        "sqlcipher3-0.6.5-cp39-cp39-win32.whl",
-        "sqlcipher3-0.6.5-cp39-cp39-win_amd64.whl",
-        "sqlcipher3-0.6.5-cp39-cp39-win_arm64.whl"
+        "sqlcipher3-0.7.0-cp310-cp310-macosx_10_9_universal2.whl",
+        "sqlcipher3-0.7.0-cp310-cp310-macosx_10_9_x86_64.whl",
+        "sqlcipher3-0.7.0-cp310-cp310-macosx_11_0_arm64.whl",
+        "sqlcipher3-0.7.0-cp310-cp310-manylinux_2_28_aarch64.whl",
+        "sqlcipher3-0.7.0-cp310-cp310-manylinux_2_28_i686.whl",
+        "sqlcipher3-0.7.0-cp310-cp310-manylinux_2_28_x86_64.whl",
+        "sqlcipher3-0.7.0-cp310-cp310-musllinux_1_2_aarch64.whl",
+        "sqlcipher3-0.7.0-cp310-cp310-musllinux_1_2_x86_64.whl",
+        "sqlcipher3-0.7.0-cp310-cp310-win32.whl",
+        "sqlcipher3-0.7.0-cp310-cp310-win_amd64.whl",
+        "sqlcipher3-0.7.0-cp310-cp310-win_arm64.whl",
+        "sqlcipher3-0.7.0-cp311-cp311-macosx_10_9_universal2.whl",
+        "sqlcipher3-0.7.0-cp311-cp311-macosx_10_9_x86_64.whl",
+        "sqlcipher3-0.7.0-cp311-cp311-macosx_11_0_arm64.whl",
+        "sqlcipher3-0.7.0-cp311-cp311-manylinux_2_28_aarch64.whl",
+        "sqlcipher3-0.7.0-cp311-cp311-manylinux_2_28_i686.whl",
+        "sqlcipher3-0.7.0-cp311-cp311-manylinux_2_28_x86_64.whl",
+        "sqlcipher3-0.7.0-cp311-cp311-musllinux_1_2_aarch64.whl",
+        "sqlcipher3-0.7.0-cp311-cp311-musllinux_1_2_x86_64.whl",
+        "sqlcipher3-0.7.0-cp311-cp311-win32.whl",
+        "sqlcipher3-0.7.0-cp311-cp311-win_amd64.whl",
+        "sqlcipher3-0.7.0-cp311-cp311-win_arm64.whl",
+        "sqlcipher3-0.7.0-cp312-cp312-macosx_10_13_universal2.whl",
+        "sqlcipher3-0.7.0-cp312-cp312-macosx_10_13_x86_64.whl",
+        "sqlcipher3-0.7.0-cp312-cp312-macosx_11_0_arm64.whl",
+        "sqlcipher3-0.7.0-cp312-cp312-manylinux_2_28_aarch64.whl",
+        "sqlcipher3-0.7.0-cp312-cp312-manylinux_2_28_i686.whl",
+        "sqlcipher3-0.7.0-cp312-cp312-manylinux_2_28_x86_64.whl",
+        "sqlcipher3-0.7.0-cp312-cp312-musllinux_1_2_aarch64.whl",
+        "sqlcipher3-0.7.0-cp312-cp312-musllinux_1_2_x86_64.whl",
+        "sqlcipher3-0.7.0-cp312-cp312-win32.whl",
+        "sqlcipher3-0.7.0-cp312-cp312-win_amd64.whl",
+        "sqlcipher3-0.7.0-cp312-cp312-win_arm64.whl",
+        "sqlcipher3-0.7.0-cp313-cp313-macosx_10_13_universal2.whl",
+        "sqlcipher3-0.7.0-cp313-cp313-macosx_10_13_x86_64.whl",
+        "sqlcipher3-0.7.0-cp313-cp313-macosx_11_0_arm64.whl",
+        "sqlcipher3-0.7.0-cp313-cp313-manylinux_2_28_aarch64.whl",
+        "sqlcipher3-0.7.0-cp313-cp313-manylinux_2_28_i686.whl",
+        "sqlcipher3-0.7.0-cp313-cp313-manylinux_2_28_x86_64.whl",
+        "sqlcipher3-0.7.0-cp313-cp313-musllinux_1_2_aarch64.whl",
+        "sqlcipher3-0.7.0-cp313-cp313-musllinux_1_2_x86_64.whl",
+        "sqlcipher3-0.7.0-cp313-cp313-win32.whl",
+        "sqlcipher3-0.7.0-cp313-cp313-win_amd64.whl",
+        "sqlcipher3-0.7.0-cp313-cp313-win_arm64.whl",
+        "sqlcipher3-0.7.0-cp314-cp314-macosx_10_15_universal2.whl",
+        "sqlcipher3-0.7.0-cp314-cp314-macosx_10_15_x86_64.whl",
+        "sqlcipher3-0.7.0-cp314-cp314-macosx_11_0_arm64.whl",
+        "sqlcipher3-0.7.0-cp314-cp314-manylinux_2_28_aarch64.whl",
+        "sqlcipher3-0.7.0-cp314-cp314-manylinux_2_28_i686.whl",
+        "sqlcipher3-0.7.0-cp314-cp314-manylinux_2_28_x86_64.whl",
+        "sqlcipher3-0.7.0-cp314-cp314-musllinux_1_2_aarch64.whl",
+        "sqlcipher3-0.7.0-cp314-cp314-musllinux_1_2_x86_64.whl",
+        "sqlcipher3-0.7.0-cp314-cp314t-macosx_10_15_universal2.whl",
+        "sqlcipher3-0.7.0-cp314-cp314t-macosx_10_15_x86_64.whl",
+        "sqlcipher3-0.7.0-cp314-cp314t-macosx_11_0_arm64.whl",
+        "sqlcipher3-0.7.0-cp314-cp314t-manylinux_2_28_aarch64.whl",
+        "sqlcipher3-0.7.0-cp314-cp314t-manylinux_2_28_i686.whl",
+        "sqlcipher3-0.7.0-cp314-cp314t-manylinux_2_28_x86_64.whl",
+        "sqlcipher3-0.7.0-cp314-cp314t-musllinux_1_2_aarch64.whl",
+        "sqlcipher3-0.7.0-cp314-cp314t-musllinux_1_2_x86_64.whl",
+        "sqlcipher3-0.7.0-cp314-cp314t-win32.whl",
+        "sqlcipher3-0.7.0-cp314-cp314t-win_amd64.whl",
+        "sqlcipher3-0.7.0-cp314-cp314t-win_arm64.whl",
+        "sqlcipher3-0.7.0-cp314-cp314-win32.whl",
+        "sqlcipher3-0.7.0-cp314-cp314-win_amd64.whl",
+        "sqlcipher3-0.7.0-cp314-cp314-win_arm64.whl",
+        "sqlcipher3-0.7.0-cp315-cp315-macosx_10_15_universal2.whl",
+        "sqlcipher3-0.7.0-cp315-cp315-macosx_10_15_x86_64.whl",
+        "sqlcipher3-0.7.0-cp315-cp315-macosx_11_0_arm64.whl",
+        "sqlcipher3-0.7.0-cp315-cp315-manylinux_2_28_aarch64.whl",
+        "sqlcipher3-0.7.0-cp315-cp315-manylinux_2_28_i686.whl",
+        "sqlcipher3-0.7.0-cp315-cp315-manylinux_2_28_x86_64.whl",
+        "sqlcipher3-0.7.0-cp315-cp315-musllinux_1_2_aarch64.whl",
+        "sqlcipher3-0.7.0-cp315-cp315-musllinux_1_2_x86_64.whl",
+        "sqlcipher3-0.7.0-cp315-cp315t-macosx_10_15_universal2.whl",
+        "sqlcipher3-0.7.0-cp315-cp315t-macosx_10_15_x86_64.whl",
+        "sqlcipher3-0.7.0-cp315-cp315t-macosx_11_0_arm64.whl",
+        "sqlcipher3-0.7.0-cp315-cp315t-manylinux_2_28_aarch64.whl",
+        "sqlcipher3-0.7.0-cp315-cp315t-manylinux_2_28_i686.whl",
+        "sqlcipher3-0.7.0-cp315-cp315t-manylinux_2_28_x86_64.whl",
+        "sqlcipher3-0.7.0-cp315-cp315t-musllinux_1_2_aarch64.whl",
+        "sqlcipher3-0.7.0-cp315-cp315t-musllinux_1_2_x86_64.whl",
+        "sqlcipher3-0.7.0-cp315-cp315t-win32.whl",
+        "sqlcipher3-0.7.0-cp315-cp315t-win_amd64.whl",
+        "sqlcipher3-0.7.0-cp315-cp315t-win_arm64.whl",
+        "sqlcipher3-0.7.0-cp315-cp315-win32.whl",
+        "sqlcipher3-0.7.0-cp315-cp315-win_amd64.whl",
+        "sqlcipher3-0.7.0-cp315-cp315-win_arm64.whl",
+        "sqlcipher3-0.7.0-cp39-cp39-macosx_10_9_universal2.whl",
+        "sqlcipher3-0.7.0-cp39-cp39-macosx_10_9_x86_64.whl",
+        "sqlcipher3-0.7.0-cp39-cp39-macosx_11_0_arm64.whl",
+        "sqlcipher3-0.7.0-cp39-cp39-manylinux_2_28_aarch64.whl",
+        "sqlcipher3-0.7.0-cp39-cp39-manylinux_2_28_i686.whl",
+        "sqlcipher3-0.7.0-cp39-cp39-manylinux_2_28_x86_64.whl",
+        "sqlcipher3-0.7.0-cp39-cp39-musllinux_1_2_aarch64.whl",
+        "sqlcipher3-0.7.0-cp39-cp39-musllinux_1_2_x86_64.whl",
+        "sqlcipher3-0.7.0-cp39-cp39-win32.whl",
+        "sqlcipher3-0.7.0-cp39-cp39-win_amd64.whl",
+        "sqlcipher3-0.7.0-cp39-cp39-win_arm64.whl"
       ],
       "source": "https://pypi.org/pypi/sqlcipher3/json"
     },
@@ -2003,27 +2005,27 @@
       "references": [
         {
           "area": "temporal",
-          "requirement": "temporalio>=1.34.0,<2"
+          "requirement": "temporalio>=1.36.1,<2"
         }
       ],
       "locked": [
-        "1.35.0"
+        "1.36.1"
       ],
-      "latest_python313": "1.36.1",
-      "latest_within_constraints": "1.36.1",
+      "latest_python313": "1.38.0",
+      "latest_within_constraints": "1.38.0",
       "lock_current": false,
       "requires_python": [
         ">=3.11"
       ],
       "host_compatible_wheel": true,
       "wheel_filenames": [
-        "temporalio-1.36.1-cp311-abi3-macosx_10_12_x86_64.whl",
-        "temporalio-1.36.1-cp311-abi3-macosx_11_0_arm64.whl",
-        "temporalio-1.36.1-cp311-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl",
-        "temporalio-1.36.1-cp311-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
-        "temporalio-1.36.1-cp311-abi3-musllinux_1_2_aarch64.whl",
-        "temporalio-1.36.1-cp311-abi3-musllinux_1_2_x86_64.whl",
-        "temporalio-1.36.1-cp311-abi3-win_amd64.whl"
+        "temporalio-1.38.0-cp311-abi3-macosx_10_12_x86_64.whl",
+        "temporalio-1.38.0-cp311-abi3-macosx_11_0_arm64.whl",
+        "temporalio-1.38.0-cp311-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl",
+        "temporalio-1.38.0-cp311-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+        "temporalio-1.38.0-cp311-abi3-musllinux_1_2_aarch64.whl",
+        "temporalio-1.38.0-cp311-abi3-musllinux_1_2_x86_64.whl",
+        "temporalio-1.38.0-cp311-abi3-win_amd64.whl"
       ],
       "source": "https://pypi.org/pypi/temporalio/json"
     },
@@ -2038,37 +2040,37 @@
       "locked": [
         "0.23.3"
       ],
-      "latest_python313": "0.23.3",
-      "latest_within_constraints": "0.23.3",
-      "lock_current": true,
+      "latest_python313": "1.0.1",
+      "latest_within_constraints": "1.0.1",
+      "lock_current": false,
       "requires_python": [
-        ">=3.10"
+        ">=3.11"
       ],
       "host_compatible_wheel": true,
       "wheel_filenames": [
-        "tokenizers-0.23.3-cp310-abi3-macosx_10_12_x86_64.whl",
-        "tokenizers-0.23.3-cp310-abi3-macosx_11_0_arm64.whl",
-        "tokenizers-0.23.3-cp310-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl",
-        "tokenizers-0.23.3-cp310-abi3-manylinux_2_17_armv7l.manylinux2014_armv7l.whl",
-        "tokenizers-0.23.3-cp310-abi3-manylinux_2_17_i686.manylinux2014_i686.whl",
-        "tokenizers-0.23.3-cp310-abi3-manylinux_2_17_ppc64le.manylinux2014_ppc64le.whl",
-        "tokenizers-0.23.3-cp310-abi3-manylinux_2_17_s390x.manylinux2014_s390x.whl",
-        "tokenizers-0.23.3-cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
-        "tokenizers-0.23.3-cp310-abi3-manylinux_2_31_riscv64.whl",
-        "tokenizers-0.23.3-cp310-abi3-musllinux_1_2_aarch64.whl",
-        "tokenizers-0.23.3-cp310-abi3-musllinux_1_2_armv7l.whl",
-        "tokenizers-0.23.3-cp310-abi3-musllinux_1_2_i686.whl",
-        "tokenizers-0.23.3-cp310-abi3-musllinux_1_2_x86_64.whl",
-        "tokenizers-0.23.3-cp310-abi3-win32.whl",
-        "tokenizers-0.23.3-cp310-abi3-win_amd64.whl",
-        "tokenizers-0.23.3-cp310-abi3-win_arm64.whl",
-        "tokenizers-0.23.3-cp314-cp314t-macosx_10_12_x86_64.whl",
-        "tokenizers-0.23.3-cp314-cp314t-macosx_11_0_arm64.whl",
-        "tokenizers-0.23.3-cp314-cp314t-manylinux_2_17_aarch64.manylinux2014_aarch64.whl",
-        "tokenizers-0.23.3-cp314-cp314t-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
-        "tokenizers-0.23.3-cp314-cp314t-musllinux_1_2_aarch64.whl",
-        "tokenizers-0.23.3-cp314-cp314t-musllinux_1_2_x86_64.whl",
-        "tokenizers-0.23.3-cp314-cp314t-win_amd64.whl"
+        "tokenizers-1.0.1-cp311-abi3-macosx_10_12_x86_64.whl",
+        "tokenizers-1.0.1-cp311-abi3-macosx_11_0_arm64.whl",
+        "tokenizers-1.0.1-cp311-abi3-manylinux2010_i686.manylinux_2_12_i686.whl",
+        "tokenizers-1.0.1-cp311-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl",
+        "tokenizers-1.0.1-cp311-abi3-manylinux2014_armv7l.manylinux_2_17_armv7l.whl",
+        "tokenizers-1.0.1-cp311-abi3-manylinux2014_ppc64le.manylinux_2_17_ppc64le.whl",
+        "tokenizers-1.0.1-cp311-abi3-manylinux2014_s390x.manylinux_2_17_s390x.whl",
+        "tokenizers-1.0.1-cp311-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+        "tokenizers-1.0.1-cp311-abi3-manylinux_2_31_riscv64.whl",
+        "tokenizers-1.0.1-cp311-abi3-musllinux_1_2_aarch64.whl",
+        "tokenizers-1.0.1-cp311-abi3-musllinux_1_2_armv7l.whl",
+        "tokenizers-1.0.1-cp311-abi3-musllinux_1_2_i686.whl",
+        "tokenizers-1.0.1-cp311-abi3-musllinux_1_2_x86_64.whl",
+        "tokenizers-1.0.1-cp311-abi3-win32.whl",
+        "tokenizers-1.0.1-cp311-abi3-win_amd64.whl",
+        "tokenizers-1.0.1-cp311-abi3-win_arm64.whl",
+        "tokenizers-1.0.1-cp314-cp314t-macosx_10_12_x86_64.whl",
+        "tokenizers-1.0.1-cp314-cp314t-macosx_11_0_arm64.whl",
+        "tokenizers-1.0.1-cp314-cp314t-manylinux2014_aarch64.manylinux_2_17_aarch64.whl",
+        "tokenizers-1.0.1-cp314-cp314t-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+        "tokenizers-1.0.1-cp314-cp314t-musllinux_1_2_aarch64.whl",
+        "tokenizers-1.0.1-cp314-cp314t-musllinux_1_2_x86_64.whl",
+        "tokenizers-1.0.1-cp314-cp314t-win_amd64.whl"
       ],
       "source": "https://pypi.org/pypi/tokenizers/json"
     },
@@ -2087,42 +2089,42 @@
       "locked": [
         "2.15.0"
       ],
-      "latest_python313": "2.15.0",
-      "latest_within_constraints": "2.15.0",
-      "lock_current": true,
+      "latest_python313": "2.16.0",
+      "latest_within_constraints": "2.16.0",
+      "lock_current": false,
       "requires_python": [
         ">=3.11"
       ],
       "host_compatible_wheel": true,
       "wheel_filenames": [
-        "torch-2.15.0-cp311-cp311-macosx_14_0_arm64.whl",
-        "torch-2.15.0-cp311-cp311-manylinux_2_28_aarch64.whl",
-        "torch-2.15.0-cp311-cp311-manylinux_2_28_x86_64.whl",
-        "torch-2.15.0-cp311-cp311-win_amd64.whl",
-        "torch-2.15.0-cp312-cp312-macosx_14_0_arm64.whl",
-        "torch-2.15.0-cp312-cp312-manylinux_2_28_aarch64.whl",
-        "torch-2.15.0-cp312-cp312-manylinux_2_28_x86_64.whl",
-        "torch-2.15.0-cp312-cp312-win_amd64.whl",
-        "torch-2.15.0-cp313-cp313-macosx_14_0_arm64.whl",
-        "torch-2.15.0-cp313-cp313-manylinux_2_28_aarch64.whl",
-        "torch-2.15.0-cp313-cp313-manylinux_2_28_x86_64.whl",
-        "torch-2.15.0-cp313-cp313-win_amd64.whl",
-        "torch-2.15.0-cp314-cp314-macosx_14_0_arm64.whl",
-        "torch-2.15.0-cp314-cp314-manylinux_2_28_aarch64.whl",
-        "torch-2.15.0-cp314-cp314-manylinux_2_28_x86_64.whl",
-        "torch-2.15.0-cp314-cp314t-macosx_14_0_arm64.whl",
-        "torch-2.15.0-cp314-cp314t-manylinux_2_28_aarch64.whl",
-        "torch-2.15.0-cp314-cp314t-manylinux_2_28_x86_64.whl",
-        "torch-2.15.0-cp314-cp314t-win_amd64.whl",
-        "torch-2.15.0-cp314-cp314-win_amd64.whl",
-        "torch-2.15.0-cp315-cp315-macosx_14_0_arm64.whl",
-        "torch-2.15.0-cp315-cp315-manylinux_2_28_aarch64.whl",
-        "torch-2.15.0-cp315-cp315-manylinux_2_28_x86_64.whl",
-        "torch-2.15.0-cp315-cp315t-macosx_14_0_arm64.whl",
-        "torch-2.15.0-cp315-cp315t-manylinux_2_28_aarch64.whl",
-        "torch-2.15.0-cp315-cp315t-manylinux_2_28_x86_64.whl",
-        "torch-2.15.0-cp315-cp315t-win_amd64.whl",
-        "torch-2.15.0-cp315-cp315-win_amd64.whl"
+        "torch-2.16.0-cp311-cp311-macosx_14_0_arm64.whl",
+        "torch-2.16.0-cp311-cp311-manylinux_2_28_aarch64.whl",
+        "torch-2.16.0-cp311-cp311-manylinux_2_28_x86_64.whl",
+        "torch-2.16.0-cp311-cp311-win_amd64.whl",
+        "torch-2.16.0-cp312-cp312-macosx_14_0_arm64.whl",
+        "torch-2.16.0-cp312-cp312-manylinux_2_28_aarch64.whl",
+        "torch-2.16.0-cp312-cp312-manylinux_2_28_x86_64.whl",
+        "torch-2.16.0-cp312-cp312-win_amd64.whl",
+        "torch-2.16.0-cp313-cp313-macosx_14_0_arm64.whl",
+        "torch-2.16.0-cp313-cp313-manylinux_2_28_aarch64.whl",
+        "torch-2.16.0-cp313-cp313-manylinux_2_28_x86_64.whl",
+        "torch-2.16.0-cp313-cp313-win_amd64.whl",
+        "torch-2.16.0-cp314-cp314-macosx_14_0_arm64.whl",
+        "torch-2.16.0-cp314-cp314-manylinux_2_28_aarch64.whl",
+        "torch-2.16.0-cp314-cp314-manylinux_2_28_x86_64.whl",
+        "torch-2.16.0-cp314-cp314t-macosx_14_0_arm64.whl",
+        "torch-2.16.0-cp314-cp314t-manylinux_2_28_aarch64.whl",
+        "torch-2.16.0-cp314-cp314t-manylinux_2_28_x86_64.whl",
+        "torch-2.16.0-cp314-cp314t-win_amd64.whl",
+        "torch-2.16.0-cp314-cp314-win_amd64.whl",
+        "torch-2.16.0-cp315-cp315-macosx_14_0_arm64.whl",
+        "torch-2.16.0-cp315-cp315-manylinux_2_28_aarch64.whl",
+        "torch-2.16.0-cp315-cp315-manylinux_2_28_x86_64.whl",
+        "torch-2.16.0-cp315-cp315t-macosx_14_0_arm64.whl",
+        "torch-2.16.0-cp315-cp315t-manylinux_2_28_aarch64.whl",
+        "torch-2.16.0-cp315-cp315t-manylinux_2_28_x86_64.whl",
+        "torch-2.16.0-cp315-cp315t-win_amd64.whl",
+        "torch-2.16.0-cp315-cp315-win_amd64.whl"
       ],
       "source": "https://pypi.org/pypi/torch/json"
     },
@@ -2135,21 +2137,21 @@
         },
         {
           "area": "st",
-          "requirement": "transformers>=5.20.1"
+          "requirement": "transformers>=5.23.0"
         }
       ],
       "locked": [
-        "5.22.1"
+        "5.23.0"
       ],
-      "latest_python313": "5.23.0",
-      "latest_within_constraints": "5.23.0",
+      "latest_python313": "5.27.1",
+      "latest_within_constraints": "5.27.1",
       "lock_current": false,
       "requires_python": [
         ">=3.11.0"
       ],
       "host_compatible_wheel": true,
       "wheel_filenames": [
-        "transformers-5.23.0-py3-none-any.whl"
+        "transformers-5.27.1-py3-none-any.whl"
       ],
       "source": "https://pypi.org/pypi/transformers/json"
     },
@@ -2158,21 +2160,21 @@
       "references": [
         {
           "area": "core",
-          "requirement": "typer>=0.27.3"
+          "requirement": "typer>=0.29.1"
         }
       ],
       "locked": [
-        "0.27.3"
+        "0.29.1"
       ],
-      "latest_python313": "0.29.1",
-      "latest_within_constraints": "0.29.1",
+      "latest_python313": "0.29.5",
+      "latest_within_constraints": "0.29.5",
       "lock_current": false,
       "requires_python": [
-        ">=3.10"
+        ">=3.11"
       ],
       "host_compatible_wheel": true,
       "wheel_filenames": [
-        "typer-0.29.1-py3-none-any.whl"
+        "typer-0.29.5-py3-none-any.whl"
       ],
       "source": "https://pypi.org/pypi/typer/json"
     },
@@ -2181,21 +2183,21 @@
       "references": [
         {
           "area": "group:dev",
-          "requirement": "types-pyyaml>=6.0.12.20260906"
+          "requirement": "types-pyyaml>=6.0.12.20261113"
         }
       ],
       "locked": [
-        "6.0.12.20261030"
+        "6.0.12.20261113"
       ],
-      "latest_python313": "6.0.12.20261113",
-      "latest_within_constraints": "6.0.12.20261113",
+      "latest_python313": "6.0.12.20261223",
+      "latest_within_constraints": "6.0.12.20261223",
       "lock_current": false,
       "requires_python": [
         ">=3.10"
       ],
       "host_compatible_wheel": true,
       "wheel_filenames": [
-        "types_pyyaml-6.0.12.20261113-py3-none-any.whl"
+        "types_pyyaml-6.0.12.20261223-py3-none-any.whl"
       ],
       "source": "https://pypi.org/pypi/types-pyyaml/json"
     },
@@ -2233,15 +2235,15 @@
       "locked": [
         "0.54.0"
       ],
-      "latest_python313": "0.54.0",
-      "latest_within_constraints": "0.54.0",
-      "lock_current": true,
+      "latest_python313": "0.58.0",
+      "latest_within_constraints": "0.58.0",
+      "lock_current": false,
       "requires_python": [
-        ">=3.10"
+        ">=3.11"
       ],
       "host_compatible_wheel": true,
       "wheel_filenames": [
-        "uvicorn-0.54.0-py3-none-any.whl"
+        "uvicorn-0.58.0-py3-none-any.whl"
       ],
       "source": "https://pypi.org/pypi/uvicorn/json"
     },
@@ -2256,15 +2258,15 @@
       "locked": [
         "4.24.1"
       ],
-      "latest_python313": "4.24.1",
-      "latest_within_constraints": "4.24.1",
-      "lock_current": true,
+      "latest_python313": "4.25.1",
+      "latest_within_constraints": "4.25.1",
+      "lock_current": false,
       "requires_python": [
-        ">=3.10"
+        ">=3.11"
       ],
       "host_compatible_wheel": true,
       "wheel_filenames": [
-        "weaviate_client-4.24.1-py3-none-any.whl"
+        "weaviate_client-4.25.1-py3-none-any.whl"
       ],
       "source": "https://pypi.org/pypi/weaviate-client/json"
     },
@@ -2273,15 +2275,15 @@
       "references": [
         {
           "area": "core",
-          "requirement": "xxhash>=4.0.1"
+          "requirement": "xxhash>=4.1.0"
         }
       ],
       "locked": [
-        "4.0.2"
+        "4.1.0"
       ],
       "latest_python313": "4.1.0",
       "latest_within_constraints": "4.1.0",
-      "lock_current": false,
+      "lock_current": true,
       "requires_python": [
         ">=3.9"
       ],
@@ -2524,112 +2526,85 @@
       "locked": [
         "0.25.0"
       ],
-      "latest_python313": "0.25.0",
-      "latest_within_constraints": "0.25.0",
-      "lock_current": true,
+      "latest_python313": "0.26.0",
+      "latest_within_constraints": "0.26.0",
+      "lock_current": false,
       "requires_python": [
-        ">=3.9"
+        ">=3.11"
       ],
       "host_compatible_wheel": true,
       "wheel_filenames": [
-        "zstandard-0.25.0-cp310-cp310-macosx_10_9_x86_64.whl",
-        "zstandard-0.25.0-cp310-cp310-macosx_11_0_arm64.whl",
-        "zstandard-0.25.0-cp310-cp310-manylinux2010_i686.manylinux2014_i686.manylinux_2_12_i686.manylinux_2_17_i686.whl",
-        "zstandard-0.25.0-cp310-cp310-manylinux2014_aarch64.manylinux_2_17_aarch64.whl",
-        "zstandard-0.25.0-cp310-cp310-manylinux2014_ppc64le.manylinux_2_17_ppc64le.whl",
-        "zstandard-0.25.0-cp310-cp310-manylinux2014_s390x.manylinux_2_17_s390x.whl",
-        "zstandard-0.25.0-cp310-cp310-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
-        "zstandard-0.25.0-cp310-cp310-musllinux_1_1_aarch64.whl",
-        "zstandard-0.25.0-cp310-cp310-musllinux_1_1_x86_64.whl",
-        "zstandard-0.25.0-cp310-cp310-musllinux_1_2_aarch64.whl",
-        "zstandard-0.25.0-cp310-cp310-musllinux_1_2_i686.whl",
-        "zstandard-0.25.0-cp310-cp310-musllinux_1_2_ppc64le.whl",
-        "zstandard-0.25.0-cp310-cp310-musllinux_1_2_s390x.whl",
-        "zstandard-0.25.0-cp310-cp310-musllinux_1_2_x86_64.whl",
-        "zstandard-0.25.0-cp310-cp310-win32.whl",
-        "zstandard-0.25.0-cp310-cp310-win_amd64.whl",
-        "zstandard-0.25.0-cp311-cp311-macosx_10_9_x86_64.whl",
-        "zstandard-0.25.0-cp311-cp311-macosx_11_0_arm64.whl",
-        "zstandard-0.25.0-cp311-cp311-manylinux2010_i686.manylinux2014_i686.manylinux_2_12_i686.manylinux_2_17_i686.whl",
-        "zstandard-0.25.0-cp311-cp311-manylinux2014_aarch64.manylinux_2_17_aarch64.whl",
-        "zstandard-0.25.0-cp311-cp311-manylinux2014_ppc64le.manylinux_2_17_ppc64le.whl",
-        "zstandard-0.25.0-cp311-cp311-manylinux2014_s390x.manylinux_2_17_s390x.whl",
-        "zstandard-0.25.0-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
-        "zstandard-0.25.0-cp311-cp311-musllinux_1_1_aarch64.whl",
-        "zstandard-0.25.0-cp311-cp311-musllinux_1_1_x86_64.whl",
-        "zstandard-0.25.0-cp311-cp311-musllinux_1_2_aarch64.whl",
-        "zstandard-0.25.0-cp311-cp311-musllinux_1_2_i686.whl",
-        "zstandard-0.25.0-cp311-cp311-musllinux_1_2_ppc64le.whl",
-        "zstandard-0.25.0-cp311-cp311-musllinux_1_2_s390x.whl",
-        "zstandard-0.25.0-cp311-cp311-musllinux_1_2_x86_64.whl",
-        "zstandard-0.25.0-cp311-cp311-win32.whl",
-        "zstandard-0.25.0-cp311-cp311-win_amd64.whl",
-        "zstandard-0.25.0-cp311-cp311-win_arm64.whl",
-        "zstandard-0.25.0-cp312-cp312-macosx_10_13_x86_64.whl",
-        "zstandard-0.25.0-cp312-cp312-macosx_11_0_arm64.whl",
-        "zstandard-0.25.0-cp312-cp312-manylinux2010_i686.manylinux2014_i686.manylinux_2_12_i686.manylinux_2_17_i686.whl",
-        "zstandard-0.25.0-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.whl",
-        "zstandard-0.25.0-cp312-cp312-manylinux2014_ppc64le.manylinux_2_17_ppc64le.whl",
-        "zstandard-0.25.0-cp312-cp312-manylinux2014_s390x.manylinux_2_17_s390x.whl",
-        "zstandard-0.25.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
-        "zstandard-0.25.0-cp312-cp312-musllinux_1_1_aarch64.whl",
-        "zstandard-0.25.0-cp312-cp312-musllinux_1_1_x86_64.whl",
-        "zstandard-0.25.0-cp312-cp312-musllinux_1_2_aarch64.whl",
-        "zstandard-0.25.0-cp312-cp312-musllinux_1_2_i686.whl",
-        "zstandard-0.25.0-cp312-cp312-musllinux_1_2_ppc64le.whl",
-        "zstandard-0.25.0-cp312-cp312-musllinux_1_2_s390x.whl",
-        "zstandard-0.25.0-cp312-cp312-musllinux_1_2_x86_64.whl",
-        "zstandard-0.25.0-cp312-cp312-win32.whl",
-        "zstandard-0.25.0-cp312-cp312-win_amd64.whl",
-        "zstandard-0.25.0-cp312-cp312-win_arm64.whl",
-        "zstandard-0.25.0-cp313-cp313-macosx_10_13_x86_64.whl",
-        "zstandard-0.25.0-cp313-cp313-macosx_11_0_arm64.whl",
-        "zstandard-0.25.0-cp313-cp313-manylinux2010_i686.manylinux2014_i686.manylinux_2_12_i686.manylinux_2_17_i686.whl",
-        "zstandard-0.25.0-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.whl",
-        "zstandard-0.25.0-cp313-cp313-manylinux2014_ppc64le.manylinux_2_17_ppc64le.whl",
-        "zstandard-0.25.0-cp313-cp313-manylinux2014_s390x.manylinux_2_17_s390x.whl",
-        "zstandard-0.25.0-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
-        "zstandard-0.25.0-cp313-cp313-musllinux_1_1_aarch64.whl",
-        "zstandard-0.25.0-cp313-cp313-musllinux_1_1_x86_64.whl",
-        "zstandard-0.25.0-cp313-cp313-musllinux_1_2_aarch64.whl",
-        "zstandard-0.25.0-cp313-cp313-musllinux_1_2_i686.whl",
-        "zstandard-0.25.0-cp313-cp313-musllinux_1_2_ppc64le.whl",
-        "zstandard-0.25.0-cp313-cp313-musllinux_1_2_s390x.whl",
-        "zstandard-0.25.0-cp313-cp313-musllinux_1_2_x86_64.whl",
-        "zstandard-0.25.0-cp313-cp313-win32.whl",
-        "zstandard-0.25.0-cp313-cp313-win_amd64.whl",
-        "zstandard-0.25.0-cp313-cp313-win_arm64.whl",
-        "zstandard-0.25.0-cp314-cp314-macosx_10_13_x86_64.whl",
-        "zstandard-0.25.0-cp314-cp314-macosx_11_0_arm64.whl",
-        "zstandard-0.25.0-cp314-cp314-manylinux2010_i686.manylinux_2_12_i686.manylinux_2_28_i686.whl",
-        "zstandard-0.25.0-cp314-cp314-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
-        "zstandard-0.25.0-cp314-cp314-manylinux2014_ppc64le.manylinux_2_17_ppc64le.manylinux_2_28_ppc64le.whl",
-        "zstandard-0.25.0-cp314-cp314-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl",
-        "zstandard-0.25.0-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-        "zstandard-0.25.0-cp314-cp314-musllinux_1_2_aarch64.whl",
-        "zstandard-0.25.0-cp314-cp314-musllinux_1_2_i686.whl",
-        "zstandard-0.25.0-cp314-cp314-musllinux_1_2_ppc64le.whl",
-        "zstandard-0.25.0-cp314-cp314-musllinux_1_2_s390x.whl",
-        "zstandard-0.25.0-cp314-cp314-musllinux_1_2_x86_64.whl",
-        "zstandard-0.25.0-cp314-cp314-win32.whl",
-        "zstandard-0.25.0-cp314-cp314-win_amd64.whl",
-        "zstandard-0.25.0-cp314-cp314-win_arm64.whl",
-        "zstandard-0.25.0-cp39-cp39-macosx_10_9_x86_64.whl",
-        "zstandard-0.25.0-cp39-cp39-macosx_11_0_arm64.whl",
-        "zstandard-0.25.0-cp39-cp39-manylinux2010_i686.manylinux2014_i686.manylinux_2_12_i686.manylinux_2_17_i686.whl",
-        "zstandard-0.25.0-cp39-cp39-manylinux2014_aarch64.manylinux_2_17_aarch64.whl",
-        "zstandard-0.25.0-cp39-cp39-manylinux2014_ppc64le.manylinux_2_17_ppc64le.whl",
-        "zstandard-0.25.0-cp39-cp39-manylinux2014_s390x.manylinux_2_17_s390x.whl",
-        "zstandard-0.25.0-cp39-cp39-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
-        "zstandard-0.25.0-cp39-cp39-musllinux_1_1_aarch64.whl",
-        "zstandard-0.25.0-cp39-cp39-musllinux_1_1_x86_64.whl",
-        "zstandard-0.25.0-cp39-cp39-musllinux_1_2_aarch64.whl",
-        "zstandard-0.25.0-cp39-cp39-musllinux_1_2_i686.whl",
-        "zstandard-0.25.0-cp39-cp39-musllinux_1_2_ppc64le.whl",
-        "zstandard-0.25.0-cp39-cp39-musllinux_1_2_s390x.whl",
-        "zstandard-0.25.0-cp39-cp39-musllinux_1_2_x86_64.whl",
-        "zstandard-0.25.0-cp39-cp39-win32.whl",
-        "zstandard-0.25.0-cp39-cp39-win_amd64.whl"
+        "zstandard-0.26.0-cp311-cp311-macosx_10_9_x86_64.whl",
+        "zstandard-0.26.0-cp311-cp311-macosx_11_0_arm64.whl",
+        "zstandard-0.26.0-cp311-cp311-manylinux2014_aarch64.manylinux_2_17_aarch64.whl",
+        "zstandard-0.26.0-cp311-cp311-manylinux2014_ppc64le.manylinux_2_17_ppc64le.whl",
+        "zstandard-0.26.0-cp311-cp311-manylinux2014_s390x.manylinux_2_17_s390x.whl",
+        "zstandard-0.26.0-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+        "zstandard-0.26.0-cp311-cp311-musllinux_1_1_aarch64.whl",
+        "zstandard-0.26.0-cp311-cp311-musllinux_1_1_x86_64.whl",
+        "zstandard-0.26.0-cp311-cp311-musllinux_1_2_aarch64.whl",
+        "zstandard-0.26.0-cp311-cp311-musllinux_1_2_i686.whl",
+        "zstandard-0.26.0-cp311-cp311-musllinux_1_2_ppc64le.whl",
+        "zstandard-0.26.0-cp311-cp311-musllinux_1_2_x86_64.whl",
+        "zstandard-0.26.0-cp311-cp311-win32.whl",
+        "zstandard-0.26.0-cp311-cp311-win_amd64.whl",
+        "zstandard-0.26.0-cp311-cp311-win_arm64.whl",
+        "zstandard-0.26.0-cp312-cp312-macosx_10_13_x86_64.whl",
+        "zstandard-0.26.0-cp312-cp312-macosx_11_0_arm64.whl",
+        "zstandard-0.26.0-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.whl",
+        "zstandard-0.26.0-cp312-cp312-manylinux2014_ppc64le.manylinux_2_17_ppc64le.whl",
+        "zstandard-0.26.0-cp312-cp312-manylinux2014_s390x.manylinux_2_17_s390x.whl",
+        "zstandard-0.26.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+        "zstandard-0.26.0-cp312-cp312-musllinux_1_1_aarch64.whl",
+        "zstandard-0.26.0-cp312-cp312-musllinux_1_1_x86_64.whl",
+        "zstandard-0.26.0-cp312-cp312-musllinux_1_2_aarch64.whl",
+        "zstandard-0.26.0-cp312-cp312-musllinux_1_2_i686.whl",
+        "zstandard-0.26.0-cp312-cp312-musllinux_1_2_ppc64le.whl",
+        "zstandard-0.26.0-cp312-cp312-musllinux_1_2_x86_64.whl",
+        "zstandard-0.26.0-cp312-cp312-win32.whl",
+        "zstandard-0.26.0-cp312-cp312-win_amd64.whl",
+        "zstandard-0.26.0-cp312-cp312-win_arm64.whl",
+        "zstandard-0.26.0-cp313-cp313-macosx_10_13_x86_64.whl",
+        "zstandard-0.26.0-cp313-cp313-macosx_11_0_arm64.whl",
+        "zstandard-0.26.0-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.whl",
+        "zstandard-0.26.0-cp313-cp313-manylinux2014_ppc64le.manylinux_2_17_ppc64le.whl",
+        "zstandard-0.26.0-cp313-cp313-manylinux2014_s390x.manylinux_2_17_s390x.whl",
+        "zstandard-0.26.0-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+        "zstandard-0.26.0-cp313-cp313-musllinux_1_1_aarch64.whl",
+        "zstandard-0.26.0-cp313-cp313-musllinux_1_1_x86_64.whl",
+        "zstandard-0.26.0-cp313-cp313-musllinux_1_2_aarch64.whl",
+        "zstandard-0.26.0-cp313-cp313-musllinux_1_2_i686.whl",
+        "zstandard-0.26.0-cp313-cp313-musllinux_1_2_ppc64le.whl",
+        "zstandard-0.26.0-cp313-cp313-musllinux_1_2_x86_64.whl",
+        "zstandard-0.26.0-cp313-cp313-win32.whl",
+        "zstandard-0.26.0-cp313-cp313-win_amd64.whl",
+        "zstandard-0.26.0-cp313-cp313-win_arm64.whl",
+        "zstandard-0.26.0-cp314-cp314-macosx_10_15_x86_64.whl",
+        "zstandard-0.26.0-cp314-cp314-macosx_11_0_arm64.whl",
+        "zstandard-0.26.0-cp314-cp314-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+        "zstandard-0.26.0-cp314-cp314-manylinux2014_ppc64le.manylinux_2_17_ppc64le.manylinux_2_28_ppc64le.whl",
+        "zstandard-0.26.0-cp314-cp314-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl",
+        "zstandard-0.26.0-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "zstandard-0.26.0-cp314-cp314-musllinux_1_2_aarch64.whl",
+        "zstandard-0.26.0-cp314-cp314-musllinux_1_2_i686.whl",
+        "zstandard-0.26.0-cp314-cp314-musllinux_1_2_ppc64le.whl",
+        "zstandard-0.26.0-cp314-cp314-musllinux_1_2_x86_64.whl",
+        "zstandard-0.26.0-cp314-cp314-win32.whl",
+        "zstandard-0.26.0-cp314-cp314-win_amd64.whl",
+        "zstandard-0.26.0-cp314-cp314-win_arm64.whl",
+        "zstandard-0.26.0-cp315-cp315-macosx_10_15_x86_64.whl",
+        "zstandard-0.26.0-cp315-cp315-macosx_11_0_arm64.whl",
+        "zstandard-0.26.0-cp315-cp315-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+        "zstandard-0.26.0-cp315-cp315-manylinux2014_ppc64le.manylinux_2_17_ppc64le.manylinux_2_28_ppc64le.whl",
+        "zstandard-0.26.0-cp315-cp315-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl",
+        "zstandard-0.26.0-cp315-cp315-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "zstandard-0.26.0-cp315-cp315-musllinux_1_2_aarch64.whl",
+        "zstandard-0.26.0-cp315-cp315-musllinux_1_2_i686.whl",
+        "zstandard-0.26.0-cp315-cp315-musllinux_1_2_ppc64le.whl",
+        "zstandard-0.26.0-cp315-cp315-musllinux_1_2_x86_64.whl",
+        "zstandard-0.26.0-cp315-cp315-win32.whl",
+        "zstandard-0.26.0-cp315-cp315-win_amd64.whl",
+        "zstandard-0.26.0-cp315-cp315-win_arm64.whl"
       ],
       "source": "https://pypi.org/pypi/zstandard/json"
     }
