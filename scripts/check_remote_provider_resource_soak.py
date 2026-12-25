@@ -1061,7 +1061,7 @@ def source_state() -> dict[str, Any]:
                 ROOT / "src/memspine/clients/neo4j.py",
                 ROOT / "src/memspine/clients/opensearch.py",
                 ROOT / "src/memspine/clients/weaviate.py",
-                ROOT / "src/memspine/api/engine.py",
+                *sorted((ROOT / "src/memspine/api/engine").glob("*.py")),
                 ROOT / "src/memspine/runtime/container.py",
                 ROOT / "src/memspine/providers/builtin/cache.py",
                 ROOT / "src/memspine/providers/builtin/graph.py",

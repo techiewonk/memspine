@@ -343,7 +343,9 @@ async def test_engine_start_with_otel_enabled_but_missing_raises(
 
 
 def _exporter_with(tracer: FakeTracer, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("memspine.api.engine.OtelExporter", lambda: OtelExporter(tracer=tracer))
+    monkeypatch.setattr(
+        "memspine.api.engine.lifecycle.OtelExporter", lambda: OtelExporter(tracer=tracer)
+    )
 
 
 async def test_no_content_in_any_span_over_a_full_workload(
@@ -443,7 +445,7 @@ async def test_sdk_in_memory_exporter_if_the_sdk_imports(monkeypatch: pytest.Mon
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(memory))
     monkeypatch.setattr(
-        "memspine.api.engine.OtelExporter", lambda: OtelExporter(tracer_provider=provider)
+        "memspine.api.engine.lifecycle.OtelExporter", lambda: OtelExporter(tracer_provider=provider)
     )
     eng = _engine(observability={"otel": {"enabled": True}})
     await eng.start()

@@ -37,7 +37,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-ENGINE = ROOT / "src" / "memspine" / "api" / "engine.py"
+ENGINE = ROOT / "src" / "memspine" / "api" / "engine"
 OUT_JSON = ROOT / "docs" / "v2" / "data" / "engine_method_map.json"
 OUT_MD = ROOT / "docs" / "v2" / "data" / "engine_method_map.md"
 
@@ -493,6 +493,31 @@ def _hint_wp(line: int) -> str | None:
     return None
 
 
+def engine_tree() -> tuple[ast.Module, int]:
+    """The engine package as one module (its parts merged back into ``Engine``), and its line count.
+
+    Line numbers of a unit are those of the file it lives in."""
+    engine: ast.ClassDef | None = None
+    methods: list[ast.stmt] = []
+    others: list[ast.stmt] = []
+    lines = 0
+    for path in sorted(ENGINE.glob("*.py")):
+        src = path.read_text(encoding="utf-8")
+        lines += len(src.splitlines())
+        for node in ast.parse(src).body:
+            if isinstance(node, ast.ClassDef) and (
+                node.name in ("Engine", "EngineState") or node.name.endswith("Part")
+            ):
+                methods.extend(node.body)
+                if node.name == "Engine":
+                    engine = node
+            else:
+                others.append(node)
+    assert engine is not None
+    engine.body = methods
+    return ast.Module(body=[*others, engine], type_ignores=[]), lines
+
+
 def _walk_units(tree: ast.Module) -> list[dict]:
     units: list[dict] = []
     for node in tree.body:
@@ -620,12 +645,10 @@ def _assign(units: list[dict]) -> None:
 
 
 def build() -> dict:
-    src = ENGINE.read_text(encoding="utf-8")
-    tree = ast.parse(src)
+    tree, total_lines = engine_tree()
     units = _walk_units(tree)
     _call_graph(units)
     _assign(units)
-    total_lines = len(src.splitlines())
     counted = [u for u in units if not u["container"]]
     covered = sum(u["lines"] for u in counted)
     for u in units:
@@ -641,7 +664,7 @@ def build() -> dict:
         m["units"] += 1
         m["lines"] += u["lines"]
     return {
-        "source": "src/memspine/api/engine.py",
+        "source": "src/memspine/api/engine/",
         "engine_lines": total_lines,
         "units": len(units),
         "counted_units": len(counted),

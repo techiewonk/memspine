@@ -38,7 +38,7 @@ FROZEN_NOW = datetime(2026, 1, 1, tzinfo=UTC)
 _CLOCK_MODULES = (
     "memspine.core.policies.scoring",
     "memspine.derive.decay",
-    "memspine.api.engine",
+    "memspine.api.engine.state",
     "memspine.read.pipeline.legs",
     "memspine.memories.procedural.operations",
     "memspine.memories.prospective.operations",

@@ -344,7 +344,10 @@ def hit_matches_key(hit: Hit, key: str, ambiguous: bool) -> bool:
 
 
 #: files that wire every stage together; a file-only match there says nothing about the stage
-_WIRING_FILES = {"src/memspine/api/engine.py", "src/memspine/runtime/container.py"}
+_WIRING_FILES = {
+    "src/memspine/runtime/container.py",
+    *(p.relative_to(REPO).as_posix() for p in (REPO / "src/memspine/api/engine").glob("*.py")),
+}
 _GENERIC_STEMS = {"engine", "router", "request", "state", "base", "api"}
 
 

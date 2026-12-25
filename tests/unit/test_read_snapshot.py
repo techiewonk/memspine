@@ -176,8 +176,8 @@ async def test_shared_records_leave_the_read_unchanged(monkeypatch: pytest.Monke
             storage.get_records = batch
 
     monkeypatch.setattr(sql_base, "shares_listed_records", lambda: False)
-    monkeypatch.setattr("memspine.api.engine._snapshot_listings", listings_only)
-    monkeypatch.setattr("memspine.api.engine._snapshot_sessions", lambda episodic: None)
+    monkeypatch.setattr("memspine.api.engine.lifecycle._snapshot_listings", listings_only)
+    monkeypatch.setattr("memspine.api.engine.lifecycle._snapshot_sessions", lambda episodic: None)
     work, plain_ids, plain_text = await _read_work(monkeypatch, 30)
     assert work["rows_validated"] > 0  # really the unshared path
     assert shared_ids == plain_ids

@@ -306,16 +306,19 @@ class TuneMixin:
         )
         if key.startswith("read.") and key.split(".")[1] in ("scoring", "assembly", "compression"):
             with contextlib.suppress(Exception):
-                from memspine.api import engine as eng_mod
+                from memspine.compose.compression import CompressionPolicy
+                from memspine.compose.pack import AssemblyPolicy
+                from memspine.core.policies.scoring import ScoringPolicy
+                from memspine.trust.pipeline.state import _as_options_dict
 
                 cfg = eng._resolved.config
                 if key.split(".")[1] == "scoring":
-                    eng._scoring = eng_mod.ScoringPolicy.bind(cfg.read.scoring)
+                    eng._scoring = ScoringPolicy.bind(cfg.read.scoring)
                 elif key.split(".")[1] == "assembly":
-                    eng._assembly = eng_mod.AssemblyPolicy.bind(cfg.read.assembly)
+                    eng._assembly = AssemblyPolicy.bind(cfg.read.assembly)
                 else:
-                    eng._assembly_compression = eng_mod.CompressionPolicy.bind(
-                        eng_mod._as_options_dict(cfg.read.compression)
+                    eng._assembly_compression = CompressionPolicy.bind(
+                        _as_options_dict(cfg.read.compression)
                     )
         sys_cfg = {k: v for k, v in self.cfg.items() if k != "template"}
         with contextlib.suppress(Exception):

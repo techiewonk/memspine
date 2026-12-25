@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from memspine import Engine
-from memspine.api.engine import _EngineTeardownError
+from memspine.api.engine.support import _EngineTeardownError
 from memspine.ingest import windows as ingest_windows
 from memspine.runtime.runner import BarrierOutcome
 from memspine.services.concurrency import Priority, current_priority, priority_scope
@@ -822,7 +822,7 @@ async def test_recovery_claim_failure_is_joined_and_keeps_outbox_open(
 async def test_engine_teardown_terminal_outcomes_and_retry(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    module = importlib.import_module("memspine.api.engine")
+    module = importlib.import_module("memspine.api.engine.lifecycle")
     logs: list[dict[str, Any]] = []
     monkeypatch.setattr(module, "_log", SimpleNamespace(error=lambda _event, **kw: logs.append(kw)))
 

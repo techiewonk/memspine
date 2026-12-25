@@ -27,7 +27,7 @@ def _load():
 def test_every_engine_unit_is_mapped():
     mod = _load()
     data = mod.build()
-    tree = ast.parse(mod.ENGINE.read_text(encoding="utf-8"))
+    tree, _lines = mod.engine_tree()
     expected = set()
     for node in tree.body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
