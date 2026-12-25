@@ -8,8 +8,8 @@ from typing import Any
 
 from memspine.derive.pipeline import advisory
 from memspine.exceptions import ConflictError, MemspineError
-from memspine.memory.procedural import Suggestion
-from memspine.memory.prospective import Reminder
+from memspine.memories.procedural.how_to import Suggestion
+from memspine.memories.prospective.reminders import Reminder
 from memspine.observability import tap
 from memspine.store.scope import validate_namespace
 

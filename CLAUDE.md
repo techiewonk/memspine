@@ -96,7 +96,7 @@ uv run ruff check . && uv run ruff format --check .
 ## Repo layout (restructured in place, ADR-067)
 
 ```
-src/memspine/{cli,plugins,scope,exceptions}.py · api/ (Engine facade, api/engine.py) · memory/ · memories/ · ingest/ · derive/ · read/
+src/memspine/{cli,plugins,scope,exceptions}.py · api/ (Engine facade, api/engine.py) · memories/ (one folder per type) · ingest/ · derive/{information,knowledge,wisdom,run,pipeline} · read/
   · store/ · providers/ · services/ · clients/ · models/ · semantics/ · trust/ · economy/ · runtime/ · workers/ · compose/
   · core/ · config/ · schemas/ · prompts/ · ops/ · observability/
 evals/ (repo root, not shipped) · tests/{unit,integration,combinations}/ · docs/{adr/, *.md}

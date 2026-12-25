@@ -125,6 +125,8 @@ from memspine.memories.associative.store import AssociativeMemory
 from memspine.memories.episodic.lifecycle import passive_after
 from memspine.memories.episodic.sessions import Session
 from memspine.memories.episodic.store import EpisodicMemory
+from memspine.memories.procedural import operations as memory_procedural
+from memspine.memories.procedural.how_to import Suggestion
 from memspine.memories.procedural.skills import (
     ProceduralMemory,
 )
@@ -134,6 +136,8 @@ from memspine.memories.procedural.task_state import (
 from memspine.memories.procedural.trajectory import (
     TrajectoryStep,
 )
+from memspine.memories.prospective import operations as memory_prospective
+from memspine.memories.prospective.reminders import Reminder
 from memspine.memories.prospective.watches import ProspectiveMemory
 from memspine.memories.reflective.reflections import ReflectiveMemory
 from memspine.memories.resource.store import ResourceMemory
@@ -141,15 +145,11 @@ from memspine.memories.semantic.store import SemanticMemory
 from memspine.memories.semantic.write_pipeline import (
     ExtractEdges,
 )
+from memspine.memories.shared import operations as memory_shared
 from memspine.memories.shared import shared_identity
 from memspine.memories.shared.grants import Grant, SharedMemory
+from memspine.memories.working import operations as memory_working
 from memspine.memories.working.manager import DEFAULT_PAGE_SIZE, WorkingMemory
-from memspine.memory.pipeline import procedural as memory_procedural
-from memspine.memory.pipeline import prospective as memory_prospective
-from memspine.memory.pipeline import shared as memory_shared
-from memspine.memory.pipeline import working as memory_working
-from memspine.memory.procedural import Suggestion
-from memspine.memory.prospective import Reminder
 from memspine.models.encoders.query import QueryEncoder
 from memspine.models.encoders.query.perspective import (
     PerspectiveOptions,

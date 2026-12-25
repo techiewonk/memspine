@@ -8,7 +8,7 @@ import pytest
 from memspine import Engine
 from memspine.derive.pipeline.advisory import prospective_report
 from memspine.exceptions import ConflictError, RebuildUnavailableError
-from memspine.memory.goals import (
+from memspine.memories.prospective.goals import (
     GoalStateView,
     _proof_valid,
     claim_reference,
@@ -742,7 +742,7 @@ async def test_r1_wrong_assertion_relation_cannot_write_or_fire(bad_endpoint: st
 
 
 async def test_r1_goal_watch_own_consent_checked_on_poll(monkeypatch: pytest.MonkeyPatch) -> None:
-    import memspine.memory.goals as goals_module
+    import memspine.memories.prospective.goals as goals_module
 
     engine = _engine()
     await engine.start()
@@ -991,7 +991,7 @@ async def test_r1_old_malformed_carrier_fails_read_and_replay(
 ) -> None:
     # Simulate a relation accepted by the old lax validator. The current
     # reader must reject it both before and after a full event replay.
-    import memspine.memory.goals as goals_module
+    import memspine.memories.prospective.goals as goals_module
 
     engine = _engine(str(tmp_path / f"old-{legacy_fault}.sqlite"))
     await engine.start()

@@ -1,0 +1,33 @@
+# One folder per memory type: memory/ merged into memories/ (owner 2026-12-25). Pure move.
+
+[[move]]
+from = "memspine.memory.registry"
+to = "memspine.core.memory_types"
+
+[[move]]
+from = "memspine.memory.goals"
+to = "memspine.memories.prospective.goals"
+
+[[move]]
+from = "memspine.memory.prospective"
+to = "memspine.memories.prospective.reminders"
+
+[[move]]
+from = "memspine.memory.procedural"
+to = "memspine.memories.procedural.how_to"
+
+[[move]]
+from = "memspine.memory.pipeline.procedural"
+to = "memspine.memories.procedural.operations"
+
+[[move]]
+from = "memspine.memory.pipeline.prospective"
+to = "memspine.memories.prospective.operations"
+
+[[move]]
+from = "memspine.memory.pipeline.shared"
+to = "memspine.memories.shared.operations"
+
+[[move]]
+from = "memspine.memory.pipeline.working"
+to = "memspine.memories.working.operations"

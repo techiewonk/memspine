@@ -65,7 +65,7 @@ KINDS: dict[str, str] = {
     "deciders": "memspine.providers.registry",
     "read_legs": "memspine.read.registry",
     "derive_stages": "memspine.derive.registry",
-    "memory_types": "memspine.memory.registry",
+    "memory_types": "memspine.core.memory_types",
     "prompt_sets": "memspine.prompts.registry",
 }
 

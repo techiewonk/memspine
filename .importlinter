@@ -12,7 +12,7 @@
 ;
 ; Target layering: docs/v2/RESTRUCTURE.md section 1 and docs/v2/ARCHITECTURE.md section 8.
 ;   api -> runtime (the DI container) -> (ingest, derive, read, compose)
-;       -> (store, models, trust, prompts, memory) -> schemas
+;       -> (store, models, trust, prompts) -> schemas
 ; config, observability and errors are cross-cutting: they sit outside the layers and are
 ; policed by the forbidden contracts only.
 ; CI never feeds this file to lint-imports as is, because it names packages that do not
@@ -44,7 +44,7 @@ layers =
     memspine.api
     memspine.runtime
     memspine.ingest : memspine.derive : memspine.read : memspine.compose
-    memspine.store : memspine.models : memspine.trust : memspine.prompts : memspine.memory
+    memspine.store : memspine.models : memspine.trust : memspine.prompts
     memspine.schemas
 
 [importlinter:contract:schemas-leaf]
@@ -61,7 +61,6 @@ forbidden_modules =
     memspine.store
     memspine.models
     memspine.trust
-    memspine.memory
     memspine.runtime
     memspine.prompts
     memspine.config
@@ -92,13 +91,19 @@ forbidden_modules =
 allow_indirect_imports = True
 
 [importlinter:contract:foundations-not-above]
-name = models, trust, prompts, memory never import the pipelines or api
+name = models, trust, prompts and memory mechanisms never import the pipelines or api
 type = forbidden
 source_modules =
     memspine.models
     memspine.trust
     memspine.prompts
-    memspine.memory
+    memspine.memories.prospective.goals
+    memspine.memories.prospective.reminders
+    memspine.memories.procedural.how_to
+    memspine.memories.procedural.operations
+    memspine.memories.prospective.operations
+    memspine.memories.shared.operations
+    memspine.memories.working.operations
 forbidden_modules =
     memspine.api
     memspine.ingest
@@ -136,7 +141,6 @@ source_modules =
     memspine.store
     memspine.models
     memspine.trust
-    memspine.memory
     memspine.runtime
     memspine.ingest
     memspine.derive
@@ -167,7 +171,6 @@ forbidden_modules =
     memspine.economy
     memspine.ingest
     memspine.memories
-    memspine.memory
     memspine.models
     memspine.observability
     memspine.ops
@@ -227,12 +230,11 @@ forbidden_modules =
 allow_indirect_imports = True
 
 [importlinter:contract:consumers-never-see-clients]
-name = engine, memories, memory, pipelines, store and trust never import clients or provider builders
+name = engine, memories, pipelines, store and trust never import clients or provider builders
 type = forbidden
 source_modules =
     memspine.api.engine
     memspine.memories
-    memspine.memory
     memspine.derive
     memspine.read
     memspine.ingest

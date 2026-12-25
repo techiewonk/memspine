@@ -31,7 +31,7 @@ from typing import Protocol
 
 from memspine.config import constants
 from memspine.config.schema import MemspineConfig
-from memspine.memory.procedural import (
+from memspine.memories.procedural.how_to import (
     HowTo,
     ImplicitFeedbackError,
     Outcome,
@@ -41,7 +41,7 @@ from memspine.memory.procedural import (
     suggest,
     update,
 )
-from memspine.memory.prospective import (
+from memspine.memories.prospective.reminders import (
     Intention,
     ProspectiveRules,
     Reminder,

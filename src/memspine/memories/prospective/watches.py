@@ -129,7 +129,7 @@ class ProspectiveMemory(BaseMemory):
         conflicts = await self._conflict_events(namespace) if has_target_watches else []
         fired = {record.record_id: record for record in fired_watches(watches, now, conflicts)}
         if engine is not None and any(w.fingerprint.goal_watch is not None for w in watches):
-            from memspine.memory.goals import (
+            from memspine.memories.prospective.goals import (
                 _eligible,
                 _envelope,
                 _fresh,

@@ -64,7 +64,7 @@ async def watch(
         )
     async with eng._write_locks.setdefault(ns, asyncio.Lock()):
         if goal is not None:
-            from memspine.memory.goals import _watch_goal_held
+            from memspine.memories.prospective.goals import _watch_goal_held
 
             await _watch_goal_held(eng, storage, goal, ns)
         recorded_at = eng._clock().astimezone(UTC)

@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import structlog
 
+from memspine.core.memory_types import MEMORY_TYPES as _TYPE_REGISTRY
 from memspine.exceptions import ConfigError
-from memspine.memory.registry import MEMORY_TYPES as _TYPE_REGISTRY
 
 __all__ = [
     "MEMORY_TYPES",

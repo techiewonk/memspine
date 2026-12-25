@@ -6,7 +6,7 @@ This is the PA-074 map of the nine built-in memory types to the provider seams
 they exercise. It distinguishes a type's own operations from services that
 `Engine.start()` currently constructs for the application as a whole. The
 memory-type registry and its dependency rules are in
-[`memspine.memory.registry`](../src/memspine/memory/registry.py) and
+[`memspine.core.memory_types`](../src/memspine/core/memory_types.py) and
 [`memspine.core.registry`](../src/memspine/core/registry.py).
 
 ## Common Engine path
