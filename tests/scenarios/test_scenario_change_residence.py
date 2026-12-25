@@ -122,6 +122,7 @@ async def test_erasing_the_move_keeps_a_new_home_that_was_already_known(
         "I've moved from Lisbon to Porto.",
         "I recently moved from Lisbon to Porto.",
         "I relocated from Lisbon to Porto last month.",
+        "I moved to Porto.",  # ADR-103: the one known home is the one that ended
     ],
 )
 async def test_other_wordings_of_the_same_move(
@@ -140,7 +141,6 @@ async def test_other_wordings_of_the_same_move(
     ("text", "homes"),
     [
         ("I live in Porto.", {"Lisbon", "Porto"}),  # a second home, or a change: not stated
-        ("I moved to Porto.", {"Lisbon", "Porto"}),  # names no home that ended
         ("I moved from Madrid to Porto.", {"Lisbon", "Porto"}),  # ends Madrid, not Lisbon
         ("I might have moved from Lisbon to Porto.", {"Lisbon"}),
         ("I never moved from Lisbon to Porto.", {"Lisbon"}),

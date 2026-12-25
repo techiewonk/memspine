@@ -155,6 +155,7 @@ class MemspineConfig(ConfigModel):
             "sensitivity": ("model.extraction.sensitivity", extraction.sensitivity),
             "route": ("model.decider.route", decider.route),
             "read": ("model.decider.read", decider.read),
+            "change": ("model.decider.change", decider.change),
         }
         for consumer, (path, slot) in slots.items():
             if slot is None:

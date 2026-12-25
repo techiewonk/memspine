@@ -26,6 +26,7 @@ from memspine.workers.windows.types import (
     _TENANT,
     DISCOVERY_STAGE,
     WINDOW_STAGE,
+    DecideChangeFn,
     DepositEpisodeFn,
     DepositFactFn,
     Embed,
@@ -78,7 +79,10 @@ class WindowState:
         resolver_enabled: bool = False,
         list_resolver_claims: Callable[[str], Awaitable[list[MemoryRecord]]] | None = None,
         list_namespaces: Callable[[], Awaitable[list[str]]] | None = None,
+        decide_change: DecideChangeFn | None = None,
     ) -> None:
+        #: ADR-103: (earlier, later sentence) -> (replaced, confidence, model id), or None
+        self._decide_change = decide_change
         #: RM-22 / RM-54: the live (visible, active) canonical claims of a namespace, the
         #: targets a correction or cancellation of the rules path resolves against
         self._list_claims = list_claims
@@ -403,6 +407,16 @@ class WindowState:
 
         async def _resolve_moves(
             self, ns: str, records: Sequence[MemoryRecord], result: Any, window: Sequence[Any]
+        ) -> Any: ...
+
+        async def _resolve_changes(
+            self,
+            ns: str,
+            record: MemoryRecord,
+            scope: OwnerScope,
+            result: Any,
+            window: Sequence[Any],
+            targets: Mapping[str, Any],
         ) -> Any: ...
 
         async def _resolve_pending(

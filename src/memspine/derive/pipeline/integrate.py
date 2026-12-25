@@ -24,6 +24,7 @@ from memspine.store.events import EventKind, MemoryEvent
 from memspine.store.records import MemoryRecord, RecordFingerprint, RecordStatus, SourceInfo
 from memspine.store.scope import validate_namespace
 from memspine.store.source_binding import source_binding
+from memspine.trust.claim_disputes import flag_dispute, settle_disputes
 from memspine.workers.list_cards import LIST_CARD_KEY_PREFIX, ListCard
 
 #: The anticipated-question cue tag (the value the read and ingest paths share).
@@ -377,6 +378,8 @@ async def _deposit_mined_fact(
     envelope: dict[str, Any] | None = None,
     supersedes: str | None = None,
     ends: str | None = None,
+    ended_by: str | None = None,
+    contests: str | None = None,
 ) -> MemoryRecord | None:
     """C6': one mined fact through the write door (firewall, ladder, MTI).
 
@@ -390,6 +393,10 @@ async def _deposit_mined_fact(
     home). The event is written first, because a repeated event merges into its stored record:
     the prior claim is closed at this event's time and points to the record that was stored. An
     event the write door quarantined ends nothing.
+
+    ADR-103: ``ended_by`` is the newer claim that already replaced this one, which is stored as
+    history. ``contests`` is a claim nobody could rank against this one: both stay current and
+    are tagged ``disputed`` until a later statement decides.
 
     FU-GAPS: ``envelope`` (the extraction envelope) is the compiled envelope as JSON; it is kept in
     the record's fingerprint blob (``fingerprint.envelope``), no migration.
@@ -507,6 +514,14 @@ async def _deposit_mined_fact(
         )
         if ends is not None and not written.quarantined:
             await _close_superseded(eng, storage, ns, ends, written, closed_at=closed_at)
+            await settle_disputes(eng, storage, ns)
+        if ended_by is not None and written.record_id == record.record_id:
+            newer = await storage.get_record(ended_by)
+            if newer is not None and newer.status is RecordStatus.ACTIVATED:
+                end = max(newer.valid_from, written.valid_from)
+                await _close_superseded(eng, storage, ns, written.record_id, newer, closed_at=end)
+        if contests is not None and not written.quarantined:
+            await flag_dispute(eng, storage, ns, written)
     if planned and eng._consolidation_option("auto_watch", False):
         await eng._auto_watch(ns, written, sources)
     return written

@@ -227,6 +227,30 @@ class NanoModel(_Base):
         return out
 
 
+class _LightTokenizer:
+    """The model's ``tokenizer.json`` through ``tokenizers`` alone (no transformers), with the
+    few names :func:`nano_ids` uses. Special-token text is always read as plain text."""
+
+    def __init__(self, path: Path) -> None:
+        from tokenizers import Tokenizer
+
+        self._tok = Tokenizer.from_file(str(path))
+        self._tok.encode_special_tokens = True
+        self.cls_token_id = self._id("[CLS]")
+        self.sep_token_id = self._id("[SEP]")
+        self.mask_token_id = self._id("[MASK]")
+        self.pad_token_id = self._id("[PAD]")
+
+    def _id(self, token: str) -> int:
+        found = self._tok.token_to_id(token)
+        if found is None:
+            raise ValueError(f"the decider tokenizer has no {token} token")
+        return int(found)
+
+    def encode(self, text: str, **_: Any) -> list[int]:
+        return list(self._tok.encode(text, add_special_tokens=False).ids)
+
+
 class NanoOnnx(_Base):
     """ONNX Runtime backend over the published 8-bit weight-only build
     (``manjunathshiva/opendecider-nano-ONNX``, ``onnx/model_q8.onnx``, 570 MB), CPU provider,
@@ -236,12 +260,11 @@ class NanoOnnx(_Base):
     def __init__(self, path: str | Path, onnx_file: str | Path, threads: int | None = None) -> None:
         import numpy as np
         import onnxruntime as ort
-        from transformers import AutoTokenizer
 
         path = Path(path)
         meta = json.loads((path / "opendecider.json").read_text(encoding="utf-8"))
         self._np = np
-        self.tok = AutoTokenizer.from_pretrained(path)
+        self.tok = _LightTokenizer(path / "tokenizer.json")
         opts = ort.SessionOptions()
         opts.intra_op_num_threads = threads or physical_cores()
         opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
@@ -263,13 +286,13 @@ class NanoOnnx(_Base):
         ]
 
 
-def _snapshot(name: str) -> Path:
+def _snapshot(name: str, files: Sequence[str] = _FILES) -> Path:
     path = Path(name)
     if path.is_dir():
         return path
     from huggingface_hub import snapshot_download
 
-    return Path(snapshot_download(name, allow_patterns=list(_FILES)))
+    return Path(snapshot_download(name, allow_patterns=list(files)))
 
 
 def load_nano(
@@ -287,21 +310,23 @@ def load_nano(
     if backend not in ("torch", "onnx"):
         raise ValueError(f"decider backend must be 'torch' or 'onnx', got {backend!r}")
     try:
-        import safetensors  # noqa: F401
-        import torch
-        import transformers  # noqa: F401
-
         if backend == "onnx":
             import onnxruntime  # noqa: F401
+            import tokenizers  # noqa: F401
+        else:
+            import safetensors  # noqa: F401
+            import torch
+            import transformers  # noqa: F401
     except ImportError as exc:
         from memspine.exceptions import MissingServiceError
 
         raise MissingServiceError("opendecider decider", extra="decider") from exc
-    path = _snapshot(name)
     if backend == "onnx":
+        path = _snapshot(name, ("opendecider.json", "tokenizer.json"))
         from huggingface_hub import hf_hub_download
 
         return NanoOnnx(path, hf_hub_download(ONNX_REPO, _ONNX_FILE), threads)
+    path = _snapshot(name)
     dev = device
     if device == "auto":
         dev = "cuda" if torch.cuda.is_available() else "cpu"

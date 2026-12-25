@@ -117,14 +117,19 @@ class ClaimTarget(_Candidate):
     record before the candidate is compiled. ``supersede``: the candidate's claim replaces the
     target (an explicit correction by the same sender); ``close``: the candidate is the target
     with a lifecycle ``outcome`` (an explicit cancellation of a commitment); ``end``: the
-    candidate is an event that ended the target, which was true until then (RM-167, a move).
+    candidate is an event that ended the target, which was true until then (RM-167, a move);
+    ``history``: the candidate is older than the target, which stays current; ``contest``: the
+    words do not say which holds, so both stay and are flagged (ADR-103).
 
     The target is one stored record (``record_id``), or a claim of the same window that is not
     stored yet (``window_write_id``, its envelope's write id, bound when it is deposited)."""
 
-    action: Literal["supersede", "close", "end"]
+    action: Literal["supersede", "close", "end", "history", "contest"]
     record_id: str | None = Field(default=None, min_length=1)
     window_write_id: str | None = Field(default=None, min_length=1)
+    #: who decided a change (ADR-101): ``rules``, ``default`` (nobody was sure) or a model id
+    decided_by: str = "rules"
+    confidence: float | None = None
 
     @model_validator(mode="after")
     def _one_target(self) -> ClaimTarget:
@@ -709,6 +714,7 @@ def mine_grounded_facts(record: MemoryRecord, scope: OwnerScope) -> FactStageRes
         DATED_ATTRIBUTES,
         split_stated_date,
     )
+    from memspine.derive.knowledge.claim_change import NOT_A_PLACE
 
     source_id = record.record_id
     source_version = record.version
@@ -781,6 +787,8 @@ def mine_grounded_facts(record: MemoryRecord, scope: OwnerScope) -> FactStageRes
                     value=mined.value,
                 )
             )
+            continue
+        if mined.attribute == "home" and mined.value.casefold() in NOT_A_PLACE:
             continue
         value, phrase = mined.value, None
         if mined.attribute in DATED_ATTRIBUTES:

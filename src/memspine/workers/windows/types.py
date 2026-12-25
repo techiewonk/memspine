@@ -83,6 +83,9 @@ GetRecord = Callable[[str], Awaitable[MemoryRecord | None]]
 #: ``(namespace, record_id)``: tag a live record ``disputed`` through a normal tag-update event;
 #: True when the tag was added (FU-GAPS).
 MarkDisputedFn = Callable[[str, str], Awaitable[bool]]
+#: ADR-103: (earlier sentence, later sentence) -> (replaced, confidence, model id), or None
+#: when no model is configured or it is not sure
+DecideChangeFn = Callable[[str, str], Awaitable[tuple[bool, float, str] | None]]
 
 
 #: ``(namespace, window_id) -> removed``: remove the derived records (facts, summaries) one window

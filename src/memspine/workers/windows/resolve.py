@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from datetime import datetime
 from typing import Any
 
 from memspine.config import constants
 from memspine.derive.information.check import role_filter
+from memspine.observability import tap
 from memspine.schemas.durable.common import OwnerScope
+from memspine.schemas.durable.semantic import SemanticEnvelope
 from memspine.store.records import MemoryRecord, RecordStatus
 from memspine.workers.windows.sources import _evidence_sources
 from memspine.workers.windows.state import WindowState
@@ -91,6 +94,145 @@ class ResolvePart(WindowState):
         return result.model_copy(
             update={"facts": tuple(facts), "unresolved": (*result.unresolved, *unresolved)}
         )
+
+    async def _resolve_changes(
+        self,
+        ns: str,
+        record: MemoryRecord,
+        scope: OwnerScope,
+        result: Any,
+        window: Sequence[SemanticEnvelope],
+        targets: Mapping[str, Any],
+    ) -> Any:
+        """ADR-103: say what a new home or job of ``record`` means for the ones already known.
+        Rules decide first; ``decide_change`` (a local model) is asked only when they cannot.
+        Without a sure answer both facts stay and are flagged. ``window`` holds the claims of
+        this window's earlier turns and ``targets`` what those already ended."""
+        from memspine.derive.information.extract.discourse_rules import left_for_fact, move_event
+        from memspine.derive.information.extract.non_generative_facts import (
+            ClaimTarget,
+            assertion_owner,
+        )
+        from memspine.derive.knowledge import claim_change as change
+
+        facts = list(result.facts)
+        leaving = result.extraction_assessment == "no_supported_rule" or bool(facts)
+        leaving = leaving and change.left_for(record.content) is not None
+        if self._list_claims is None or not (
+            leaving or any(fact.predicate in change.CHANGEABLE for fact in facts)
+        ):
+            return result
+        owner = assertion_owner(record)
+        closed = {t.record_id or t.window_write_id for t in targets.values() if t.action == "end"}
+        closed |= {write_id for write_id, t in targets.items() if t.action == "history"}
+
+        def current(env: SemanticEnvelope) -> bool:
+            return (
+                env.registry is not None
+                and env.registry.predicate in change.CHANGEABLE
+                and env.status == "active"
+                and env.assessment.modality == "asserted"
+                and not env.assessment.negated
+                and env.provenance.principal == owner
+                and env.subject is not None
+                and env.object is not None
+            )
+
+        known: list[tuple[dict[str, str], SemanticEnvelope]] = []
+        for claim in await self._list_claims(ns):
+            try:
+                env = SemanticEnvelope.model_validate(claim.fingerprint.envelope)
+            except ValueError:
+                continue
+            if claim.record_id not in closed and current(env):
+                known.append(({"record_id": claim.record_id}, env))
+        known += [
+            ({"window_write_id": env.write_id}, env)
+            for env in window
+            if env.write_id not in closed and current(env)
+        ]
+        if owner is not None and leaving:
+            extra = left_for_fact(record, scope, owner, [env for _, env in known])
+            if extra is not None and not any(
+                f.predicate == extra.predicate and f.object.casefold() == extra.object.casefold()
+                for f in facts
+            ):
+                facts.append(extra)
+        sources: dict[str, MemoryRecord | None] = {record.record_id: record}
+        for _, env in known:
+            for item in env.evidence:
+                if item.turn is not None and item.turn.source_id not in sources:
+                    sources[item.turn.source_id] = await self._get(item.turn.source_id)
+
+        def said(source_id: str) -> datetime | None:
+            source = sources.get(source_id)
+            return (source.source_at or source.valid_from) if source is not None else None
+
+        now = said(record.record_id)
+        for index, fact in enumerate(list(facts)):
+            if (
+                fact.predicate not in change.CHANGEABLE
+                or fact.modality != "asserted"
+                or fact.polarity != "positive"
+                or fact.assertion_owner != owner
+                or fact.target is not None
+                or now is None
+                or fact.evidence.span is None
+                # ADR-099: "from X to Y" names the home it ends; no other one is touched
+                or any(f.predicate == "move_origin" and f.evidence == fact.evidence for f in facts)
+            ):
+                continue
+            quote = fact.evidence.span.quote or record.content
+            new = change.Stated(fact.object, quote, now, fact.event_start)
+            rivals: dict[str, tuple[dict[str, str], change.Stated]] = {}
+            again = False
+            for ref, env in known:
+                assert env.registry is not None and env.subject is not None
+                if (
+                    env.registry.predicate != fact.predicate
+                    or env.subject.surface.casefold() != fact.subject.casefold()
+                ):
+                    continue
+                stated = change.stated_of(env, said)
+                if stated is None:
+                    continue
+                if stated.value.casefold() == fact.object.casefold():
+                    again = True
+                    continue
+                rivals.setdefault(stated.value.casefold(), (ref, stated))
+            if not rivals:
+                continue
+            outcomes = {key: change.judge(new, stated) for key, (_, stated) in rivals.items()}
+            named = [k for k, (_, s) in rivals.items() if change.leaves(quote, s.value)]
+            if len(named) == 1 and outcomes[named[0]] == "replaces":
+                outcomes = {named[0]: "replaces"}
+            outcome = change.only(list(outcomes.values()))
+            if again and outcome == "unclear":
+                continue  # a restatement of a known home says nothing about the other one
+            ref, stated = rivals[next(iter(outcomes))]
+            by, confidence = "rules", None
+            if outcome == "unclear":
+                by = "default"
+                if len(rivals) == 1 and self._decide_change is not None:
+                    first, last = sorted((stated, new), key=lambda s: s.said_at)
+                    answer = await self._decide_change(first.sentence, last.sentence)
+                    if answer is not None:
+                        replaced, confidence, by = answer
+                        outcome = (
+                            "both" if not replaced else "replaces" if last is new else "history"
+                        )
+            self._counts[f"claim_change_{outcome}"] += 1
+            tap.event("write.claim_change", outcome=outcome, by=by, confidence=confidence, ns=ns)
+            if outcome == "both":
+                continue
+            action: Any = {"replaces": "end", "history": "history", "unclear": "contest"}[outcome]
+            target = ClaimTarget(action=action, decided_by=by, confidence=confidence, **ref)
+            if action == "end" and again and fact.predicate == "resides_in":
+                # the known home keeps its own record, so the move itself ends the old one
+                facts.append(move_event(fact).model_copy(update={"target": target}))
+            else:
+                facts[index] = fact.model_copy(update={"target": target})
+        return result.model_copy(update={"facts": tuple(facts)})
 
     async def _resolve_pending(
         self, ns: str, record: MemoryRecord, result: Any

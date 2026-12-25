@@ -115,12 +115,35 @@ class ModelsPart(EngineState):
             self._decider_cache = cached
         return cached[1]
 
+    def set_change_decider(self, decider: Decider | None) -> None:
+        """ADR-103: use ``decider`` for ``model.decider.change`` (tests, or a shared instance).
+        None: build from the config."""
+        self._change_decider_override = decider
+
+    def _change_decider(self) -> tuple[Decider, float] | None:
+        """The ``model.decider.change`` decider and its confidence floor; None = no model."""
+        slot = self._config().model.decider.change
+        override = getattr(self, "_change_decider_override", None)
+        if override is not None:
+            return override, 0.6 if slot is None else slot.min_confidence
+        if slot is None:
+            return None
+        key = (slot.provider, tuple(sorted(slot.settings.items())), slot.workers)
+        cached = getattr(self, "_change_decider_cache", None)
+        if cached is None or cached[0] != key:
+            if cached is not None:
+                self.__dict__.setdefault("_retired_deciders", []).append(cached[1])
+            cached = (key, build_read_decider(slot, registry=self._registry()))
+            self._change_decider_cache = cached
+        return cached[1], slot.min_confidence
+
     async def _release_deciders(self) -> None:
         """Release the decider weight leases this Engine holds (other Engines keep theirs)."""
         held = list(self.__dict__.pop("_retired_deciders", []))
-        cached = self.__dict__.pop("_decider_cache", None)
-        if cached is not None:
-            held.append(cached[1])
+        for name in ("_decider_cache", "_change_decider_cache"):
+            cached = self.__dict__.pop(name, None)
+            if cached is not None:
+                held.append(cached[1])
         for decider in held:
             release = getattr(decider, "aclose", None)
             if callable(release):

@@ -192,7 +192,7 @@ def fake_stack(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[tuple[Any, ...
 
     monkeypatch.setattr(nano, "NanoModel", FakeTorchModel)
     monkeypatch.setattr(nano, "NanoOnnx", FakeOnnxModel)
-    monkeypatch.setattr(nano, "_snapshot", lambda name: f"/snap/{name}")
+    monkeypatch.setattr(nano, "_snapshot", lambda name, *_files: f"/snap/{name}")
     return built
 
 
@@ -201,7 +201,11 @@ def test_torch_backend_receives_dtype_threads_and_device(fake_stack: dict[str, l
     assert fake_stack["torch"] == [("/snap/m", "cpu", "bfloat16", 4)] and not fake_stack["onnx"]
 
 
-def test_onnx_backend_downloads_the_published_graph(fake_stack: dict[str, list]) -> None:
+def test_onnx_backend_downloads_the_published_graph(
+    fake_stack: dict[str, list], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for mod in ("torch", "transformers", "safetensors"):  # it needs none of them (ADR-103)
+        monkeypatch.setitem(sys.modules, mod, None)
     nano.load_nano("m", "cpu", "float32", backend="onnx", threads=2)
     assert fake_stack["onnx"] == [("/snap/m", "/x/onnx/model_q8.onnx", 2)]
     assert fake_stack["hub"] == [(nano.ONNX_REPO, "onnx/model_q8.onnx")] and not fake_stack["torch"]

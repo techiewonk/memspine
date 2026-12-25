@@ -256,6 +256,7 @@ def audit_effective_config(
         "model.extraction.sensitivity": None,
         "model.decider.route": None,
         "model.decider.read": None,
+        "model.decider.change": None,
         "model.vision": None,
         "model.placement.tiers": False,
         "model.placement.catalogue": [],

@@ -93,6 +93,7 @@ def onnx_requirements(config: MemspineConfig) -> list[WeightRequirement]:
         ("model.extraction.sensitivity", "extraction", extraction.sensitivity),
         ("model.decider.route", "decider", decider.route),
         ("model.decider.read", "decider", decider.read),
+        ("model.decider.change", "decider", decider.change),
     )
     for path, category, slot in others:
         if slot is not None and slot.provider == "onnx":

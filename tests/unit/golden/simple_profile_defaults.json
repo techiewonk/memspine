@@ -58,6 +58,7 @@
     },
     "model": {
       "decider": {
+        "change": null,
         "read": null,
         "route": null
       },

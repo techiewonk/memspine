@@ -15,12 +15,13 @@ from memspine.providers.contexts import DeciderBuildContext
 from memspine.providers.registry import DECIDERS, get_registry, validate_settings
 
 if TYPE_CHECKING:
-    from memspine.config.schema.model import DeciderReadSlot
+    from memspine.config.schema.model import DeciderReadSlot, DeciderSlot
     from memspine.config.schema.root import MemspineConfig
     from memspine.services.decider.base import DecisionProvider
     from memspine.services.decider.decider import Decider
 
 __all__ = [
+    "CHANGE_DECIDER_PROVIDERS",
     "READ_DECIDER_PROVIDERS",
     "ROUTE_DECIDER_PROVIDERS",
     "build_decider",
@@ -35,6 +36,8 @@ __all__ = [
 #: (JEPA-style, YOLO-style) register as providers and join these sets.
 ROUTE_DECIDER_PROVIDERS: frozenset[str] = frozenset({"gliner2"})
 READ_DECIDER_PROVIDERS: frozenset[str] = frozenset({"heuristic", "opendecider"})
+#: ADR-103: the rules have already failed when this one is asked, so no ``heuristic`` here.
+CHANGE_DECIDER_PROVIDERS: frozenset[str] = frozenset({"opendecider"})
 
 #: ``model.decider.read.min_confidence`` default (used when no read slot is configured, e.g.
 #: a decider injected with ``Engine.set_decider``).
@@ -68,8 +71,8 @@ def read_decider_min_confidence(config: MemspineConfig) -> float:
     return _DEFAULT_MIN_CONFIDENCE if slot is None else slot.min_confidence
 
 
-def build_read_decider(slot: DeciderReadSlot | None, *, registry: Any = None) -> Decider:
-    """``model.decider.read`` -> the I28 task decider (lazy; the model loads on first use).
+def build_read_decider(slot: DeciderSlot | None, *, registry: Any = None) -> Decider:
+    """``model.decider.read`` or ``.change`` -> the I28 task decider (lazy; the model loads on first use).
     None or ``heuristic`` is the heuristic decider. OpenDecider load options come from the
     slot's ``settings``; ``workers`` is the slot's typed key."""
     if slot is None or slot.provider == "heuristic":

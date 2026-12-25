@@ -20,7 +20,7 @@ from memspine.core import trace_sink
 from memspine.core.evidence import EvidenceSignal
 from memspine.core.policies.base import BindablePolicy, PolicyOptions
 from memspine.observability import tap
-from memspine.store.records import MemoryRecord
+from memspine.store.records import MemoryRecord, RecordStatus
 
 __all__ = [
     "AssembledContext",
@@ -359,6 +359,13 @@ def truncated_copy(
     return record.model_copy(update={"content": excerpt}), manifest
 
 
+def _rival_key(record: MemoryRecord) -> tuple[str, str] | None:
+    """``(person, predicate)`` of a current home or job fact."""
+    from memspine.trust.claim_disputes import claim_key  # lazy: no import cycle
+
+    return claim_key(record) if record.status is RecordStatus.ACTIVATED else None
+
+
 def _is_persona(record: MemoryRecord) -> bool:
     return record.source.channel == "persona"
 
@@ -417,7 +424,21 @@ class AssemblyPolicy(BindablePolicy):
         I30: with ``raw_scores`` the floor is judged on the raw reranker scores of the
         records that have one (assumes non-negative scores, e.g. probabilities); records
         without a raw score are kept.
+        ADR-103: a person's other current home or job stays with the one that is kept, so a
+        score never decides which of the two is true.
         """
+        kept = self._above_floor(scored, raw_scores)
+        if len(kept) == len(scored):
+            return kept
+        ids = {r.record_id for r, _ in kept}
+        keys = {key for r, _ in kept if (key := _rival_key(r)) is not None}
+        return [(r, s) for r, s in scored if r.record_id in ids or _rival_key(r) in keys]
+
+    def _above_floor(
+        self,
+        scored: list[tuple[MemoryRecord, float]],
+        raw_scores: Mapping[str, float] | None,
+    ) -> list[tuple[MemoryRecord, float]]:
         floor = self._opts().relative_floor
         if raw_scores and floor > 0.0:
             have = [

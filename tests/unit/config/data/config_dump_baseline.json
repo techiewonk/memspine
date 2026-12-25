@@ -105,6 +105,7 @@
   "memories": {},
   "model": {
    "decider": {
+    "change": null,
     "read": null,
     "route": null
    },
@@ -714,7 +715,7 @@
    "window_topic_k": 2.0
   }
  },
- "json_schema_sha256": "0f0b3ff7737c13293c02389c8e7106170197da1e5fb051b7ef5e53dc2fdb83f8",
+ "json_schema_sha256": "81fb0731b206397f98cb293ad8f0ca239ba1b9e0c588dd760ab2700284e5d304",
  "preset:chat_roles": {
   "audit": {
    "actions": false,
@@ -842,6 +843,7 @@
   },
   "model": {
    "decider": {
+    "change": null,
     "read": null,
     "route": null
    },
@@ -1592,6 +1594,7 @@
   },
   "model": {
    "decider": {
+    "change": null,
     "read": null,
     "route": null
    },
@@ -2342,6 +2345,7 @@
   },
   "model": {
    "decider": {
+    "change": null,
     "read": null,
     "route": null
    },
@@ -3092,6 +3096,7 @@
   },
   "model": {
    "decider": {
+    "change": null,
     "read": null,
     "route": null
    },
@@ -3842,6 +3847,7 @@
   },
   "model": {
    "decider": {
+    "change": null,
     "read": null,
     "route": null
    },
@@ -4592,6 +4598,7 @@
   },
   "model": {
    "decider": {
+    "change": null,
     "read": null,
     "route": null
    },
@@ -5342,6 +5349,7 @@
   },
   "model": {
    "decider": {
+    "change": null,
     "read": null,
     "route": null
    },
@@ -6104,6 +6112,7 @@
   },
   "model": {
    "decider": {
+    "change": null,
     "read": null,
     "route": null
    },
@@ -6862,6 +6871,7 @@
   },
   "model": {
    "decider": {
+    "change": null,
     "read": null,
     "route": null
    },
@@ -7612,6 +7622,7 @@
   },
   "model": {
    "decider": {
+    "change": null,
     "read": null,
     "route": null
    },
@@ -8362,6 +8373,7 @@
   },
   "model": {
    "decider": {
+    "change": null,
     "read": null,
     "route": null
    },
@@ -9112,6 +9124,7 @@
   },
   "model": {
    "decider": {
+    "change": null,
     "read": null,
     "route": null
    },
@@ -9862,6 +9875,7 @@
   },
   "model": {
    "decider": {
+    "change": null,
     "read": null,
     "route": null
    },
@@ -10612,6 +10626,7 @@
   },
   "model": {
    "decider": {
+    "change": null,
     "read": null,
     "route": null
    },
@@ -11362,6 +11377,7 @@
   },
   "model": {
    "decider": {
+    "change": null,
     "read": null,
     "route": null
    },
@@ -12112,6 +12128,7 @@
   },
   "model": {
    "decider": {
+    "change": null,
     "read": null,
     "route": null
    },
@@ -12869,6 +12886,7 @@
   },
   "model": {
    "decider": {
+    "change": null,
     "read": null,
     "route": null
    },
@@ -13625,6 +13643,7 @@
   },
   "model": {
    "decider": {
+    "change": null,
     "read": null,
     "route": null
    },
@@ -14371,6 +14390,7 @@
   },
   "model": {
    "decider": {
+    "change": null,
     "read": null,
     "route": null
    },
@@ -15106,6 +15126,7 @@
   },
   "model": {
    "decider": {
+    "change": null,
     "read": null,
     "route": null
    },
@@ -15864,6 +15885,7 @@
   },
   "model": {
    "decider": {
+    "change": null,
     "read": null,
     "route": null
    },
@@ -16618,6 +16640,7 @@
   },
   "model": {
    "decider": {
+    "change": null,
     "read": null,
     "route": null
    },
@@ -17389,6 +17412,7 @@
   },
   "model": {
    "decider": {
+    "change": null,
     "read": null,
     "route": null
    },
@@ -18139,6 +18163,7 @@
   },
   "model": {
    "decider": {
+    "change": null,
     "read": null,
     "route": null
    },
@@ -18890,6 +18915,7 @@
   },
   "model": {
    "decider": {
+    "change": null,
     "read": null,
     "route": null
    },
@@ -19653,6 +19679,7 @@
   },
   "model": {
    "decider": {
+    "change": null,
     "read": null,
     "route": null
    },
@@ -20408,6 +20435,7 @@
   },
   "model": {
    "decider": {
+    "change": null,
     "read": null,
     "route": null
    },

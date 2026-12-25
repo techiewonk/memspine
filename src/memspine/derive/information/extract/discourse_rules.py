@@ -45,6 +45,7 @@ from memspine.derive.information.extract.non_generative_facts import (
     UnresolvedReason,
 )
 from memspine.derive.information.extract.stated_dates import phrase_ref, split_stated_date
+from memspine.derive.knowledge.claim_change import left_for
 from memspine.schemas.durable.common import OwnerScope
 from memspine.schemas.durable.evidence import Evidence, Span, TurnRef
 from memspine.schemas.durable.semantic import RoleBinding, SemanticEnvelope
@@ -56,7 +57,9 @@ __all__ = [
     "RULES_REVISION",
     "Mined",
     "document_rules",
+    "left_for_fact",
     "message_rules",
+    "move_event",
     "pending_changes",
     "reply_move_origin",
     "resolve_move",
@@ -881,6 +884,41 @@ def resolve_move(
                 )
             )
     return out, unresolved
+
+
+def left_for_fact(
+    record: MemoryRecord, scope: OwnerScope, owner: str, claims: Sequence[SemanticEnvelope]
+) -> GroundedFactCandidate | None:
+    """ "I left X for Y": Y is a home or a job, whichever X is among the sender's ``claims``."""
+    match = left_for(record.content)
+    if match is None or not asserted_match(record.content, match):
+        return None
+    span = _span(record, match)
+    kinds = {
+        str(env.registry.predicate)
+        for env in claims
+        if env.registry is not None
+        and env.object is not None
+        and env.object.surface.casefold() == match["old"].casefold()
+    }
+    if span is None or len(kinds) != 1:
+        return None
+    [predicate] = kinds
+    return _fact(
+        record,
+        scope,
+        owner,
+        span,
+        predicate=predicate,
+        obj=match["new"],
+        object_entity_type="organisation" if predicate == "employed_by" else "place",
+    )
+
+
+def move_event(fact: GroundedFactCandidate) -> GroundedFactCandidate:
+    """The move that made ``fact`` the home, for a home that was already known: the event ends
+    the old home, so erasing the message that told of the move restores it."""
+    return fact.model_copy(update={"predicate": "move_destination", "target": None})
 
 
 def resolve_pending(

@@ -134,6 +134,7 @@ FLAG_EVIDENCE: dict[str, dict[str, str]] = {
 _PROFILE_SETTINGS: tuple[tuple[str, type[BaseModel]], ...] = (
     ("model.extraction.*.settings.", schema.GlinerSettings),
     ("model.decider.read.settings.", schema.OpenDeciderSettings),
+    ("model.decider.change.settings.", schema.OpenDeciderSettings),
 )
 
 

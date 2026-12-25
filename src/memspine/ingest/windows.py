@@ -265,11 +265,34 @@ def _build_windows(eng: Any, config: MemspineConfig) -> WindowPipeline | None:
         non_generative_extractor=configured_fact_extractor,
         remove_derived=_remove_window_derived(eng),
         list_claims=_live_claims(eng) if rule_only else None,
+        decide_change=_decide_change(eng),
         resolver=getattr(eng, "_entity_resolve_stage", None),
         resolver_enabled=config.write.resolver,
         list_resolver_claims=_resolver_claims(eng),
         list_namespaces=storage.list_namespaces,
     )
+
+
+def _decide_change(eng: Any) -> Any:
+    """ADR-103: ask the ``model.decider.change`` model whether the later sentence replaces the
+    earlier one. None without a model, below its confidence floor or after a failure: the two
+    facts then stay and are flagged. The sentences are never logged."""
+
+    async def decide(earlier: str, later: str) -> tuple[bool, float, str] | None:
+        configured = eng._change_decider()
+        if configured is None:
+            return None
+        decider, floor = configured
+        try:
+            decision = await decider.decide("replaces", earlier, later)
+        except Exception as exc:
+            _log.warning("write.claim_change.decider_failed", error=type(exc).__name__)
+            return None
+        if decision.confidence is None or decision.confidence < floor:
+            return None
+        return decision.label == "replaces", decision.confidence, decision.adapter
+
+    return decide
 
 
 def _live_claims(eng: Any) -> Any:

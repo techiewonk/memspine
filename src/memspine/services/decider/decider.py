@@ -17,8 +17,8 @@ their confidence threshold or fails. It never receives gold labels or benchmark 
 only the question, and the answer or the retrieved text where the task needs it.
 
 Inference is memspine's own port of the OpenDecider-nano forward pass (:mod:`memspine.clients.weights.opendecider`,
-Apache-2.0, see NOTICE); the ``opendecider`` package is not used. Dependencies are the ones the
-``[decider]`` extra names: torch, transformers, safetensors and huggingface_hub.
+Apache-2.0, see NOTICE); the ``opendecider`` package is not used. The torch backend needs the
+``[decider]`` extra; the ``onnx`` backend only onnxruntime, tokenizers and huggingface_hub.
 """
 
 from __future__ import annotations
@@ -195,6 +195,14 @@ TASKS: dict[str, TaskSpec] = {
         "ungrounded",
         "question_context",
     ),
+    # ADR-103: question = the earlier sentence, context = the later one
+    "replaces": TaskSpec(
+        "Did the person stop living or working at the earlier place, so that the later message "
+        "replaces the earlier one?",
+        "replaces",
+        "both",
+        "earlier_later",
+    ),
     "abstention": TaskSpec(
         "Can the question be answered from the context?",
         "answerable",
@@ -217,6 +225,8 @@ def _state(spec: TaskSpec, question: str, context: str | None) -> str:
     ctx = (context or "").strip()[:_MAX_STATE_CHARS]
     if spec.layout == "question" or not ctx:
         return f"Question: {question.strip()}"
+    if spec.layout == "earlier_later":
+        return f"Earlier message: {question.strip()}\nLater message: {ctx}"
     if spec.layout == "question_answer":
         return f"Question: {question.strip()}\nAnswer: {ctx}"
     if spec.layout == "message_memories":

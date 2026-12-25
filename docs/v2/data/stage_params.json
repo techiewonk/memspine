@@ -22,7 +22,18 @@
   "A2": {
    "name": "Intake gateway (`write.intake_v2`)",
    "file_function": "`ingest/gateway.py write_messages` → `IntakeGateway.submit`, `ingest/intake.py validate_envelope`, `IntakeBook.accept`, `write_id`",
-   "keys": [],
+   "keys": [
+    {
+     "key": "model.decider.change",
+     "default": null,
+     "type": "DeciderChangeSlot | None",
+     "description": "ADR-103: who decides whether a new home or job replaces the known one when the words do not say (\"I live in Y\"). `null` = no model: both facts stay, tagged `disputed`. A slot `{provider, min_confidence, workers, settings}`; provider `opendecider`, same strict `settings` as `model.decider.read`; `backend: onnx` needs no torch (about 600 MB download, 0.5 s a question on a CPU). An answer below `min_confidence` (default `0.6`), or any failure, is not used. Asked in the background window worker. `Engine.set_change_decider(obj)` injects one.",
+     "effect": "Who decides whether a new home or job replaces the known one when the words do not say (\"I live in Y\").",
+     "rebuild": false,
+     "rebuild_scope": "",
+     "screen_ids": []
+    }
+   ],
    "prompts": [],
    "models": []
   },
@@ -8924,5 +8935,5 @@
   "workers.temporal": "no read site matched an inventory stage"
  },
  "unattributed_count": 132,
- "schema_key_count": 590
+ "schema_key_count": 591
 }

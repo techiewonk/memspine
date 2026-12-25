@@ -101,8 +101,24 @@ class DepositPart(WindowState):
             if target is not None:
                 prior = target.record_id or deposited.get(target.window_write_id)
                 if prior is not None:
-                    change = {"ends" if target.action == "end" else "supersedes": prior}
+                    door = {"end": "ends", "history": "ended_by", "contest": "contests"}
+                    change = {door.get(target.action, "supersedes"): prior}
             stored_envelope = envelope
+            if target is not None and target.action in ("end", "history", "contest"):
+                # ADR-101: every choice is kept with the option taken and who chose it
+                envelope = envelope.model_copy(
+                    update={
+                        "extras": {
+                            **envelope.extras,
+                            "claim_change": {
+                                "action": target.action,
+                                "decided_by": target.decided_by,
+                                "confidence": target.confidence,
+                            },
+                        }
+                    }
+                )
+                stored_envelope = envelope
             if (
                 self._resolver_enabled
                 and self._outbox is None

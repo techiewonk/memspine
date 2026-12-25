@@ -354,6 +354,8 @@ class BackgroundPart(EngineState):
         envelope: dict[str, Any] | None = None,
         supersedes: str | None = None,
         ends: str | None = None,
+        ended_by: str | None = None,
+        contests: str | None = None,
     ) -> MemoryRecord | None:
         return await derive_integrate._deposit_mined_fact(
             self,
@@ -376,6 +378,8 @@ class BackgroundPart(EngineState):
             envelope=envelope,
             supersedes=supersedes,
             ends=ends,
+            ended_by=ended_by,
+            contests=contests,
         )
 
     async def _auto_watch(

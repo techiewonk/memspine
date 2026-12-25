@@ -30,6 +30,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "CONSUMER_FIELDS",
+    "DeciderChangeSlot",
     "DeciderConsumer",
     "DeciderReadSlot",
     "DeciderSlot",
@@ -332,7 +333,7 @@ class RerankConfig(ConfigModel):
 # ----------------------------------------------------------------------------- extraction
 
 ExtractionConsumer = Literal["semantic", "prepass", "topic", "sensitivity"]
-DeciderConsumer = Literal["route", "read"]
+DeciderConsumer = Literal["route", "read", "change"]
 GlinerConsumer = Literal["semantic", "prepass", "topic", "sensitivity", "route", "read"]
 
 #: The GLiNER task each consumer needs (plan section 2).
@@ -343,6 +344,7 @@ REQUIRED_TASK: dict[str, GlinerTask] = {
     "topic": "classification",
     "route": "classification",
     "read": "classification",
+    "change": "classification",
 }
 
 #: RM-99 / RM-106 / ADR-080 decision 12: these consumers are offline only.
@@ -439,20 +441,29 @@ class DeciderReadSlot(DeciderSlot):
         return self
 
 
+class DeciderChangeSlot(DeciderSlot):
+    """``model.decider.change`` (ADR-103): does a new home or job replace the known one, when
+    the words do not say? Asked in the background window worker, never on a read."""
+
+    #: A less sure answer is not used: both facts stay and are flagged ``disputed``.
+    min_confidence: float = Field(default=0.6, ge=0.5, le=1.0)
+
+
 class DeciderSlots(ConfigModel):
-    """``model.decider``: ``route`` absent = no decision router; ``read`` absent = the
+    """``model.decider``: ``change`` absent = rules only, unclear facts are flagged; ``route`` absent = no decision router; ``read`` absent = the
     heuristic rules (today's default)."""
 
     model_config = ConfigDict(extra="forbid")
 
     route: DeciderSlot | None = None
     read: DeciderReadSlot | None = None
+    change: DeciderChangeSlot | None = None
 
     @model_validator(mode="after")
     def _workers_need_a_thread_pool(self) -> DeciderSlots:
         """RM-118: ``workers`` sizes the OpenDecider thread pool. A ``gliner2`` decider has none:
         it runs on the shared GLiNER pool, so a non-default value would be silently ignored."""
-        for consumer in ("route", "read"):
+        for consumer in ("route", "read", "change"):
             slot: DeciderSlot | None = getattr(self, consumer)
             if slot is not None and slot.provider == "gliner2" and slot.workers != 1:
                 raise ConfigError(

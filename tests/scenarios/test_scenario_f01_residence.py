@@ -45,11 +45,17 @@ async def test_f1_residence_history_known_time_replay_and_erasure(
         [move_src] = await send(eng, [msg("f1-2", "Asha", MOVE, "2026-10-01T10:00:00+05:30")])
         await settle(eng)
 
-        found = await claims(eng)
-        porto, lisbon = by_predicate(found, "resides_in")
+        # ADR-103: "I moved to Lisbon" makes Porto history
+        [lisbon] = by_predicate(await claims(eng), "resides_in")
+        [porto] = [
+            c
+            for c in by_predicate(await claims(eng, superseded=True), "resides_in")
+            if c.record_id != lisbon.record_id
+        ]
         # Claims: asserted, active, no outcome; the sender is subject and assertion owner
         for claim, src, quote in ((porto, porto_src, PORTO), (lisbon, move_src, MOVE)):
-            assert (claim.modality, claim.status, claim.outcome) == ("asserted", "active", "none")
+            status = "active" if claim is lisbon else "superseded"
+            assert (claim.modality, claim.status, claim.outcome) == ("asserted", status, "none")
             assert claim.subject == claim.principal == "Asha" and claim.producer == "rules"
             assert claim.sources == (src.record_id,)
             assert claim.evidence == ((src.record_id, 0, len(quote), quote),)
@@ -71,15 +77,13 @@ async def test_f1_residence_history_known_time_replay_and_erasure(
         for claim in (porto, lisbon):
             mine = edges_of(graph, claim.record_id)
             assert {e.rel for e in mine} >= {"role:subject", "role:object", "resides_in"}
-            assert {(e.claim_state, e.modality, e.polarity, e.tentative) for e in mine} == {
-                ("current", "asserted", "positive", False)
+            assert {(e.modality, e.polarity, e.tentative) for e in mine} == {
+                ("asserted", "positive", False)
             }
+            assert ("current" in {e.claim_state for e in mine}) is (claim is lisbon)
 
-        # Reads: both homes now; known-time (before the move was recorded) and as-of
-        assert sorted(await semantic_hits(eng, QUERY)) == [
-            "Asha resides_in Lisbon",
-            "Asha resides_in Porto",
-        ]
+        # Reads: the new home now; known-time (before the move was recorded) and as-of
+        assert await semantic_hits(eng, QUERY) == ["Asha resides_in Lisbon"]
         assert await semantic_hits(eng, QUERY, recorded_before=cut) == ["Asha resides_in Porto"]
         assert await read_claims(eng, QUERY, recorded_before=cut) == ["Asha resides_in Porto"]
         # The move happened in September though it was said in October (ADR-102)
