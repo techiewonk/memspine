@@ -14,19 +14,9 @@ from dataclasses import dataclass
 
 from memspine.schemas.public.receipt import Readiness
 from memspine.schemas.steps.shared import IntentStatus
+from memspine.store.layers import LAYER_OF_EFFECT, LAYERS_OF_CAPABILITY
 
-__all__ = ["LAYER_OF_CAPABILITY", "DerivationIntent"]
-
-#: capability (receipt readiness) -> the ladder layers it covers. ``raw_search`` is the raw turn (L0);
-#: ``facts`` the mined facts (L1); ``graph`` the entity edges (L2); ``summaries`` the episode
-#: fragments and summaries (L3); ``profile`` the profile strata (L4, L5).
-LAYER_OF_CAPABILITY: Mapping[str, tuple[str, ...]] = {
-    "raw_search": ("L0",),
-    "facts": ("L1",),
-    "graph": ("L2",),
-    "summaries": ("L3",),
-    "profile": ("L4", "L5"),
-}
+__all__ = ["DerivationIntent"]
 
 _STATE = {"ready": "done", "pending": "pending", "failed": "failed", "unavailable": "skipped"}
 
@@ -44,7 +34,7 @@ class DerivationIntent:
 
     def status(self) -> IntentStatus:
         layers: dict[str, str] = {}
-        for cap, names in LAYER_OF_CAPABILITY.items():
+        for cap, names in LAYERS_OF_CAPABILITY.items():
             state = _STATE[self.readiness.get(cap)]
             if cap == "raw_search" and not self.applied:
                 state = "pending"
@@ -52,17 +42,8 @@ class DerivationIntent:
                 layers[layer] = state
         counts: dict[str, int] = {}
         failures: dict[str, list[dict[str, object]]] = {}
-        effect_layers = {
-            "raw_store": "L0",
-            "vector": "L0",
-            "lexical": "L0",
-            "facts": "L1",
-            "annotations": "L2",
-            "graph_mentions": "L2",
-            "summaries": "L3",
-        }
         for effect in self.effects:
-            effect_layer = effect_layers.get(str(effect.get("layer", "")))
+            effect_layer = LAYER_OF_EFFECT.get(str(effect.get("layer", "")))
             if effect_layer is None:
                 continue
             raw_count = effect.get("count", 0)
@@ -74,7 +55,7 @@ class DerivationIntent:
                 layers[effect_layer] = "failed"
             elif effect.get("state") == "complete":
                 layers[effect_layer] = "done"
-        failed = [c for c in LAYER_OF_CAPABILITY if self.readiness.get(c) == "failed"]
+        failed = [c for c in LAYERS_OF_CAPABILITY if self.readiness.get(c) == "failed"]
         return IntentStatus(
             intent_id=self.intent_id,
             layers=layers,  # type: ignore[arg-type]

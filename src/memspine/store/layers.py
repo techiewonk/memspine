@@ -26,12 +26,14 @@ Unknown memory types fall back to L0 (the raw layer): a layer is a label, never 
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Literal
 
 __all__ = [
     "DERIVED_CHANNELS",
     "LAYERS",
+    "LAYERS_OF_CAPABILITY",
+    "LAYER_OF_EFFECT",
     "ProvenanceClass",
     "derive_axes",
     "derive_layer",
@@ -40,6 +42,26 @@ __all__ = [
 
 Layer = Literal["L0", "L1", "L2", "L3", "L4", "L5"]
 LAYERS: tuple[str, ...] = ("L0", "L1", "L2", "L3", "L4", "L5")
+
+#: Receipt readiness capability to the layers it covers. Same numbering as :func:`derive_layer`.
+LAYERS_OF_CAPABILITY: Mapping[str, tuple[Layer, ...]] = {
+    "raw_search": ("L0",),
+    "facts": ("L1",),
+    "summaries": ("L2",),
+    "graph": ("L3",),
+    "profile": ("L4", "L5"),
+}
+
+#: Ingestion effect to its layer. Mentions and annotations feed the graph, so they report under L3.
+LAYER_OF_EFFECT: Mapping[str, Layer] = {
+    "raw_store": "L0",
+    "vector": "L0",
+    "lexical": "L0",
+    "facts": "L1",
+    "summaries": "L2",
+    "annotations": "L3",
+    "graph_mentions": "L3",
+}
 
 ProvenanceClass = Literal[
     "user_stated", "assistant_proposed", "user_confirmed", "tool", "document", "external", "derived"

@@ -499,18 +499,6 @@ def query_desc_of(contract: TypedContract) -> QueryDesc:
     )
 
 
-def _layer_of(record: MemoryRecord) -> str | None:
-    """Best-effort layer of a stored record (the store has no layer field yet)."""
-    if constants.LEAD_TAG in record.tags or record.source.channel in ("lead", "persona"):
-        return None
-    mtype = record.memory_type
-    if mtype == "episodic":
-        return "L0"
-    if mtype in ("profile", "preference") or constants.PROFILE_TAG in record.tags:
-        return "L5"
-    return "L1"
-
-
 def _services(eng: Any, read: Any) -> ServiceState:
     return ServiceState(
         embedder=eng._embedder is not None,
@@ -561,10 +549,6 @@ async def layer_state(eng: Any, ns: str, read: Any) -> LayerState:
     enabled: set[str] = set(registry.enabled) | {"L0", "L1"}
     listed = await eng._records(ns)
     sessions = {r.group_id for r in listed if r.memory_type == "episodic" and r.group_id}
-    profile = sum(1 for r in listed if _layer_of(r) == "L5")  # profile / preference entries
-    if profile and not counts.get("L5"):
-        counts["L5"] = profile
-        enabled.add("L5")
     if sessions and counts.get("L2", 0) < len(sessions):
         counts["L2"] = len(sessions)
         enabled.add("L2")

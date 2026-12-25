@@ -202,7 +202,7 @@ async def test_no_model_online_extractor_deposits_grounded_rule_fact(
             "none",
         )
         status = (await eng.ingestion_status(["rule-1"], namespace="a"))["rule-1"]
-        assert status.counts == {"L1": 1, "L2": 0}
+        assert status.counts == {"L1": 1, "L3": 0}
         assert not status.failures
         assert eng._windows is not None
         annotation_effect = next(

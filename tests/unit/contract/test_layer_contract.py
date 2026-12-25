@@ -402,3 +402,24 @@ async def test_layer_counts_equals_hydrated_layers_after_normal_writes(eng: Engi
     for r in live:
         expected[r.layer] = expected.get(r.layer, 0) + 1
     assert await storage.layer_counts(NS) == expected
+
+
+@pytest.mark.parametrize(
+    ("capability", "effect", "channel"),
+    [("summaries", "summaries", "consolidation"), ("graph", "graph_mentions", "extract_graph")],
+)
+def test_receipt_status_uses_the_stored_record_layer(capability, effect, channel) -> None:
+    """The status report and stored records must give one layer number to the same thing."""
+    from memspine.derive.run.intent import DerivationIntent
+    from memspine.schemas.public.receipt import Readiness
+
+    layer = derive_layer("semantic", channel)
+    ready = Readiness(
+        **(dict.fromkeys(Readiness.model_fields, "unavailable") | {capability: "pending"})
+    )
+    done = DerivationIntent("i", "s", 1, ready).status()
+    assert done.layers[layer] == "pending"
+    status = DerivationIntent(
+        "i", "s", 1, ready, effects=[{"layer": effect, "count": 2, "state": "complete"}]
+    ).status()
+    assert status.layers[layer] == "done" and status.counts == {layer: 2}
