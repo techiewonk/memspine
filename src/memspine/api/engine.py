@@ -7401,6 +7401,7 @@ class Engine:
         trust_cap: float | None = None,
         envelope: dict[str, Any] | None = None,
         supersedes: str | None = None,
+        ends: str | None = None,
     ) -> MemoryRecord | None:
         return await derive_integrate._deposit_mined_fact(
             self,
@@ -7422,6 +7423,7 @@ class Engine:
             trust_cap=trust_cap,
             envelope=envelope,
             supersedes=supersedes,
+            ends=ends,
         )
 
     async def _auto_watch(

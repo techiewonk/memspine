@@ -116,10 +116,21 @@ class ClaimTarget(_Candidate):
     """RM-22 / RM-54: the prior claim a candidate acts on, resolved against the store to one
     record before the candidate is compiled. ``supersede``: the candidate's claim replaces the
     target (an explicit correction by the same sender); ``close``: the candidate is the target
-    with a lifecycle ``outcome`` (an explicit cancellation of a commitment)."""
+    with a lifecycle ``outcome`` (an explicit cancellation of a commitment); ``end``: the
+    candidate is an event that ended the target, which was true until then (RM-167, a move).
 
-    action: Literal["supersede", "close"]
-    record_id: str = Field(min_length=1)
+    The target is one stored record (``record_id``), or a claim of the same window that is not
+    stored yet (``window_write_id``, its envelope's write id, bound when it is deposited)."""
+
+    action: Literal["supersede", "close", "end"]
+    record_id: str | None = Field(default=None, min_length=1)
+    window_write_id: str | None = Field(default=None, min_length=1)
+
+    @model_validator(mode="after")
+    def _one_target(self) -> ClaimTarget:
+        if (self.record_id is None) == (self.window_write_id is None):
+            raise ValueError("a claim target names exactly one stored or same-window claim")
+        return self
 
 
 class GroundedFactCandidate(_Candidate):

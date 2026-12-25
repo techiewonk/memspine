@@ -3790,6 +3790,7 @@ class WindowPipeline:
                     if bound is not None and parent is not None:
                         result = result.model_copy(update={"facts": (*result.facts, bound)})
                         cited.append(parent)
+                result = await self._resolve_moves(ns, records, result, facts)
                 compiled = compile_grounded_facts(result, [*records, *cited], scope)
                 for index, target in compiled.targets.items():
                     targets[compiled.envelopes[index].write_id] = target
@@ -3979,6 +3980,29 @@ class WindowPipeline:
         if owner is None or owner != assertion_owner(parent):
             return None, None
         return reply_move_origin(reply, parent, scope, owner), parent
+
+    async def _resolve_moves(
+        self, ns: str, records: Sequence[MemoryRecord], result: Any, window: Sequence[Any]
+    ) -> Any:
+        """RM-167: give each stated move of ``result`` the known home of the same sender it
+        ends, among the stored claims and the claims of this window's earlier turns."""
+        if not any(fact.predicate == "move_destination" for fact in result.facts):
+            return result
+        from memspine.derive.discourse_rules import resolve_move
+
+        claims = await self._list_claims(ns) if self._list_claims is not None else []
+        sources = {record.record_id: record for record in records}
+        for source_id in {sid for claim in claims for sid in claim.source.parents} - set(sources):
+            found = await self._get(source_id)
+            if found is not None:
+                sources[source_id] = found
+        facts, unresolved = resolve_move(result.facts, claims, window=window, records=sources)
+        self._counts["rule_moves_resolved"] += sum(
+            fact.target is not None and fact.target.action == "end" for fact in facts
+        )
+        return result.model_copy(
+            update={"facts": tuple(facts), "unresolved": (*result.unresolved, *unresolved)}
+        )
 
     async def _resolve_pending(
         self, ns: str, record: MemoryRecord, result: Any
@@ -4318,6 +4342,7 @@ class WindowPipeline:
         if self._deposit_fact is None:
             return
         by_id = {record.record_id: record for record in prepared.records}
+        deposited: dict[str, str] = {}  # write id -> record id, for same-window targets
         for envelope in prepared.rule_facts:
             source_ids = _evidence_sources(envelope)
             sources = [by_id[source_id] for source_id in source_ids if source_id in by_id]
@@ -4351,6 +4376,11 @@ class WindowPipeline:
             typing = envelope.registry
             predicate = typing.predicate if typing is not None else envelope.attribute
             target = prepared.rule_targets.get(envelope.write_id)
+            change: dict[str, str] = {}
+            if target is not None:
+                prior = target.record_id or deposited.get(target.window_write_id)
+                if prior is not None:
+                    change = {"ends" if target.action == "end" else "supersedes": prior}
             stored_envelope = envelope
             if (
                 self._resolver_enabled
@@ -4399,11 +4429,13 @@ class WindowPipeline:
                 require_live=source_ids,
                 trust_cap=envelope.assessment.source_trust,
                 envelope=stored_envelope.model_dump(mode="json"),
-                **({"supersedes": target.record_id} if target is not None else {}),
+                **change,
             )
             if stored is None:
                 prepared.job.cancelled = True
                 return
+            if isinstance(stored, MemoryRecord):
+                deposited[envelope.write_id] = stored.record_id
             if self._resolver_enabled:
                 if not isinstance(stored, MemoryRecord) or not isinstance(
                     stored.fingerprint.envelope, dict

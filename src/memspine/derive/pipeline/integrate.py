@@ -373,6 +373,7 @@ async def _deposit_mined_fact(
     trust_cap: float | None = None,
     envelope: dict[str, Any] | None = None,
     supersedes: str | None = None,
+    ends: str | None = None,
 ) -> MemoryRecord | None:
     """C6': one mined fact through the write door (firewall, ladder, MTI).
 
@@ -381,6 +382,11 @@ async def _deposit_mined_fact(
     lock, before the write, the prior claim is archived with claim status ``superseded`` and
     ``evolve_to`` the new record (it stays readable as known history); a prior claim that is no
     longer live is left alone and the fact is written without superseding anything.
+
+    RM-167: ``ends`` is the record id of the prior claim this event ended (a move out of a
+    home). The event is written first, because a repeated event merges into its stored record:
+    the prior claim is closed at this event's time and points to the record that was stored. An
+    event the write door quarantined ends nothing.
 
     FU-GAPS: ``envelope`` (the extraction envelope) is the compiled envelope as JSON; it is kept in
     the record's fingerprint blob (``fingerprint.envelope``), no migration.
@@ -491,18 +497,26 @@ async def _deposit_mined_fact(
             site=site,
             roles=evidence_roles or None,
         )
+        if ends is not None and not written.quarantined:
+            await _close_superseded(eng, storage, ns, ends, written, closed_at=record.valid_from)
     if planned and eng._consolidation_option("auto_watch", False):
         await eng._auto_watch(ns, written, sources)
     return written
 
 
 async def _close_superseded(
-    eng: Any, storage: Any, ns: str, target_id: str, successor: MemoryRecord
+    eng: Any,
+    storage: Any,
+    ns: str,
+    target_id: str,
+    successor: MemoryRecord,
+    *,
+    closed_at: datetime | None = None,
 ) -> bool:
     """RM-22 / RM-54 (lock held): archive the live prior claim ``target_id`` as superseded by
     ``successor``. Its canonical envelope keeps every field but ``status`` (``superseded``);
     the record keeps its text and evidence, so a known-time read before the change still finds
-    it. False (nothing written) when the target is not a live claim of ``ns``."""
+    it. ``closed_at`` is when it ended (default: when the successor became valid). False (nothing written) when the target is not a live claim of ``ns``."""
     from memspine.trust.pipeline.erasure_state import visible_id
 
     target = await storage.get_record(target_id)
@@ -542,7 +556,7 @@ async def _close_superseded(
             fingerprint_updates["restatement_support"] = None
     closed = target.model_copy(
         update={
-            "valid_to": successor.valid_from,
+            "valid_to": closed_at or successor.valid_from,
             "superseded_at": now,
             "status": RecordStatus.ARCHIVED,
             "evolve_to": successor.record_id,

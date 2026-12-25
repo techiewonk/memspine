@@ -6,7 +6,9 @@ never invents a value, a date or a target. What a rule cannot decide alone stays
 unresolved, unasserted annotation naming why:
 
 - **move** (``I moved from X to Y [last month]``): ``move_origin`` and ``move_destination``
-  claims plus the destination residence (multiple homes; nothing is replaced). The move time is
+  claims plus the destination residence. The move is explicit support that the sender's current
+  home X ended, so :func:`resolve_move` closes that one claim as history (RM-167 / ADR-099);
+  every other home stays (multiple homes). The move time is
   kept at source precision (a month, a year), resolved only against an aware source time
   (D-100 Q-S2); no day is invented. A move without two named places is ``ambiguous_move``.
 - **visit** (``I visited the city of X``): a ``visited`` event claim only when the
@@ -56,6 +58,7 @@ __all__ = [
     "message_rules",
     "pending_changes",
     "reply_move_origin",
+    "resolve_move",
     "resolve_pending",
 ]
 
@@ -83,7 +86,8 @@ _WHEN = (
     + r")(?: \d{4})?|in \d{4})"
 )
 _MOVE = re.compile(
-    rf"\bI (?:just |recently )?moved from (?P<o>{_NAME}) to (?P<d>{_NAME})(?: {_WHEN})?\b",
+    rf"\bI(?:['\u2019]ve| have)? (?:just |recently )?(?:moved|relocated) from (?P<o>{_NAME})"
+    rf" to (?P<d>{_NAME})(?: {_WHEN})?\b",
     re.IGNORECASE,
 )
 #: A move statement the strict form does not cover ("moved here from my home country").
@@ -368,7 +372,7 @@ def _moves(record: MemoryRecord, scope: OwnerScope, owner: str, out: Mined) -> N
                 event_start=when,
             )
         )
-        # the destination is a home (multiple homes are allowed; the origin is not ended)
+        # the destination is a home; ``resolve_move`` ends the origin when it is a known home
         out.facts.append(_fact(record, scope, owner, span, predicate="resides_in", obj=match["d"]))
     if not strict:
         for match in _MOVE_LOOSE.finditer(text):
@@ -783,6 +787,110 @@ def _cites_message(
     return any(
         e.turn is not None and message_of(e.turn.source_id) == reply_to for e in env.evidence
     )
+
+
+def resolve_move(
+    facts: Sequence[GroundedFactCandidate],
+    claims: Iterable[MemoryRecord],
+    *,
+    window: Iterable[SemanticEnvelope],
+    records: Mapping[str, MemoryRecord],
+) -> tuple[list[GroundedFactCandidate], list[UnresolvedFactCandidate]]:
+    """RM-167 / ADR-099: let each stated move end the sender's current home it names.
+
+    An asserted ``move_origin`` X and ``move_destination`` read from the same span end the one
+    active ``resides_in`` X claim of the same sender: the ``move_destination`` claim, whose only
+    evidence is the move, gets it as an ``end`` target. So the old home closes whether or not
+    the new home was already known, and erasing the move restores it. ``claims`` are the live
+    stored claims, ``window`` the claims of earlier turns of the same window, ``records`` the
+    sources they cite. A home stated later than the move is not ended by it. No known home X is
+    normal (nothing to end); several stay as they are and are reported ``ambiguous_move``."""
+    out = list(facts)
+    unresolved: list[UnresolvedFactCandidate] = []
+
+    def said(source_id: str) -> datetime | None:
+        source = records.get(source_id)
+        return (source.source_at or source.valid_from) if source is not None else None
+
+    for index, destination in enumerate(out):
+        turn, span = destination.evidence.turn, destination.evidence.span
+        if (
+            destination.predicate != "move_destination"
+            or destination.modality != "asserted"
+            or destination.polarity != "positive"
+            or destination.target is not None
+            or turn is None
+        ):
+            continue
+        origin = next(
+            (
+                f
+                for f in out
+                if f.predicate == "move_origin"
+                and f.modality == "asserted"
+                and f.polarity == "positive"
+                and f.subject == destination.subject
+                and f.assertion_owner == destination.assertion_owner
+                and f.evidence == destination.evidence
+            ),
+            None,
+        )
+        moved = said(turn.source_id)
+        if (
+            origin is None
+            or moved is None
+            or origin.object.casefold() == destination.object.casefold()
+        ):
+            continue
+
+        def ended(env: SemanticEnvelope | None, move: GroundedFactCandidate, at: datetime) -> bool:
+            if (
+                env is None
+                or env.registry is None
+                or env.registry.predicate != "resides_in"
+                or env.status != "active"
+                or env.assessment.modality != "asserted"
+                or env.provenance.principal != move.assertion_owner
+                or env.subject is None
+                or env.subject.surface.casefold() != move.subject.casefold()
+                or env.object is None
+                or env.object.surface.casefold() != move.object.casefold()
+            ):
+                return False
+            stated = [
+                said(e.turn.source_id)
+                for e in env.evidence
+                if e.counts_as_evidence and e.turn is not None
+            ]
+            return bool(stated) and all(when is not None and when <= at for when in stated)
+
+        found = [
+            ClaimTarget(action="end", record_id=record.record_id)
+            for record in claims
+            if ended(_envelope(record), origin, moved)
+        ]
+        if not found:
+            # the last mention names the home when several turns of the window state it
+            found = [
+                ClaimTarget(action="end", window_write_id=env.write_id)
+                for env in window
+                if ended(env, origin, moved)
+            ][-1:]
+        if len(found) == 1:
+            out[index] = destination.model_copy(update={"target": found[0]})
+        elif found:
+            unresolved.append(
+                UnresolvedFactCandidate(
+                    source_id=turn.source_id,
+                    source_version=turn.source_version,
+                    reason="ambiguous_move",
+                    attribute="move",
+                    value=origin.object,
+                    span=span,
+                    producer_revision=destination.producer_revision,
+                )
+            )
+    return out, unresolved
 
 
 def resolve_pending(
