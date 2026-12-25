@@ -150,6 +150,7 @@ class LoCoMoDataset:
         subset: str = "full",
         categories: tuple[int, ...] | None = None,
         repair_evidence: bool = False,
+        _source_bytes: bytes | None = None,
     ) -> None:
         #: R14-M-19: gold turn ids via the strict parser (whitespace lists, stray colon, existence
         #: check). Off by default: the official labels stay as the file holds them.
@@ -160,12 +161,15 @@ class LoCoMoDataset:
                 f"{self.path} not found — fetch LoCoMo first (see evals/README.md); "
                 "the harness never downloads data on your behalf"
             )
-        self._sha = file_sha256(self.path)
+        # Parse the same immutable snapshot that this digest names. A second file
+        # read here could see different answers after the first hash pass.
+        source_bytes = self.path.read_bytes() if _source_bytes is None else _source_bytes
+        self._sha = hashlib.sha256(source_bytes).hexdigest()
         self.revision_id = f"sha256:{self._sha[:16]}" if revision_id == "auto" else revision_id
         self.licence = licence
         self.subset = subset
         self.categories = categories
-        self._raw: list[dict[str, Any]] = json.loads(self.path.read_text(encoding="utf-8"))
+        self._raw: list[dict[str, Any]] = json.loads(source_bytes.decode("utf-8"))
         if isinstance(self._raw, dict):  # some mirrors wrap the list
             self._raw = list(self._raw.values())
         self._items = list(self._build())

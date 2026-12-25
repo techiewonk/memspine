@@ -176,17 +176,21 @@ def capture_runtime(
     base_url: str | None = None,
     argv: Sequence[str] | None = None,
     environ: Mapping[str, str] | None = None,
+    *,
+    engine_used: bool = True,
 ) -> dict[str, Any]:
     """D4 [HAR-5]: the runtime block of a manifest. Never raises: a field it cannot read is
-    recorded as ``None`` / ``"unknown"``. ``base_url`` set = also probe a loopback Ollama."""
+    recorded as ``None`` / ``"unknown"``. ``base_url`` set = also probe a loopback Ollama.
+    ``engine_used=False`` records no Engine path without importing the unused runtime."""
     env = os.environ if environ is None else environ
     engine_file: str | None = None
-    try:
-        import memspine
+    if engine_used:
+        try:
+            import memspine
 
-        engine_file = getattr(memspine, "__file__", None)
-    except Exception:  # the engine is not importable: record that
-        engine_file = None
+            engine_file = getattr(memspine, "__file__", None)
+        except Exception:  # the engine is not importable: record that
+            engine_file = None
     runtime: dict[str, Any] = {
         "memspine_file": engine_file,
         "versions": {name: _package_version(name) for name in _RUNTIME_PACKAGES},

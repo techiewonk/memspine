@@ -25,6 +25,7 @@ Reading parquet needs ``pyarrow`` (an eval-only dependency, imported lazily).
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 from collections.abc import Iterator
@@ -33,7 +34,6 @@ from pathlib import Path
 from typing import Any
 
 from ..contracts import DatasetInfo, EvalItem, Query, Turn
-from .locomo import file_sha256
 from .mab_gold import Fact, build_index_mapper, parse_fact
 
 __all__ = ["MemoryAgentBenchDataset"]
@@ -58,13 +58,18 @@ class MemoryAgentBenchDataset:
         if split != "Conflict_Resolution":
             raise NotImplementedError("only the Conflict_Resolution split is adapted so far")
         self.split = split
-        self._sha = file_sha256(self.path)
+        source_bytes = self.path.read_bytes()
+        self._sha = hashlib.sha256(source_bytes).hexdigest()
         self.revision_id = f"sha256:{self._sha[:16]}" if revision_id == "auto" else revision_id
         self.licence = licence
         self.map_gold = map_gold
-        import pyarrow.parquet as pq  # eval-only dependency
+        import pyarrow as pa  # eval-only dependency
+        import pyarrow.parquet as pq
 
-        self._rows: list[dict[str, Any]] = pq.read_table(self.path).to_pylist()[:max_rows]
+        # BufferReader keeps parquet parsing on the exact bytes hashed above.
+        self._rows: list[dict[str, Any]] = pq.read_table(pa.BufferReader(source_bytes)).to_pylist()[
+            :max_rows
+        ]
         self._max_rows_note = None if max_rows is None else f"{split},max_rows={max_rows}"
         self._items = list(self._build())
 

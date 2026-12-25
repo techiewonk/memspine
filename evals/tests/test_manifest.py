@@ -64,6 +64,46 @@ def test_reader_judge_slice_or_harness_change_the_key() -> None:
     assert len(diff) == 1 and diff[0].startswith("reader.model")
 
 
+def test_query_policy_or_dataset_subset_change_rejects_pair() -> None:
+    ids, arm, ref = _runs()
+    a = _manifest(
+        labels={"selected_run": {"protocol_fields": {"query_policy": {"categories": [1, 2, 3, 4]}}}}
+    )
+    b = _manifest(
+        labels={"selected_run": {"protocol_fields": {"query_policy": {"categories": [1, 2, 3]}}}}
+    )
+    assert comparability_key(a) != comparability_key(b)
+    verdict = paired(arm, ref, ids, arm_manifest=a, ref_manifest=b)
+    assert verdict.verdict == "INCOMPARABLE"
+    assert any("query_policy" in field for field in verdict.incomparable_fields)
+
+    changed_subset = _manifest(
+        dataset={
+            "dataset_id": "locomo",
+            "revision_id": "r1",
+            "content_sha256": "aa",
+            "subset": "cat1/2/3",
+        },
+        labels=a["labels"],
+    )
+    assert comparability_key(a) != comparability_key(changed_subset)
+
+
+def test_loaded_tokenizer_id_or_bytes_change_rejects_pair() -> None:
+    ids, arm, ref = _runs()
+    base = _manifest(token_counter={"counter_id": "hf-acme/tiny", "content_sha256": "a" * 64})
+    changed_bytes = _manifest(
+        token_counter={"counter_id": "hf-acme/tiny", "content_sha256": "b" * 64}
+    )
+    changed_id = _manifest(
+        token_counter={"counter_id": "hf-acme/other", "content_sha256": "a" * 64}
+    )
+    for other in (changed_bytes, changed_id):
+        assert comparability_key(base) != comparability_key(other)
+        result = paired(arm, ref, ids, arm_manifest=base, ref_manifest=other)
+        assert result.verdict == "INCOMPARABLE"
+
+
 def test_cost_block_is_optional_and_null_safe() -> None:
     c = build_cost()
     assert c["duration_s"] is None and c["latency_p95_s"] is None and c["tokens"] == {}

@@ -19,7 +19,13 @@
   "seed": null,
   "created_at": "2026-10-10T07:12:13+00:00",
   "category_balance": {},
-  "note": "OP-Bench personas = first speaker of each LoCoMo conversation; dev = the four dev conversations of locomo_split.json, held-out = the other six. content_sha256 is of locomo10.json (the OP-Bench task file is not fetched locally; pass --opbench-tasks to confirm the first speakers).",
+  "note": "OP-Bench personas are first speakers of LoCoMo conversations. Four historical dev personas correspond to locomo_split.json; six historical heldout personas remain unchanged. Legacy content_sha256/revision_id below bind only the LoCoMo history, as recorded on 2026-10-10; they are not a retrospective task-file pin. source_files and adapter_content_sha256 were added on 2026-11-16 after both local source files were available. The adapter digest follows filename + NUL + bytes for history then task. Preserve existing IDs and split_sha256.",
   "unit": "persona",
-  "split_sha256": "5b963d1ad67d949cbcfbc863380c2c3032435aaea096ac95c0cf941764f44d0d"
+  "split_sha256": "5b963d1ad67d949cbcfbc863380c2c3032435aaea096ac95c0cf941764f44d0d",
+  "source_files": {
+    "evals/data/opbench_src/data/locomo10.json": "553cd5a15e25f2ceccc6ed185221eba645080c93e5b91087560a91aa5961f365",
+    "evals/data/opbench_src/data/locomo10_overpersonalized.json": "f0e16e3e280ff53314a5a0a44bf6ea0c527dc59311b6eace1f627b97c71a683a"
+  },
+  "adapter_content_sha256": "dc82a94e8c0f291fed2cf7c36a148dc612530b8cc3ae0aefcb6407a7fcd6a64c",
+  "adapter_revision_id": "sha256:dc82a94e8c0f291f"
 }

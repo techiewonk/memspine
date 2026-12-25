@@ -47,6 +47,20 @@ def test_identity_is_populated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     assert ident["harness_version"] == manifest["harness_version"]
 
 
+def test_selected_identity_keeps_each_source_file_hash(tmp_path: Path) -> None:
+    files = {"history.json": "a" * 64, "tasks.json": "b" * 64}
+    out = do_run(
+        VerbatimSystem(),
+        tmp_path,
+        "selected",
+        labels={"slice": "op_bench:dev", "selected_run": {"role": "dev", "source_files": files}},
+        extra_limits={"item_ids": ["one", "two"]},
+    )
+    manifest, _rows, _summary = read_run(out / "results.jsonl")
+    assert manifest["identity"]["datasets"]["files"] == files
+    assert manifest["identity"]["datasets"]["slice_id"] == "op_bench:dev"
+
+
 def test_flags_differ_between_arms_but_comparability_key_does_not(tmp_path: Path) -> None:
     a, _, _ = read_run(do_run(VerbatimSystem(), tmp_path, "a") / "results.jsonl")
     b, _, _ = read_run(do_run(NaiveRAGSystem(), tmp_path, "b") / "results.jsonl")
