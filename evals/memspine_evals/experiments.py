@@ -136,6 +136,7 @@ class C01Config:
     #: is valid because items are independent (each resets the system).
     only_systems: tuple[str, ...] | None = None
     item_ids: tuple[str, ...] | None = None
+    selected_run: dict[str, Any] | None = None
     #: Question-level filter (``--query-ids``): ``item_id/query_id`` pairs; None = all questions.
     query_ids: tuple[str, ...] | None = None
     #: RUNBOOK2: id of the sample slice (``slice_id`` key of the ``--query-ids @file`` JSON). When set, the manifest
@@ -846,13 +847,14 @@ def _openai_compat_labels(config: C01Config, calls: bool) -> dict[str, Any]:
     }
 
 
-def _capture_runtime(config: C01Config) -> dict[str, Any]:
+def _capture_runtime(config: C01Config, systems: list[SystemAdapter]) -> dict[str, Any]:
     if not config.capture_runtime:
         return {}
     from .provenance import capture_runtime
 
     return capture_runtime(
         base_url=config.base_url if config.probe_server else None,
+        engine_used=any(system.system_id == "memspine" for system in systems),
     )
 
 
@@ -957,6 +959,11 @@ async def run_c0_1(
     out_dir: Path,
     run_id: str | None = None,
 ) -> list[RunSummary]:
+    if config.selected_run:
+        from .selected_preflight import verify_adapter_info, verify_query_policy
+
+        verify_adapter_info(dataset.info(), config.selected_run)
+        verify_query_policy(dataset, config.selected_run, categories=config.categories)
     reader, judge, calls = build_reader_and_judge(config)
     if config.item_ids:
         dataset = _ItemFilter(dataset, config.item_ids)  # type: ignore[assignment]
@@ -1010,6 +1017,12 @@ async def run_c0_1(
             "experiment": "C0-1",
             "question": "does verbatim storage beat extraction on our own harness",
             "mode": "retrieval-only" if config.retrieval_only else config.mode,
+            **({"selected_run": config.selected_run} if config.selected_run else {}),
+            **(
+                {"slice": f"{config.selected_run['dataset']}:{config.selected_run['role']}"}
+                if config.selected_run
+                else {}
+            ),
             "dense": config.dense,
             "hybrid": config.hybrid,
             "categories": list(config.categories) if config.categories is not None else "all",
@@ -1083,7 +1096,7 @@ async def run_c0_1(
         },
         retrieval_only=config.retrieval_only,
         trace_full=config.trace_full,
-        runtime=_capture_runtime(config),
+        runtime=_capture_runtime(config, systems),
         token_count=config.token_count,
     )
     counter = build_token_counter(config)

@@ -615,6 +615,7 @@ async def test_projection_bindings_fail_closed_and_swap_only_when_verified(
     from dataclasses import replace
 
     from memspine.exceptions import ConfigError
+    from memspine.services.storage.graph_admission import GraphAdmissionGate
     from memspine.services.storage.records_port import (
         ProjectionBindingPort,
         ProjectionTargetBinding,
@@ -638,7 +639,10 @@ async def test_projection_bindings_fail_closed_and_swap_only_when_verified(
     with pytest.raises(ConfigError, match="unbound offset"):
         await bindings.ensure(ProjectionTargetBinding("dep-1", "vectors", "vector:x:v1", "c" * 64))
     # a verified change: the source matches and the offset equals the verified checkpoint
-    await store.set_offset("graph", 7)
+    route = await store.graph_routes().active_route("dep-1")
+    assert route is not None
+    async with GraphAdmissionGate(store.graph_routes(), route).hold("mutation"):
+        await store.set_offset("graph", 7)
     change = ProjectionTargetBinding(
         "dep-1",
         "graph",
@@ -649,6 +653,8 @@ async def test_projection_bindings_fail_closed_and_swap_only_when_verified(
         source_target_fingerprint="a" * 64,
         source_generation_id="active",
         verified_checkpoint_seq=6,
+        verified_operation_id="verified-switch-1",
+        verification_sha256="f" * 64,
     )
     with pytest.raises(ConfigError, match="verified target checkpoint"):
         await bindings.ensure(change)

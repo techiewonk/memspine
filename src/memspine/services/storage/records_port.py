@@ -52,6 +52,7 @@ from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 from memspine.exceptions import ConfigError
 from memspine.schemas.durable.common import OwnerScope
 from memspine.schemas.durable.lineage import LineageEdge
+from memspine.services.storage.graph_rebuild_port import GraphRoutePort
 from memspine.store.events import EventKind, EventLogMode, MemoryEvent
 from memspine.store.records import MemoryRecord
 
@@ -149,6 +150,10 @@ class EventLogPort(Protocol):
 
     async def read_events(self, after_seq: int = 0, limit: int = 1000) -> list[MemoryEvent]:
         """Events with ``seq > after_seq`` in ascending ``seq`` order (replay order)."""
+        ...
+
+    async def event_head_seq(self) -> int:
+        """Highest committed canonical event sequence, independent of projector offsets."""
         ...
 
     async def read_scoped_events(
@@ -610,6 +615,8 @@ class ProjectionTargetBinding:
     source_target_fingerprint: str | None = None
     source_generation_id: str | None = None
     verified_checkpoint_seq: int | None = None
+    verified_operation_id: str | None = None
+    verification_sha256: str | None = None
 
 
 def binding_source_name(provider: str) -> str:
@@ -654,6 +661,10 @@ class ProviderMetadataPort(Protocol):
         ...
 
     def projection_bindings(self) -> ProjectionBindingPort: ...
+
+    def graph_routes(self) -> GraphRoutePort:
+        """Durable active graph generation and cross-process admission (RM-165)."""
+        ...
 
 
 @runtime_checkable

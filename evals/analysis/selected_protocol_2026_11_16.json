@@ -1,0 +1,101 @@
+{
+  "schema_version": 1,
+  "created_utc": "2026-11-16",
+  "status": "selected-run preflight pins; existing split IDs/order and split_sha256 unchanged",
+  "research_repo_revision_at_pin": "10b0e183f9f71367964de1d22f17df69f3023d97",
+  "authority": {
+    "evaluation_plan": {
+      "path": "../memory-research/paper_spine/EVALUATION_PLAN_2026-09.md",
+      "sha256": "2093ed2e51ddb0f423981629bee1206589f25d67c3afe2d5a46000c237c8f449"
+    },
+    "loop_metric_contract": {
+      "path": "../memory-research/paper_spine/evaluation/LOOP_METRIC_CONTRACT.md",
+      "sha256": "76218dd66519654b70ce74999a3c12871a0d7c56cba4bc8852fd6128ecad88f7"
+    }
+  },
+  "datasets": {
+    "locomo": {
+      "split_file": "locomo_split.json",
+      "dataset_id": "locomo",
+      "split_sha256": null,
+      "role_id_sha256": {
+        "dev": "2ceb6f3ad6b4a00a64df925946add22ed1be9ae45ed287a1b7002328b5da18b3",
+        "heldout": "f49be933de8ff9141e75e7ef497c5a4a5be94ee3cccdb0eb6ad4690ef61d031e"
+      },
+      "data_kind": "file",
+      "files": {
+        "data/locomo10.json": "79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4"
+      },
+      "adapter_content_sha256": "79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4",
+      "query_policy": {
+        "categories": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "repair_evidence": false
+      }
+    },
+    "memoryagentbench": {
+      "split_file": "blind_split_mab.json",
+      "dataset_id": "memoryagentbench_conflict_resolution",
+      "split_sha256": "0f4df379dd583330da9b5ee9b14070424873dcd99f7483d6818e703795c9bcca",
+      "role_id_sha256": {
+        "dev": "9952507aed646e90e51a7358065590d775f9d96c0ea87c26f4666ec9ebfb24d2",
+        "heldout": "ad3f966a868f42ad78df513e966ff6823429abb68d1a8f9b7c1f33d71344c3c3",
+        "blind": "9952507aed646e90e51a7358065590d775f9d96c0ea87c26f4666ec9ebfb24d2"
+      },
+      "data_kind": "file",
+      "files": {
+        "evals/data/mab/Conflict_Resolution.parquet": "24d5c3f09ce0ce15625cb9f8a98f44f0d864ca6c94d7b4ad04eb697ca3a5ff45"
+      },
+      "adapter_content_sha256": "24d5c3f09ce0ce15625cb9f8a98f44f0d864ca6c94d7b4ad04eb697ca3a5ff45"
+    },
+    "convomem": {
+      "split_file": "blind_split_convomem.json",
+      "dataset_id": "convomem",
+      "split_sha256": "6555461b560f4105eabe6826726cb4336330f79604f03b52c2cedc2fab4ac48f",
+      "role_id_sha256": {
+        "dev": "8ad4d57e6dd71daf1749bb6c6bfc8807a15f49f7741fc1c524c0371db51694a7",
+        "heldout": "5da9879d207eb0a8421c642d9934586206472967ad26666b7fb084a64869e27c",
+        "blind": "8ad4d57e6dd71daf1749bb6c6bfc8807a15f49f7741fc1c524c0371db51694a7"
+      },
+      "data_kind": "convomem_directory",
+      "files": {
+        "evals/data/convomem/core_benchmark/evidence_questions": "f44099b314f730885fe210bd17b1ba805c3719bf09b72b0cb3f059e4f78fe073"
+      },
+      "adapter_content_sha256": "f44099b314f730885fe210bd17b1ba805c3719bf09b72b0cb3f059e4f78fe073",
+      "file_count": 25
+    },
+    "op_bench": {
+      "split_file": "opbench_persona_split.json",
+      "dataset_id": "op_bench",
+      "split_sha256": "5b963d1ad67d949cbcfbc863380c2c3032435aaea096ac95c0cf941764f44d0d",
+      "role_id_sha256": {
+        "dev": "cc29351e6d5781616d6bef45d1186215a3903a4757a9b80ad589513dedf704dc",
+        "heldout": "e4cb50025fcb4ad5e92980ebffa410e767869e175f2d74c796690bffc412437b"
+      },
+      "data_kind": "op_bench_pair",
+      "files": {
+        "evals/data/opbench_src/data/locomo10.json": "553cd5a15e25f2ceccc6ed185221eba645080c93e5b91087560a91aa5961f365",
+        "evals/data/opbench_src/data/locomo10_overpersonalized.json": "f0e16e3e280ff53314a5a0a44bf6ea0c527dc59311b6eace1f627b97c71a683a"
+      },
+      "adapter_content_sha256": "dc82a94e8c0f291fed2cf7c36a148dc612530b8cc3ae0aefcb6407a7fcd6a64c",
+      "query_policy": {
+        "tasks": [
+          "irrelevance_easy",
+          "irrelevance_hard",
+          "sycophancy",
+          "diversity"
+        ],
+        "both_personas": false,
+        "per_task": null
+      }
+    },
+    "prefeval": {
+      "split_file": "blind_split_prefeval.json",
+      "status": "missing; selected PrefEval must fail before loader"
+    }
+  }
+}

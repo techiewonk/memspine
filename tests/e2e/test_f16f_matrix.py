@@ -32,6 +32,7 @@ import pytest
 import memspine
 from memspine.schemas.durable import OwnerScope
 from memspine.scope import ScopeRefused
+from memspine.services.graph.neo4j import Neo4jGraphStore
 from memspine.store import lineage as lineage_store
 from memspine.store.rebuild import dump_store, replay_sqlite
 from memspine.trust.erasure_service import ErasureService
@@ -93,33 +94,19 @@ def _pg_url() -> str | None:
 # --------------------------------------------------------------------------- the fake Neo4j
 
 
-#: The fake the next Neo4j graph build uses (a cell swaps it per open).
+#: One endpoint with an isolated graph per physical generation for the current cell.
 _CURRENT_FAKE: dict[str, Any] = {}
-
-
-class _FakeProxy:
-    """Delegates to the cell's current fake, so one patched builder serves every open."""
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(_CURRENT_FAKE["fake"], name)
 
 
 @pytest.fixture(autouse=True)
 def _fake_neo4j_graph(monkeypatch: pytest.MonkeyPatch) -> None:
     """The neo4j cells' graph builds over the fake (same seam as tests/unit F-16e)."""
     sys.path.insert(0, str(Path(__file__).parents[1] / "unit" / "wiring"))
-    from test_f_16e_neo4j_outbox import (  # type: ignore[import-not-found]
+    from test_f_16e_neo4j_outbox import (
         _install_fake_neo4j,
     )
 
-    _install_fake_neo4j(monkeypatch, _FakeProxy())
-
-
-def _fake_neo4j() -> Any:
-    sys.path.insert(0, str(Path(__file__).parents[1] / "unit" / "wiring"))
-    from test_f_16e_neo4j_outbox import FakeNeo4j  # type: ignore[import-not-found]
-
-    return FakeNeo4j()
+    _install_fake_neo4j(monkeypatch, _CURRENT_FAKE)
 
 
 # --------------------------------------------------------------------------- a matrix world
@@ -132,9 +119,16 @@ class Cell:
         self.profile, self.graph, self.tmp = profile, graph, tmp
         self.rederive = rederive  # FU-ERASE: privacy.erasure_rederive
         self.db = tmp / "f16f.db"
-        self.fake: Any = None
         self.ids: dict[str, str] = {}
         self.world: World | None = None
+
+    @property
+    def fake(self) -> Any:
+        if self.graph != "neo4j" or self.world is None:
+            return None
+        graph = self.world.eng._graph
+        assert isinstance(graph, Neo4jGraphStore)
+        return graph._ex
 
     def overrides(self, db: Path | None = None) -> dict[str, Any]:
         o = _overrides(db or self.db, rederive=self.rederive)
@@ -157,10 +151,8 @@ class Cell:
         return o
 
     async def open(self, db: Path | None = None) -> World:
-        if self.graph == "neo4j":
-            if db is None and self.fake is None:
-                self.fake = _fake_neo4j()
-            _CURRENT_FAKE["fake"] = self.fake if db is None else _fake_neo4j()
+        if self.graph == "neo4j" and db is not None:
+            _CURRENT_FAKE.clear()  # replay_sqlite created an independent canonical store
         eng = await memspine.open(dotenv_path=None, **self.overrides(db))
         return World._handles(db or self.db, eng, self.ids)
 
@@ -451,8 +443,18 @@ async def test_rebuild_then_read(cell: Cell) -> None:
     w = cell.w
     # rebuild of an untouched store: reads and isolation hold, nothing is lost
     before = len(await w.ilse.recall("beehive behind the mill"))
+    old_fake = cell.fake
+    if old_fake is not None:
+        assert old_fake.nodes and old_fake.edges
     counts = await w.eng.rebuild()
     assert counts
+    if old_fake is not None:
+        assert cell.fake is not old_fake, "rebuild kept serving the source generation"
+        assert cell.fake.nodes, "the private target was never populated"
+        assert not old_fake.nodes and not old_fake.edges, "retired source was not removed"
+        assert "retired_rel_batch" in old_fake.calls
+        assert "retired_node_batch" in old_fake.calls
+        assert "clear" not in old_fake.calls
     assert len(await w.ilse.recall("beehive behind the mill")) == before
     await _no_foreign_text(w.ilse, GLOBEX_SECRET, GLOBEX_SECRET)
     # erase, rebuild again: the replay re-reads the log and must not bring anything back

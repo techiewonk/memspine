@@ -10,7 +10,7 @@
 #
 # MemoryAgentBench / ConvoMem (V03 blind validation): --dataset memoryagentbench --data
 # data/mab/Conflict_Resolution.parquet | --dataset convomem --data data/convomem, with a required
-# --questions N and --flags "--item-ids @analysis/blind_split_mab.json" (see run_blind_validation.sh).
+# --questions N and --flags "--selected-split analysis/blind_split_mab.json --split-role blind --revision sha256:24d5c3f09ce0ce15" (see run_blind_validation.sh).
 #
 # OP-Bench (local only, no licence): --dataset op_bench --data data/opbench_src --questions N
 # (exact probe count of the slice; --flags "--item-ids ... --opbench-per-task N ...").

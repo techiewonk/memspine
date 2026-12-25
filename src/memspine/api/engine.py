@@ -28,8 +28,9 @@ from collections.abc import (
 )
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from functools import wraps
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar, Self, TypeVar
+from typing import TYPE_CHECKING, Any, ClassVar, Concatenate, Self, TypeVar, cast
 
 import orjson
 from dishka import AsyncContainer
@@ -198,7 +199,10 @@ from memspine.providers.shared import (
     resource_key,
     shared_registry,
 )
-from memspine.providers.switching import verified_active_projection_routes
+from memspine.providers.switching import (
+    graph_route_from_certificate,
+    verified_active_projection_routes,
+)
 from memspine.read.contract import (
     QueryContract,
 )
@@ -250,6 +254,14 @@ from memspine.services.decider.decider import Decider
 from memspine.services.embedding.base import EmbeddingService
 from memspine.services.llm.base import LLMRouter, LLMService
 from memspine.services.rerank.base import Reranker
+from memspine.services.storage.graph_admission import GraphAdmissionGate, current_graph_token
+from memspine.services.storage.graph_rebuild_port import (
+    GraphRebuildQuiescenceGuard,
+    GraphRebuildRecoveryReceipt,
+    GraphRebuildRecoveryRequest,
+    GraphRouteCertificate,
+    GraphRoutePort,
+)
 
 if TYPE_CHECKING:
     from memspine.config.schema.model import GlinerConsumer
@@ -387,6 +399,22 @@ def _seam_target(config: MemspineConfig, engine_token: str) -> dict[str, str]:
     return {"engine": engine_token} if base == ":memory:" else {"base": base}
 
 
+def _graph_read_pinned[**P, R](
+    fn: Callable[Concatenate[Engine, P], Awaitable[R]],
+) -> Callable[Concatenate[Engine, P], Coroutine[Any, Any, R]]:
+    """Keep a single generation pinned across a public read and nested effects."""
+
+    @wraps(fn)
+    async def wrapped(engine: Engine, *args: P.args, **kwargs: P.kwargs) -> R:
+        gate = engine._graph_gate
+        if gate is None:
+            return await fn(engine, *args, **kwargs)
+        async with gate.hold("read"):
+            return await fn(engine, *args, **kwargs)
+
+    return cast("Callable[Concatenate[Engine, P], Coroutine[Any, Any, R]]", wrapped)
+
+
 class Engine:
     """Async-first facade; thin sync wrappers on the public verbs (D-01)."""
 
@@ -418,6 +446,14 @@ class Engine:
         self._decision: Any | None = None
         self._provider_results: dict[str, Any] = {}
         self._provider_owner_id: str | None = None
+        self._graph_routes: GraphRoutePort | None = None
+        self._graph_route: GraphRouteCertificate | None = None
+        self._graph_gate: GraphAdmissionGate | None = None
+        self._pending_graph_recovery: (
+            tuple[GraphRebuildRecoveryRequest, GraphRebuildQuiescenceGuard] | None
+        ) = None
+        self._graph_recovery_receipt: GraphRebuildRecoveryReceipt | None = None
+        self._recovery_parent_operation_id: str | None = None
         self._reranker_build_lock = asyncio.Lock()
         #: Keyed by the resolved :class:`RerankSettings` (one build per distinct chain entry).
         self._reranker_build_results: dict[RerankSettings, Any | None] = {}
@@ -688,11 +724,100 @@ class Engine:
             storage, config.deployment.id, config.runtime.environment
         )
         self._provider_owner_id = wiring.owner_id
+        self._graph_routes = storage.graph_routes()
+        if self._pending_graph_recovery is not None:
+            request, guard = self._pending_graph_recovery
+            if request.deployment_id != wiring.owner_id:
+                raise ConfigError("graph recovery request belongs to another deployment")
+            parent = await self._graph_routes.get_rebuild(request.operation_id)
+            selected = await self._graph_routes.active_route(wiring.owner_id)
+            prior_receipt = (
+                parent is not None
+                and parent.recovery_proof_id is not None
+                and parent.recovery_evidence_reference == request.evidence_reference
+                and parent.recovery_expected_revision == request.expected_operation_revision
+                and parent.recovery_expected_epoch == request.expected_epoch
+                and parent.recovery_actor == request.actor
+                and parent.recovered_at is not None
+                and parent.state in {"failed", "target_cleaned"}
+            )
+            if prior_receipt and selected is not None:
+                assert parent is not None
+                assert parent.recovery_proof_id is not None
+                assert parent.recovered_at is not None
+                child = (
+                    await self._graph_routes.get_rebuild(selected.proof_id)
+                    if selected.proof_kind == "rebuild"
+                    else None
+                )
+                child_selected = (
+                    child is not None
+                    and child.recovery_parent_operation_id == request.operation_id
+                    and child.target == selected
+                    and child.state in {"active", "cleaned"}
+                )
+                source_selected = (
+                    selected.generation_id == parent.source.generation_id
+                    and selected.epoch == parent.source.epoch + 1
+                )
+                if not (child_selected or source_selected):
+                    raise ConfigError("graph recovery result route changed after prior proof")
+                self._graph_recovery_receipt = GraphRebuildRecoveryReceipt(
+                    request.deployment_id,
+                    request.operation_id,
+                    parent.revision,
+                    request.expected_epoch,
+                    selected.epoch,
+                    parent.recovery_proof_id,
+                    parent.recovered_at,
+                    target_already_active=child_selected,
+                )
+            else:
+                proof = await guard.prove_quiescence(request)
+                self._graph_recovery_receipt = await self._graph_routes.recover_abandoned(
+                    request, proof
+                )
+            self._pending_graph_recovery = None
+        admission = await self._graph_routes.admission_state(wiring.owner_id)
+        if admission is not None and admission.state == "draining":
+            raise ConfigError(
+                "graph rebuild remains fenced; application quiescence proof is required"
+            )
+        self._graph_route = await self._graph_routes.active_route(wiring.owner_id)
         if self._sql is not None:  # verified switches keep their manifests in SQL tables
             async with self._sql.engine.connect() as connection:
                 wiring.projection_routes = await verified_active_projection_routes(
-                    connection, wiring.owner_id
+                    connection, wiring.owner_id, self._graph_route
                 )
+        certificate_route = (
+            None if self._graph_route is None else graph_route_from_certificate(self._graph_route)
+        )
+        proposed = wiring.projection_routes.get("graph")
+        if (
+            self._graph_route is not None
+            and self._graph_route.proof_kind == "provider_switch"
+            and (
+                proposed is None
+                or proposed.operation_id != self._graph_route.proof_id
+                or proposed.generation_id != self._graph_route.generation_id
+                or proposed.verification_sha256 != self._graph_route.proof_sha256
+                or proposed.target_fingerprint != self._graph_route.target_fingerprint
+            )
+        ):
+            raise ConfigError("selected graph switch lacks a verified active operation")
+        if proposed is not None and self._graph_route is None:
+            raise ConfigError("graph switch proposal has no current route certificate")
+        if (
+            proposed is not None
+            and self._graph_route is not None
+            and proposed.generation_id != self._graph_route.generation_id
+            and proposed.source_generation_id != self._graph_route.generation_id
+        ):
+            raise ConfigError("graph switch proposal does not follow the active certificate")
+        if certificate_route is not None:
+            assert self._graph_route is not None
+            if proposed is None or proposed.generation_id == self._graph_route.generation_id:
+                wiring.projection_routes = {**wiring.projection_routes, "graph": certificate_route}
         await preflight_projection_bindings(config, wiring, self._enabled)
         if config.event_log.mode is EventLogMode.EPHEMERAL:
             _log.warning(
@@ -912,7 +1037,34 @@ class Engine:
             self._embedder,
             wiring.projection_routes,
         ):
+            if binding.projector_name == "graph" and self._graph_route is None:
+                from memspine.services.graph.neo4j import Neo4jGraphStore
+
+                if isinstance(self._graph, Neo4jGraphStore) and await self._graph.node_count():
+                    # A recreated canonical records DB has no certificate for
+                    # this deterministic initial label. Never adopt rows left
+                    # by a prior DB incarnation of the same deployment.
+                    raise ConfigError(
+                        "initial Neo4j generation scope is nonempty before binding; "
+                        "use a fresh deployment identity or retire the owned stale scope"
+                    )
             await binding_store.ensure(binding)
+        if self._graph is not None:
+            assert self._graph_routes is not None
+            self._graph_route = await self._graph_routes.active_route(self._provider_owner_id)
+            if self._graph_route is None:
+                raise ConfigError("graph startup has no current route certificate")
+            self._graph_gate = GraphAdmissionGate(self._graph_routes, self._graph_route)
+            from memspine.services.graph.neo4j import Neo4jGraphStore
+
+            if isinstance(self._graph, Neo4jGraphStore):
+                self._graph.bind_admission(self._graph_gate)
+                # Qualified/frontier reads may otherwise lazily create an
+                # index or backfill qualifier columns after an old read pin
+                # crosses a rebuild fence. Complete those writes at startup.
+                if getattr(self._graph._ex, "compiles_qualifier_filters", False):
+                    async with self._graph_gate.hold("mutation"):
+                        await self._graph._ensure_qualifier_columns()
 
         # Register pipelines before starting remote runners so workflow recovery
         # cannot observe an incomplete registry. Any start failure is covered by
@@ -933,7 +1085,11 @@ class Engine:
 
         # 5.(minimal)/6. catch-up from high-water marks; rolling mode prunes on
         # boot via the pipeline (continuous scheduling joins the P3 sleep cycle).
-        await catch_up(self._storage, list(self._projectors))
+        if self._graph_gate is None:
+            await catch_up(self._storage, list(self._projectors))
+        else:
+            async with self._graph_gate.hold("mutation"):
+                await catch_up(self._storage, list(self._projectors))
         if config.event_log.mode is EventLogMode.ROLLING:
             stats = await self._runner.run("event_log_prune", self._pipeline_ctx())  # type: ignore[union-attr]  # CI-GREEN: pre-existing typing debt
             if stats.get("pruned"):
@@ -1006,6 +1162,21 @@ class Engine:
             if self._otel is not None:
                 seams.tap_sinks.append(self._otel)  # this Engine's exporter only
         await trust_erasure_state.load(self)
+        # Canonical WRITE events for hidden dependants remain replayable. A fresh
+        # graph generation can therefore project them during catch-up; reapply
+        # the durable erasure overlay before this Engine serves any read.
+        erasure_state = self.__dict__.get("_erasure_state")
+        if self._graph is not None and erasure_state is not None and erasure_state.lost:
+            if self._graph_gate is None:
+                for record_id in erasure_state.lost:
+                    await self._graph.delete_node(record_id)
+            else:
+                async with self._graph_gate.hold("mutation"):
+                    for record_id in erasure_state.lost:
+                        await self._graph.delete_node(record_id)
+                    if self._entity_index is not None:
+                        for namespace in await self._storage.list_namespaces():
+                            await self._entity_index.purge_records(namespace, erasure_state.lost)
         self._started = True
         # Finish any accepted intake the last run did not apply.
         from memspine.ingest import gateway as intake_gateway
@@ -2539,6 +2710,7 @@ class Engine:
     ) -> tuple[MemoryRecord, str]:
         return await ingest_write._write_screened(self, storage, ns, record, memory_type, actor)
 
+    @_graph_read_pinned
     @scope_guard.viewer_guarded("retrieve")
     @_passive_scoped
     @tap.traced("read")
@@ -2576,6 +2748,7 @@ class Engine:
             include_passive,
         )
 
+    @_graph_read_pinned
     @scope_guard.viewer_guarded("search", native=True)
     @_passive_scoped
     @_snapshot_scoped
@@ -2756,6 +2929,7 @@ class Engine:
         """ContextPipe: the budget left once ``read.reply_reserve_tokens`` is kept free."""
         return compose_pack._reply_budget(self, budget_tokens)
 
+    @_graph_read_pinned
     @scope_guard.viewer_guarded("assemble", native=True)
     @_passive_scoped
     @_snapshot_scoped
@@ -3003,6 +3177,7 @@ class Engine:
         read or written; no read path calls it."""
         return await compose_answer.verify_answer(self, question, answer, context)
 
+    @_graph_read_pinned
     @scope_guard.viewer_guarded("read", native=True)
     @_passive_scoped
     @_snapshot_scoped
@@ -3888,6 +4063,12 @@ class Engine:
         ``actor`` and ``reason`` (#49) are recorded in a ``memory.audit`` event
         under ``audit.actions``.
         """
+        if hard and self._graph_gate is not None:
+            # Keep the privacy plan and its source writes on one generation.
+            async with self._graph_gate.hold("mutation"):
+                return await trust_erasure.forget(
+                    self, record_id, namespace, hard, cascade, actor=actor, reason=reason
+                )
         return await trust_erasure.forget(
             self, record_id, namespace, hard, cascade, actor=actor, reason=reason
         )
@@ -3909,6 +4090,11 @@ class Engine:
         id in the community-partition history. ``actor`` and ``reason`` go into a
         ``memory.audit`` event under ``audit.actions`` (record ids only, never the
         subject's name). Returns the erased record ids."""
+        if self._graph_gate is not None:
+            async with self._graph_gate.hold("mutation"):
+                return await trust_erasure.erase_subject(
+                    self, subject, namespace, actor=actor, reason=reason
+                )
         return await trust_erasure.erase_subject(
             self, subject, namespace, actor=actor, reason=reason
         )
@@ -3921,6 +4107,11 @@ class Engine:
         refuses the whole call before anything is touched. ``actor`` and
         ``reason`` go into a ``memory.audit`` event under ``audit.actions``.
         Returns the ids."""
+        if self._graph_gate is not None:
+            async with self._graph_gate.hold("mutation"):
+                return await trust_erasure.erase_namespace(
+                    self, namespace, actor=actor, reason=reason
+                )
         return await trust_erasure.erase_namespace(self, namespace, actor=actor, reason=reason)
 
     async def _descendants(self, storage: RecordsStore, ns: str, seeds: Sequence[str]) -> list[str]:
@@ -3957,6 +4148,12 @@ class Engine:
         await trust_erasure._forget_many(
             self, storage, ns, record_ids, hard, subject_names=subject_names
         )
+
+    async def _prepare_graph_erasure(self) -> None:
+        """Close retained graph copies after legal-hold checks, before erasure writes."""
+        from memspine.providers.graph_rebuild import cleanup_retained_neo4j
+
+        await cleanup_retained_neo4j(self, required=True)
 
     async def _erased_entity_nodes(
         self, ns: str, names: Sequence[str], *, forced: Sequence[str] = ()
@@ -4149,6 +4346,14 @@ class Engine:
         erasure state of a namespace it does not own. (Post-hard-delete the row
         is absent, which is the normal verify path and proceeds.)
         """
+        if self._graph_route is not None and self._graph_routes is not None:
+            from memspine.providers.graph_rebuild import pending_graph_rebuilds
+
+            pending = await pending_graph_rebuilds(
+                self._graph_routes, self._graph_route.deployment_id, limit=1
+            )
+            if pending:
+                raise ConfigError("graph erasure proof is pending generation cleanup")
         return await trust_erasure.verify_forget(self, record_id, namespace, probe=probe)
 
     # ── data-subject rights + audit (#46-#50) ─────────────────────────────────
@@ -5319,6 +5524,7 @@ class Engine:
         records must live in ``namespace`` — cross-namespace links refused."""
         return await derive_graph.associate(self, src_id, dst_id, namespace, rel, weight)
 
+    @_graph_read_pinned
     async def related(
         self,
         record_id: str,
@@ -5587,10 +5793,58 @@ class Engine:
     async def rebuild(self) -> dict[str, int]:
         """Rebuild every projector from seq 0 (D0.1). Raises off-window (D-45)."""
         storage = self._require_started()
-        counts = {
-            projector.name: await replay_rebuild(storage, projector)
-            for projector in self._projectors
-        }
+        from memspine.services.graph.neo4j import Neo4jGraphStore
+
+        if isinstance(self._graph, Neo4jGraphStore):
+            from memspine.providers.graph_rebuild import (
+                prepare_neo4j_rebuild,
+                rebuild_neo4j_generation,
+            )
+
+            graph_projectors = [p for p in self._projectors if p.name == "graph"]
+            if len(graph_projectors) != 1:
+                raise ConfigError("Neo4j rebuild requires one active graph projector")
+            prepared = await prepare_neo4j_rebuild(self)
+            try:
+                assert self._graph_gate is not None
+                async with self._graph_gate.hold("mutation"):
+                    counts = {
+                        projector.name: await replay_rebuild(storage, projector)
+                        for projector in self._projectors
+                        if projector.name != "graph"
+                    }
+            except BaseException as primary:
+                assert self._graph_routes is not None
+                failed = dataclasses.replace(prepared, revision=2, state="failed")
+                try:
+                    await self._graph_routes.save_rebuild(failed, expected_revision=1)
+                    await self._graph_routes.save_rebuild(
+                        dataclasses.replace(failed, revision=3, state="target_cleaned"),
+                        expected_revision=2,
+                    )
+                except BaseException as terminal_error:
+                    primary.add_note(
+                        "empty graph target terminalization was not proven: "
+                        f"{type(terminal_error).__name__}"
+                    )
+                raise
+            counts["graph"] = await rebuild_neo4j_generation(
+                self, graph_projectors[0], prepared=prepared
+            )
+            storage = self._require_started()  # generation activation reopened the records client
+        else:
+            gate = self._graph_gate
+            if gate is None:
+                counts = {
+                    projector.name: await replay_rebuild(storage, projector)
+                    for projector in self._projectors
+                }
+            else:
+                async with gate.hold("mutation"):
+                    counts = {
+                        projector.name: await replay_rebuild(storage, projector)
+                        for projector in self._projectors
+                    }
         if self._semantic is not None:
             self._semantic.invalidate_index()  # LSH state rebuilt from fresh rows
         # Replay re-deletes forgotten rows, and the pre-rebuild table lives on in
@@ -5612,6 +5866,53 @@ class Engine:
                         await self._entity_index.purge_records(ns, lost.lost)
         _log.info(EVENT_REBUILD, counts=counts)
         return counts
+
+    async def recover_graph_rebuild(
+        self,
+        request: GraphRebuildRecoveryRequest,
+        *,
+        quiescence_guard: GraphRebuildQuiescenceGuard,
+    ) -> dict[str, int]:
+        """Prove an interrupted coordinator stopped, then complete public rebuild.
+
+        A pre-cutover operation is terminalized, its private copy cleaned, and
+        replay starts afresh into a new generation.  A committed target is only
+        reopened and cleaned; the old source is never reactivated.
+        """
+        if self._started:
+            raise ConfigError("graph rebuild recovery requires an unstarted Engine")
+        self._pending_graph_recovery = (request, quiescence_guard)
+        self._graph_recovery_receipt = None
+        try:
+            await self.start()
+        finally:
+            self._pending_graph_recovery = None
+        receipt = self._graph_recovery_receipt
+        if receipt is None:
+            raise ConfigError("graph recovery did not persist a receipt")
+        from memspine.providers.graph_rebuild import cleanup_retained_neo4j
+
+        await cleanup_retained_neo4j(self, required=True)
+        if receipt.target_already_active:
+            route = self._graph_route
+            if route is None:
+                raise ConfigError("committed graph recovery route changed before reopen")
+            if route.proof_id != request.operation_id:
+                assert self._graph_routes is not None
+                continuation = await self._graph_routes.get_rebuild(route.proof_id)
+                if (
+                    continuation is None
+                    or continuation.recovery_parent_operation_id != request.operation_id
+                    or continuation.target != route
+                    or continuation.state not in {"active", "cleaned"}
+                ):
+                    raise ConfigError("committed graph recovery continuation is not selected")
+            return {"graph": route.checkpoint_seq}
+        self._recovery_parent_operation_id = request.operation_id
+        try:
+            return await self.rebuild()
+        finally:
+            self._recovery_parent_operation_id = None
 
     def _provider_status_service(self) -> ProviderStatusService:
         self._require_started()
@@ -5862,6 +6163,31 @@ class Engine:
         return await self._require_started().list_records(namespace, memory_type, group_id)
 
     async def _append_and_project(self, event: MemoryEvent) -> None:
+        gate = self._graph_gate
+        if gate is None:
+            await self._append_and_project_admitted(event)
+        else:
+            try:
+                async with gate.hold("mutation"):
+                    await self._append_and_project_admitted(event)
+            except ConfigError:
+                # RETRIEVE is optional access feedback for a pinned read. A
+                # cutover can fence new writes while the old read and its
+                # native graph calls still complete on the retained source.
+                # Only omit this feedback when the durable route has moved or
+                # is draining; all other configuration failures still surface.
+                token = current_graph_token()
+                if event.kind is EventKind.RETRIEVE and token is not None and token.kind == "read":
+                    state = await gate.port.admission_state(gate.route.deployment_id)
+                    if state is not None and (
+                        state.state != "open"
+                        or state.generation_id != gate.route.generation_id
+                        or state.epoch != gate.route.epoch
+                    ):
+                        return
+                raise
+
+    async def _append_and_project_admitted(self, event: MemoryEvent) -> None:
         """The one internal path from an event to its projections.
 
         Inline-runner semantics (P1): the appended event is in hand — apply it
@@ -5957,6 +6283,16 @@ class Engine:
 
     @asynccontextmanager
     async def _projection_batch(self) -> AsyncIterator[None]:
+        gate = self._graph_gate
+        if gate is None:
+            async with self._projection_batch_admitted():
+                yield
+        else:
+            async with gate.hold("mutation"), self._projection_batch_admitted():
+                yield
+
+    @asynccontextmanager
+    async def _projection_batch_admitted(self) -> AsyncIterator[None]:
         """Group the projection work of many events (one ``ingest_messages`` call).
 
         Every event is still appended and applied one at a time, so the log, the

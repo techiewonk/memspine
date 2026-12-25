@@ -1257,6 +1257,11 @@ async def preflight_projection_bindings(
                 raise ConfigError(
                     f"projector {projector_name!r} settings do not match the verified switch target fingerprint"
                 )
+        if projector_name == "graph" and descriptor.ref.name == "neo4j" and route is None:
+            # A fresh records DB cannot adopt nodes left in the deterministic
+            # initial Neo4j label. The Engine checks that physical scope after
+            # provider construction and only then persists its first binding.
+            continue
         bindings.append(
             ProjectionTargetBinding(
                 deployment_id=wiring.owner_id,
@@ -1281,6 +1286,14 @@ async def preflight_projection_bindings(
 
 
 async def build_graph_store(config: MemspineConfig, wiring: Wiring) -> GraphStore:
+    return await build_graph_store_for_route(config, wiring, expected_target_fingerprint=None)
+
+
+async def build_graph_store_for_route(
+    config: MemspineConfig, wiring: Wiring, *, expected_target_fingerprint: str | None
+) -> GraphStore:
+    from memspine.providers.projection_bindings import projection_target_fingerprint
+
     descriptor = _graph_descriptor(config, wiring)
     route = wiring.projection_routes.get("graph")
     if route is not None and descriptor.ref.name != route.provider:
@@ -1290,11 +1303,24 @@ async def build_graph_store(config: MemspineConfig, wiring: Wiring) -> GraphStor
             "controlled graph switching is unsupported for sql_adjacency because it shares the authoritative SQL database"
         )
     settings = _settings(descriptor, config.storage.graph.settings)
+    if wiring.owner_id is None:
+        raise ConfigError("graph generation requires a deployment owner")
+    target_fingerprint = projection_target_fingerprint(
+        config,
+        category="graph",
+        provider=descriptor.ref,
+        settings=settings,
+        deployment_id=wiring.owner_id,
+    )
+    expected = expected_target_fingerprint or (None if route is None else route.target_fingerprint)
+    if expected is not None and target_fingerprint != expected:
+        raise ConfigError("resolved graph endpoint differs from the certified route")
     context = GraphBuildContext(
         shared_build_context(config, wiring),
         _storage_placement(config, wiring),
         wiring.sql,
         getattr(route, "physical_generation_id", "active"),
+        target_fingerprint=target_fingerprint,
     )
     result = await _build_provider(
         wiring, descriptor, settings, context, result_key="graph.primary"

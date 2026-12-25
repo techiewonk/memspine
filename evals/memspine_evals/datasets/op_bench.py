@@ -107,12 +107,14 @@ class OPBenchDataset:
             raise ValueError("per_task must be a positive int or None")
         self.tasks, self.both_personas, self.licence = tasks, both_personas, licence
         self.per_task = per_task
+        history_bytes = self.locomo_path.read_bytes()
+        task_bytes = self.task_path.read_bytes()
         digest = hashlib.sha256()
-        for path in (self.locomo_path, self.task_path):
-            digest.update(path.name.encode() + b"\0" + path.read_bytes())
+        for path, raw in ((self.locomo_path, history_bytes), (self.task_path, task_bytes)):
+            digest.update(path.name.encode() + b"\0" + raw)
         self._sha = digest.hexdigest()
         self.revision_id = f"sha256:{self._sha[:16]}" if revision_id == "auto" else revision_id
-        self._items = list(self._build())
+        self._items = list(self._build(history_bytes, task_bytes))
 
     def info(self) -> DatasetInfo:
         return DatasetInfo(
@@ -136,9 +138,13 @@ class OPBenchDataset:
     def items(self) -> Iterator[EvalItem]:
         yield from self._items
 
-    def _build(self) -> Iterator[EvalItem]:
-        locomo = list(LoCoMoDataset(self.locomo_path, revision_id="op_bench").items())
-        tasks_raw: list[dict[str, Any]] = json.loads(self.task_path.read_text(encoding="utf-8"))
+    def _build(self, history_bytes: bytes, task_bytes: bytes) -> Iterator[EvalItem]:
+        locomo = list(
+            LoCoMoDataset(
+                self.locomo_path, revision_id="op_bench", _source_bytes=history_bytes
+            ).items()
+        )
+        tasks_raw: list[dict[str, Any]] = json.loads(task_bytes.decode("utf-8"))
         for index, entry in enumerate(tasks_raw):
             if index >= len(locomo) or not isinstance(entry, dict):
                 continue

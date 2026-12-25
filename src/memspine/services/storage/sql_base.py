@@ -37,6 +37,7 @@ from sqlalchemy import (
     or_,
     select,
     text,
+    update,
 )
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -59,6 +60,7 @@ from memspine.services.storage.entity_index_tables import (
     entity_index_state,
     entity_index_table,
 )
+from memspine.services.storage.graph_admission import current_graph_token
 
 # Imported for its table too: ``provider_deployment_identity`` joins ``metadata`` before any
 # ``create_all`` (``:memory:``) runs.
@@ -66,6 +68,7 @@ from memspine.services.storage.provider_metadata import (
     SqlProjectionBindingStore,
     sql_claim_deployment_id,
 )
+from memspine.services.storage.provider_tables import _graph_admission, _graph_holders
 from memspine.services.storage.records_port import (
     EntityIndexAdvance,
     EntityIndexApplyBatch,
@@ -78,6 +81,7 @@ from memspine.services.storage.sqlite.schema import (
     memory_events,
     memory_records,
     projector_offsets,
+    provider_projector_bindings,
     record_append_erasure_fence,
     record_append_identity,
     record_projection_visibility,
@@ -92,6 +96,7 @@ from memspine.trust.erasure import redact_record, scrub_partition_nodes
 if TYPE_CHECKING:
     from memspine.schemas.durable.common import OwnerScope
     from memspine.schemas.durable.lineage import LineageEdge
+    from memspine.services.storage.graph_rebuild_port import GraphRoutePort
     from memspine.services.storage.intake_port import IntakeLedger
     from memspine.services.storage.records_port import (
         LeasePort,
@@ -471,11 +476,91 @@ class SqlStorage(ServiceAdapter):
 
     async def _guard_event_append(self, conn: AsyncConnection) -> None:
         """Serialize PostgreSQL sequence allocation through transaction completion."""
+        await self._graph_source_guard_on(conn)
         if self._is_postgres:
             await conn.execute(
                 text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
                 {"key": _EVENT_APPEND_LOCK},
             )
+
+    async def _source_then_entity_lock(
+        self, conn: AsyncConnection, namespace: str | None, *, exclusive: bool = False
+    ) -> None:
+        """Reserve admission before advisory locks; reserve SQLite's writer first."""
+        if self._is_postgres:
+            await self._graph_source_guard_on(conn)
+        await self._entity_lock(conn, namespace, exclusive=exclusive)
+        if not self._is_postgres:
+            await self._graph_source_guard_on(conn)
+
+    async def _graph_source_guard_on(
+        self, conn: AsyncConnection, *, require_holder: bool = False
+    ) -> None:
+        """Serialize a source mutation with graph drain/activation in this transaction."""
+        state = (
+            (await conn.execute(select(_graph_admission).with_for_update()))
+            .mappings()
+            .one_or_none()
+        )
+        if state is None:
+            bound_graph = await conn.scalar(
+                select(provider_projector_bindings.c.provider).where(
+                    provider_projector_bindings.c.projector_name == "graph"
+                )
+            )
+            if bound_graph is not None:
+                raise StorageError("bound graph generation has no durable admission row")
+            return  # no graph generation has been bound in this records store
+        token = current_graph_token()
+        if token is None:
+            allowed = state["state"] == "open" and not require_holder
+        else:
+            holder = (
+                await conn.execute(
+                    select(_graph_holders.c.holder_id).where(
+                        _graph_holders.c.holder_id == token.holder_id,
+                        _graph_holders.c.owner_nonce == token.owner_nonce,
+                        _graph_holders.c.deployment_id == token.deployment_id,
+                        _graph_holders.c.generation_id == token.generation_id,
+                        _graph_holders.c.epoch == token.epoch,
+                        _graph_holders.c.kind == token.kind,
+                        _graph_holders.c.operation_id == token.operation_id,
+                    )
+                )
+            ).scalar_one_or_none()
+            allowed = (
+                holder is not None
+                and state["deployment_id"] == token.deployment_id
+                and state["generation_id"] == token.generation_id
+                and (
+                    (
+                        token.kind == "mutation"
+                        and (
+                            (state["state"] == "open" and state["epoch"] == token.epoch)
+                            or (state["state"] == "draining" and state["epoch"] == token.epoch + 1)
+                        )
+                    )
+                    or (
+                        token.kind == "coordinator"
+                        and state["state"] == "draining"
+                        and state["epoch"] == token.epoch
+                        and state["operation_id"] is not None
+                        and state["operation_id"] == token.operation_id
+                    )
+                )
+            )
+        if not allowed:
+            raise StorageError("graph source mutation is fenced or has a stale holder")
+        changed = await conn.execute(
+            update(_graph_admission)
+            .where(
+                _graph_admission.c.deployment_id == state["deployment_id"],
+                _graph_admission.c.revision == state["revision"],
+            )
+            .values(revision=int(state["revision"]) + 1)
+        )
+        if changed.rowcount != 1:
+            raise StorageError("graph source admission changed during mutation")
 
     async def _record_append_fence_on(
         self, conn: AsyncConnection, event: MemoryEvent, *, trusted_replay: bool = False
@@ -563,7 +648,7 @@ class SqlStorage(ServiceAdapter):
         # Both dialects return the generated identity via RETURNING (Postgres
         # natively; SQLite via SQLAlchemy's rowid fetch) in inserted_primary_key.
         async with self._client.engine.begin() as conn:
-            await self._entity_lock(conn, None)
+            await self._source_then_entity_lock(conn, None)
             await self._guard_event_append(conn)
             await self._record_append_fence_on(conn, event)
             result = await conn.execute(stmt)
@@ -724,7 +809,7 @@ class SqlStorage(ServiceAdapter):
         if event.seq is not None or self._mode is EventLogMode.EPHEMERAL:
             raise StorageError("replay requires a fresh event and persisted target log")
         async with self._client.engine.begin() as conn:
-            await self._entity_lock(conn, None)
+            await self._source_then_entity_lock(conn, None)
             await self._guard_event_append(conn)
             await self._record_append_fence_on(conn, event, trusted_replay=True)
             if self._is_postgres and event.kind is EventKind.REGISTRY_ERASURE_FENCE:
@@ -769,7 +854,7 @@ class SqlStorage(ServiceAdapter):
         stmt = self._event_insert(event)
         offsets: list[int] = []
         async with self._client.engine.begin() as conn:
-            await self._entity_lock(conn, None)
+            await self._source_then_entity_lock(conn, None)
             await self._guard_event_append(conn)
             await self._record_append_fence_on(conn, event)
             result = await conn.execute(stmt)
@@ -926,7 +1011,7 @@ class SqlStorage(ServiceAdapter):
         if self._mode is EventLogMode.EPHEMERAL:
             return
         async with self._client.engine.begin() as conn:
-            await self._entity_lock(conn, None, exclusive=True)
+            await self._source_then_entity_lock(conn, None, exclusive=True)
             await self._entity_register(conn)
 
     async def assert_full_event_history(self) -> None:
@@ -1014,7 +1099,7 @@ class SqlStorage(ServiceAdapter):
         if limit <= 0 or target_seq < 0:
             raise ValueError("entity-index limit must be positive and target nonnegative")
         async with self._client.engine.begin() as conn:
-            await self._entity_lock(conn, namespace)
+            await self._source_then_entity_lock(conn, namespace)
             epoch = await self._entity_register(conn)
             scan_cursor, cursor, revision = await self._entity_namespace(conn, namespace)
             head = await conn.scalar(select(func.max(memory_events.c.seq)))
@@ -1085,7 +1170,7 @@ class SqlStorage(ServiceAdapter):
         apply_purge: EntityIndexApplyPurge,
     ) -> EntityIndexAdvance:
         async with self._client.engine.begin() as conn:
-            await self._entity_lock(conn, namespace)
+            await self._source_then_entity_lock(conn, namespace)
             epoch = await self._entity_register(conn)
             scan_cursor, cursor, revision = await self._entity_namespace(conn, namespace)
             effects = await apply_purge(
@@ -1130,6 +1215,7 @@ class SqlStorage(ServiceAdapter):
             raise RebuildUnavailableError("ephemeral event log has no replayable history")
         async with self._client.engine.begin() as conn:
             if self._is_postgres:
+                await self._graph_source_guard_on(conn)
                 await conn.execute(
                     text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
                     {"key": _ENTITY_RESET_GATE},
@@ -1140,6 +1226,8 @@ class SqlStorage(ServiceAdapter):
                 )
             else:
                 await conn.exec_driver_sql("BEGIN IMMEDIATE")
+            if not self._is_postgres:
+                await self._graph_source_guard_on(conn)
             epoch = await self._entity_register(conn) + 1
             pruned = await conn.scalar(
                 select(entity_index_state.c.pruned_seq).where(entity_index_state.c.id == 1)
@@ -1202,7 +1290,7 @@ class SqlStorage(ServiceAdapter):
         if self._mode is EventLogMode.EPHEMERAL:
             return
         async with self._client.engine.begin() as conn:
-            await self._entity_lock(conn, None, exclusive=True)
+            await self._source_then_entity_lock(conn, None, exclusive=True)
             await self._records_writer_lock(conn)
             await self._records_register(conn)
 
@@ -1225,7 +1313,7 @@ class SqlStorage(ServiceAdapter):
         if target_seq < 0 or limit <= 0:
             raise ValueError("records projection target must be nonnegative and limit positive")
         async with self._client.engine.begin() as conn:
-            await self._entity_lock(conn, None)
+            await self._source_then_entity_lock(conn, None)
             await self._records_writer_lock(conn)
             cursor = await self._records_register(conn)
             rows = (
@@ -1268,7 +1356,7 @@ class SqlStorage(ServiceAdapter):
         async with self._ephemeral_records_lock:
             projected = event.model_copy(update={"seq": self._ephemeral_seq + 1})
             async with self._client.engine.begin() as conn:
-                await self._entity_lock(conn, None)
+                await self._source_then_entity_lock(conn, None)
                 await self._guard_event_append(conn)
                 await self._record_append_fence_on(conn, projected)
                 await self._records_writer_lock(conn)
@@ -1285,7 +1373,7 @@ class SqlStorage(ServiceAdapter):
         if self._mode is EventLogMode.EPHEMERAL:
             raise RebuildUnavailableError("ephemeral event log has no replayable history")
         async with self._client.engine.begin() as conn:
-            await self._entity_lock(conn, None, exclusive=True)
+            await self._source_then_entity_lock(conn, None, exclusive=True)
             await self._records_writer_lock(conn)
             pruned = await conn.scalar(
                 select(entity_index_state.c.pruned_seq).where(entity_index_state.c.id == 1)
@@ -1323,6 +1411,11 @@ class SqlStorage(ServiceAdapter):
     def projection_bindings(self) -> ProjectionBindingPort:
         return SqlProjectionBindingStore(self._client.engine)
 
+    def graph_routes(self) -> GraphRoutePort:
+        from memspine.services.storage.provider_graph_route_sql import SqlGraphRouteStore
+
+        return SqlGraphRouteStore(self._client.engine)
+
     async def add_lineage(self, edges: Sequence[LineageEdge], namespace: str | None = None) -> int:
         from memspine.store.lineage import add_edges
 
@@ -1359,6 +1452,13 @@ class SqlStorage(ServiceAdapter):
         async with self._client.engine.connect() as conn:
             rows = (await conn.execute(stmt)).all()
         return [self._row_to_event(row._mapping) for row in rows]
+
+    async def event_head_seq(self) -> int:
+        if self._mode is EventLogMode.EPHEMERAL:
+            return 0
+        async with self._client.engine.connect() as conn:
+            head = await conn.scalar(select(func.max(memory_events.c.seq)))
+        return int(head or 0)
 
     async def read_scoped_events(
         self, namespace: str, kinds: Sequence[EventKind], *, after_seq: int, limit: int
@@ -1434,6 +1534,8 @@ class SqlStorage(ServiceAdapter):
             },
         )
         async with self._client.engine.begin() as conn:
+            if projector_name == "graph":
+                await self._graph_source_guard_on(conn, require_holder=True)
             await conn.execute(stmt)
 
     async def reset_offset(self, projector_name: str) -> None:
@@ -1448,6 +1550,17 @@ class SqlStorage(ServiceAdapter):
             self._ephemeral_offsets.pop(projector_name, None)
             return
         async with self._client.engine.begin() as conn:
+            if projector_name == "graph":
+                await self._graph_source_guard_on(conn, require_holder=True)
+                provider = await conn.scalar(
+                    select(provider_projector_bindings.c.provider).where(
+                        provider_projector_bindings.c.projector_name == "graph"
+                    )
+                )
+                if provider is not None and str(provider).startswith("graph:neo4j:"):
+                    raise StorageError(
+                        "active Neo4j graph offset cannot be reset; rebuild an isolated generation"
+                    )
             await conn.execute(
                 delete(projector_offsets).where(
                     projector_offsets.c.projector_name == projector_name
@@ -1468,7 +1581,7 @@ class SqlStorage(ServiceAdapter):
         async with self._client.engine.begin() as conn:
             # A reset moves the entity-index offset back to zero.  Retention must
             # observe that reset under the same gate before it chooses a cutoff.
-            await self._entity_lock(conn, None, exclusive=True)
+            await self._source_then_entity_lock(conn, None, exclusive=True)
             # Sequence allocation and retention's deletion set must be ordered;
             # the durable watermark records rows actually removed, not gaps from
             # PostgreSQL transactions that rolled back after allocating a seq.
@@ -1559,9 +1672,8 @@ class SqlStorage(ServiceAdapter):
         await conn.execute(stmt)
 
     async def upsert_record(self, record: MemoryRecord) -> None:
-        self._forget_listed(record.record_id, record.namespace)
         async with self._client.engine.begin() as conn:
-            await self._entity_lock(conn, None)
+            await self._source_then_entity_lock(conn, None)
             await self._records_writer_lock(conn)
             fenced = await conn.scalar(
                 select(record_append_erasure_fence.c.record_id).where(
@@ -1585,6 +1697,7 @@ class SqlStorage(ServiceAdapter):
             if append_owner is not None and append_owner != record.namespace:
                 raise StorageError("record id belongs to another namespace")
             await self._put_record_on(conn, record)
+        self._forget_listed(record.record_id, record.namespace)
 
     async def get_record(self, record_id: str) -> MemoryRecord | None:
         stmt = select(memory_records).where(memory_records.c.record_id == record_id)
@@ -1937,12 +2050,12 @@ class SqlStorage(ServiceAdapter):
 
     async def delete_all_records(self) -> None:
         """Projector rebuild support: drop the read model, keep the log."""
-        self._listed.clear()
-        self._deleted_ids.clear()  # the rebuild re-derives the read model from the redacted log
         async with self._client.engine.begin() as conn:
-            await self._entity_lock(conn, None)
+            await self._source_then_entity_lock(conn, None)
             await self._records_writer_lock(conn)
             await conn.execute(delete(memory_records))
+        self._listed.clear()
+        self._deleted_ids.clear()  # the rebuild re-derives the read model from the redacted log
 
     async def _delete_record_on(self, conn: AsyncConnection, record_id: str) -> None:
         await conn.execute(delete(memory_records).where(memory_records.c.record_id == record_id))
@@ -1950,12 +2063,12 @@ class SqlStorage(ServiceAdapter):
     async def delete_record(self, record_id: str) -> None:
         """M7 hard-delete: remove one row from the read model (projector-driven
         by a FORGET(hard) event; the log side is ``redact_event_payloads``)."""
-        self._forget_listed(record_id)
-        self._deleted_ids.add(record_id)
         async with self._client.engine.begin() as conn:
-            await self._entity_lock(conn, None)
+            await self._source_then_entity_lock(conn, None)
             await self._records_writer_lock(conn)
             await self._delete_record_on(conn, record_id)
+        self._forget_listed(record_id)
+        self._deleted_ids.add(record_id)
 
     async def list_children(self, namespace: str, parent_ids: Sequence[str]) -> list[MemoryRecord]:
         """#43: records of ``namespace`` whose ``source.parents`` name any of
@@ -2003,6 +2116,7 @@ class SqlStorage(ServiceAdapter):
         record_ids = [record_id] if isinstance(record_id, str) else list(record_id)
         redacted: list[int] = []
         async with self._client.engine.begin() as conn:
+            await self._graph_source_guard_on(conn)
             rows = (await conn.execute(select(memory_events))).all()
             for row in rows:
                 mapping = row._mapping
@@ -2044,6 +2158,7 @@ class SqlStorage(ServiceAdapter):
             return []
         rewritten: list[int] = []
         async with self._client.engine.begin() as conn:
+            await self._graph_source_guard_on(conn)
             statement = select(memory_events).where(
                 memory_events.c.namespace == namespace,
                 memory_events.c.kind == EventKind.MARKER.value,

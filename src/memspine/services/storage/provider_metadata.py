@@ -10,16 +10,26 @@ the SQL implementation (SQLite and Postgres). The MongoDB store implements the s
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import Column, Integer, String, Table, select, update
+from sqlalchemy import Column, Integer, String, Table, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from memspine.exceptions import ConfigError
 from memspine.observability.logging import get_logger
+from memspine.services.storage.graph_rebuild_port import (
+    GraphRouteCertificate,
+    initial_graph_route,
+)
+from memspine.services.storage.provider_tables import (
+    _graph_admission,
+    _graph_holders,
+    _graph_rebuilds,
+)
 from memspine.services.storage.records_port import (
     ProjectionTargetBinding,
     binding_source_name,
@@ -97,13 +107,36 @@ class SqlProjectionBindingStore:
             bindings.c.deployment_id == target.deployment_id,
             bindings.c.projector_name == target.projector_name,
         )
-        columns = (bindings.c.provider, bindings.c.target_fingerprint, bindings.c.generation_id)
+        columns = (
+            bindings.c.provider,
+            bindings.c.target_fingerprint,
+            bindings.c.generation_id,
+            bindings.c.route_certificate,
+        )
         offset_of = select(projector_offsets.c.last_seq).where(
             projector_offsets.c.projector_name == target.projector_name
         )
         async with self._engine.begin() as conn:
-            row = (await conn.execute(select(*columns).where(*key))).first()
+            if conn.dialect.name == "sqlite":
+                await conn.exec_driver_sql("BEGIN IMMEDIATE")
+            row = (await conn.execute(select(*columns).where(*key).with_for_update())).first()
             if row is not None:
+                if target.projector_name == "graph" and row.route_certificate is None:
+                    raise ConfigError("graph binding lacks a current route certificate")
+                if target.projector_name == "graph":
+                    try:
+                        saved_route = GraphRouteCertificate.from_mapping(row.route_certificate)
+                    except (TypeError, ValueError) as exc:
+                        raise ConfigError(
+                            "graph binding has a non-current route certificate"
+                        ) from exc
+                    if (
+                        saved_route.deployment_id != target.deployment_id
+                        or saved_route.provider != row.provider
+                        or saved_route.target_fingerprint != row.target_fingerprint
+                        or saved_route.generation_id != row.generation_id
+                    ):
+                        raise ConfigError("graph binding certificate disagrees with its target")
                 if (
                     row.provider == target.provider
                     and row.target_fingerprint == target.target_fingerprint
@@ -133,6 +166,80 @@ class SqlProjectionBindingStore:
                         f"projector {target.projector_name!r} offset does not match the "
                         "verified target checkpoint; startup is blocked"
                     )
+                route_certificate = row.route_certificate
+                if target.projector_name == "graph":
+                    if not target.verified_operation_id or not target.verification_sha256:
+                        raise ConfigError("verified graph switch lacks its durable proof identity")
+                    try:
+                        source_route = GraphRouteCertificate.from_mapping(route_certificate)
+                    except (TypeError, ValueError) as exc:
+                        raise ConfigError(
+                            "verified graph switch source certificate is invalid"
+                        ) from exc
+                    if (
+                        source_route.deployment_id != target.deployment_id
+                        or source_route.provider != row.provider
+                        or source_route.target_fingerprint != row.target_fingerprint
+                        or source_route.generation_id != row.generation_id
+                    ):
+                        raise ConfigError("verified graph switch source certificate disagrees")
+                    admission = (
+                        (
+                            await conn.execute(
+                                select(_graph_admission)
+                                .where(_graph_admission.c.deployment_id == target.deployment_id)
+                                .with_for_update()
+                            )
+                        )
+                        .mappings()
+                        .one_or_none()
+                    )
+                    if (
+                        admission is None
+                        or admission["state"] != "open"
+                        or admission["generation_id"] != row.generation_id
+                        or admission["epoch"] != source_route.epoch
+                    ):
+                        raise ConfigError("verified graph switch has no matching admission state")
+                    assert admission is not None
+                    pending_copy = await conn.scalar(
+                        select(_graph_rebuilds.c.operation_id)
+                        .where(
+                            _graph_rebuilds.c.deployment_id == target.deployment_id,
+                            _graph_rebuilds.c.state.notin_(["cleaned", "target_cleaned"]),
+                        )
+                        .limit(1)
+                    )
+                    if pending_copy is not None:
+                        raise ConfigError(
+                            "verified graph switch has a prior generation cleanup obligation"
+                        )
+                    holders = int(
+                        await conn.scalar(
+                            select(func.count())
+                            .select_from(_graph_holders)
+                            .where(
+                                _graph_holders.c.deployment_id == target.deployment_id,
+                                _graph_holders.c.kind.in_(["mutation", "coordinator"]),
+                            )
+                        )
+                        or 0
+                    )
+                    if holders:
+                        raise ConfigError("verified graph switch has active mutation holders")
+                    route_certificate = asdict(
+                        GraphRouteCertificate(
+                            target.deployment_id,
+                            target.provider,
+                            target.target_fingerprint,
+                            target.generation_id,
+                            current_offset,
+                            source_route.epoch + 1,
+                            "provider_switch",
+                            target.verified_operation_id,
+                            target.verification_sha256,
+                        )
+                    )
                 result = await conn.execute(
                     update(bindings)
                     .where(
@@ -145,11 +252,23 @@ class SqlProjectionBindingStore:
                         provider=target.provider,
                         target_fingerprint=target.target_fingerprint,
                         generation_id=target.generation_id,
+                        route_certificate=route_certificate,
                         updated_at=datetime.now(UTC).isoformat(),
                     )
                 )
                 if result.rowcount != 1:
                     raise ConfigError("projector binding changed during verified activation")
+                if target.projector_name == "graph":
+                    assert admission is not None
+                    await conn.execute(
+                        update(_graph_admission)
+                        .where(_graph_admission.c.deployment_id == target.deployment_id)
+                        .values(
+                            generation_id=target.generation_id,
+                            epoch=source_route.epoch + 1,
+                            revision=int(admission["revision"]) + 1,
+                        )
+                    )
                 return target.generation_id
 
             offset = await conn.scalar(offset_of)
@@ -174,9 +293,46 @@ class SqlProjectionBindingStore:
                     provider=target.provider,
                     target_fingerprint=target.target_fingerprint,
                     generation_id=target.generation_id,
+                    route_certificate=(
+                        asdict(
+                            initial_graph_route(
+                                target.deployment_id,
+                                target.provider,
+                                target.target_fingerprint,
+                                target.generation_id,
+                            )
+                        )
+                        if target.projector_name == "graph"
+                        else None
+                    ),
                     updated_at=datetime.now(UTC).isoformat(),
                 )
             )
             saved = (await conn.execute(select(*columns).where(*key))).one()
             require_binding_match(target, saved.provider, saved.target_fingerprint)
+            if target.projector_name == "graph":
+                if saved.route_certificate is None:
+                    raise ConfigError("concurrent graph binder lacks a route certificate")
+                await conn.execute(
+                    _insert_ignore(
+                        conn.dialect.name,
+                        _graph_admission,
+                        ["deployment_id"],
+                        deployment_id=target.deployment_id,
+                        generation_id=saved.generation_id,
+                        epoch=0,
+                        state="open",
+                        operation_id=None,
+                        revision=1,
+                    )
+                )
+                admission = (
+                    await conn.execute(
+                        select(_graph_admission.c.generation_id).where(
+                            _graph_admission.c.deployment_id == target.deployment_id
+                        )
+                    )
+                ).scalar_one()
+                if admission != saved.generation_id:
+                    raise ConfigError("graph admission and initial binding disagree")
             return str(saved.generation_id)

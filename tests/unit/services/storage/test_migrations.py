@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from sqlalchemy import Connection, create_engine, inspect, text
 
 from memspine.services.storage import migrations
@@ -19,7 +20,7 @@ def _versions(conn: Connection) -> list[str]:
 
 
 def test_the_tree_has_one_head() -> None:
-    assert migrations.heads() == ["0001"]
+    assert migrations.heads() == ["0002"]
 
 
 def test_alembic_config_points_at_the_shared_tree_and_escapes_percent() -> None:
@@ -60,3 +61,30 @@ def test_ensure_schema_keeps_existing_rows(tmp_path: Path) -> None:
         migrations.ensure_schema(conn)
         rows = conn.execute(text("SELECT deployment_id, epoch FROM provider_change_fences"))
         assert [tuple(r) for r in rows] == [("d", 3)]
+
+
+def test_old_development_schema_is_rejected_without_adoption(tmp_path: Path) -> None:
+    url = f"sqlite:///{tmp_path / 'old.db'}"
+    engine = create_engine(url)
+    with engine.begin() as conn:
+        conn.execute(text("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL)"))
+        conn.execute(text("INSERT INTO alembic_version (version_num) VALUES ('0001')"))
+        conn.execute(
+            text(
+                "CREATE TABLE provider_projector_bindings (deployment_id VARCHAR(256), "
+                "projector_name VARCHAR(128), provider VARCHAR(128), "
+                "target_fingerprint VARCHAR(128), generation_id VARCHAR(128), "
+                "updated_at VARCHAR(64))"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO provider_projector_bindings VALUES "
+                "('d', 'graph', 'graph:neo4j:v1', 'fingerprint', 'active', 'old')"
+            )
+        )
+    with pytest.raises(RuntimeError, match="cannot be upgraded in place"):
+        migrations.upgrade_to_head(migrations.alembic_config(url))
+    with engine.connect() as conn:
+        assert _versions(conn) == ["0001"]
+        assert conn.scalar(text("SELECT COUNT(*) FROM provider_projector_bindings")) == 1

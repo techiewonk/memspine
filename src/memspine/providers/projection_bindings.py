@@ -106,6 +106,8 @@ def projection_target_bindings(
                 ),
                 source_generation_id=None if route is None else route.source_generation_id,
                 verified_checkpoint_seq=(None if route is None else route.target_checkpoint_seq),
+                verified_operation_id=(None if route is None else route.operation_id),
+                verification_sha256=(None if route is None else route.verification_sha256),
             )
         )
     return tuple(bindings)

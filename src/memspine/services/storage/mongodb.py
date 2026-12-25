@@ -31,6 +31,7 @@ from __future__ import annotations
 import contextlib
 import json
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -54,6 +55,12 @@ from memspine.exceptions import ConfigError, RebuildUnavailableError, StorageErr
 from memspine.observability.logging import get_logger
 from memspine.schemas.durable.lineage import LineageEdge
 from memspine.services.base import CapabilityManifest, ServiceAdapter
+from memspine.services.storage.graph_admission import current_graph_token
+from memspine.services.storage.graph_rebuild_port import (
+    GraphRouteCertificate,
+    GraphRoutePort,
+    initial_graph_route,
+)
 from memspine.services.storage.records_port import (
     EntityIndexAdvance,
     EntityIndexApplyBatch,
@@ -108,7 +115,7 @@ _ENTITY_INDEX_KINDS = (
 _ENTITY_INDEX_PURGE_PREFIX_PAGE = 2048
 
 #: Collection-setup version (bump with a migration step in :meth:`MongoRecordsStore.start`).
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 SCHEMA_REVISION = f"mongodb-records-v{SCHEMA_VERSION}"
 
 Doc = dict[str, Any]
@@ -574,9 +581,10 @@ class MongoProjectionBindingStore:
     a compare-and-swap on the old provider, target and generation. The offset it checks is the
     store's own ``offsets`` document, as on SQL."""
 
-    def __init__(self, bindings: AsyncCollection[Doc], offsets: AsyncCollection[Doc]) -> None:
-        self._bindings = bindings
-        self._offsets = offsets
+    def __init__(self, store: MongoRecordsStore) -> None:
+        self._store = store
+        self._bindings = store._c("projector_bindings")
+        self._offsets = store._c("offsets")
 
     @staticmethod
     def _key(deployment_id: str, projector_name: str) -> Doc:
@@ -592,6 +600,8 @@ class MongoProjectionBindingStore:
 
     async def ensure(self, target: ProjectionTargetBinding) -> str:
         """As :meth:`SqlProjectionBindingStore.ensure` (same refusals, same messages)."""
+        if target.projector_name == "graph":
+            return await self._ensure_graph(target)
         key = self._key(target.deployment_id, target.projector_name)
         row = await self._bindings.find_one(key)
         if row is not None:
@@ -673,6 +683,100 @@ class MongoProjectionBindingStore:
         assert saved is not None  # inserted above or by the concurrent winner
         require_binding_match(target, str(saved["provider"]), str(saved["target_fingerprint"]))
         return str(saved["generation_id"])
+
+    async def _ensure_graph(self, target: ProjectionTargetBinding) -> str:
+        """The graph binding, certificate, admission and checkpoint share one commit."""
+        key = self._key(target.deployment_id, "graph")
+
+        async def body(session: AsyncClientSession) -> str:
+            row = await self._bindings.find_one(key, session=session)
+            offset = await self._offsets.find_one({"_id": "graph"}, session=session)
+            checkpoint = int(offset["last_seq"]) if offset is not None else 0
+            if row is None:
+                if checkpoint > 0:
+                    raise ConfigError(
+                        "projector 'graph' has a non-zero unbound offset without a provider "
+                        "target binding; a verified projection rebuild or switch is required"
+                    )
+                if target.source_provider is not None:
+                    raise ConfigError(
+                        "projector 'graph' has no source binding for the verified switch"
+                    )
+                certificate = initial_graph_route(
+                    target.deployment_id,
+                    target.provider,
+                    target.target_fingerprint,
+                    target.generation_id,
+                )
+                await self._bindings.insert_one(
+                    {
+                        **key,
+                        "provider": target.provider,
+                        "target_fingerprint": target.target_fingerprint,
+                        "generation_id": target.generation_id,
+                        "route_certificate": asdict(certificate),
+                        "updated_at": _iso(datetime.now(UTC)),
+                    },
+                    session=session,
+                )
+                await self._store._c("graph_admission").insert_one(
+                    {
+                        "_id": target.deployment_id,
+                        "generation_id": target.generation_id,
+                        "epoch": 0,
+                        "state": "open",
+                        "operation_id": None,
+                        "revision": 1,
+                    },
+                    session=session,
+                )
+                if offset is None:
+                    await self._offsets.insert_one({"_id": "graph", "last_seq": 0}, session=session)
+                return target.generation_id
+            raw = row.get("route_certificate")
+            if not isinstance(raw, dict):
+                raise ConfigError("graph binding lacks a versioned route certificate")
+            try:
+                route = GraphRouteCertificate.from_mapping(raw)
+            except (TypeError, ValueError) as exc:
+                raise ConfigError("graph route certificate is invalid") from exc
+            if (
+                route.deployment_id != target.deployment_id
+                or route.provider != row["provider"]
+                or route.target_fingerprint != row["target_fingerprint"]
+                or route.generation_id != row["generation_id"]
+                or checkpoint < route.checkpoint_seq
+            ):
+                raise ConfigError("graph route certificate disagrees with its binding or offset")
+            admission = await self._store._c("graph_admission").find_one(
+                {"_id": target.deployment_id}, session=session
+            )
+            if (
+                admission is None
+                or admission["generation_id"] != route.generation_id
+                or admission["epoch"] != route.epoch
+                or admission["state"] != "open"
+            ):
+                raise ConfigError("graph admission and binding disagree")
+            if (
+                row["provider"] == target.provider
+                and row["target_fingerprint"] == target.target_fingerprint
+                and row["generation_id"] == target.generation_id
+            ):
+                return target.generation_id
+            if target.source_provider is None:
+                require_binding_match(target, str(row["provider"]), str(row["target_fingerprint"]))
+                raise ConfigError(
+                    f"projector 'graph' is bound to generation {row['generation_id']!r}, "
+                    f"but the selected generation is {target.generation_id!r}; "
+                    "a verified projection switch is required"
+                )
+            # Mongo records do not yet persist the verified graph-switch
+            # operation/manifest. A caller-supplied proof hash alone cannot
+            # create a route certificate that restart can verify.
+            raise ConfigError("Mongo graph provider switch lacks a durable verified operation")
+
+        return await self._store._transaction(body)
 
 
 class _MongoRecordsTxView:
@@ -809,6 +913,73 @@ class MongoRecordsStore(ServiceAdapter):
                 read_preference=ReadPreference.PRIMARY,
             )
 
+    async def _graph_source_guard(
+        self, session: AsyncClientSession, *, require_holder: bool = False
+    ) -> None:
+        """Serialize a source mutation against graph route fences and activation."""
+        token = current_graph_token()
+        claimed = await self._c("meta").find_one({"_id": "deployment"}, session=session)
+        admission_rows = self._c("graph_admission").find(
+            {"_id": claimed["deployment_id"]} if claimed is not None else {},
+            limit=2,
+            session=session,
+        )
+        states = [row async for row in admission_rows]
+        if not states:
+            graph_binding = await self._c("projector_bindings").find_one(
+                {"_id.projector": "graph"}, session=session
+            )
+            if graph_binding is not None:
+                raise StorageError("bound graph generation has no durable admission row")
+            return  # no graph generation has been bound
+        if len(states) != 1:
+            raise StorageError("records database has ambiguous graph admission deployments")
+        state = states[0]
+        if token is None:
+            if require_holder:
+                raise ConfigError("graph checkpoint requires a durable writer holder")
+            if state["state"] != "open":
+                raise ConfigError("graph source mutation is blocked while the route drains")
+        else:
+            if token.kind == "read" or token.deployment_id != state["_id"]:
+                raise ConfigError("graph source mutation lacks a matching writer holder")
+            holder = await self._c("graph_holders").find_one(
+                {
+                    "_id": token.holder_id,
+                    "owner_nonce": token.owner_nonce,
+                    "deployment_id": token.deployment_id,
+                    "generation_id": token.generation_id,
+                    "epoch": token.epoch,
+                    "kind": token.kind,
+                    "operation_id": token.operation_id,
+                },
+                session=session,
+            )
+            if holder is None or token.generation_id != state["generation_id"]:
+                raise ConfigError("graph source mutation holder is missing or stale")
+            if token.kind == "mutation":
+                permitted = (state["state"] == "open" and state["epoch"] == token.epoch) or (
+                    state["state"] == "draining" and state["epoch"] == token.epoch + 1
+                )
+            else:
+                permitted = (
+                    token.kind == "coordinator"
+                    and state["state"] == "draining"
+                    and state["epoch"] == token.epoch
+                    and state["operation_id"] == token.operation_id
+                    and holder["operation_id"] == token.operation_id
+                    and bool(token.operation_id)
+                )
+            if not permitted:
+                raise ConfigError("graph source mutation holder is fenced or stale")
+        changed = await self._c("graph_admission").update_one(
+            {"_id": state["_id"], "revision": state["revision"]},
+            {"$inc": {"revision": 1}},
+            session=session,
+        )
+        if changed.modified_count != 1:
+            raise ConfigError("graph source admission changed during mutation")
+
     async def _next(
         self, counter: Any, session: AsyncClientSession | None = None, by: int = 1
     ) -> int:
@@ -852,7 +1023,19 @@ class MongoRecordsStore(ServiceAdapter):
                 f"MongoDB records schema is version {current['version']}, newer than this "
                 f"memspine ({SCHEMA_VERSION}); upgrade memspine"
             )
+        if current is not None and int(current.get("version", 0)) < SCHEMA_VERSION:
+            raise StorageError(
+                "MongoDB records store has an unsupported old schema; recreate the records "
+                "database with the current memspine version"
+            )
         existing = set(await self._db.list_collection_names())
+        if current is None and any(name.startswith(self._prefix) for name in existing):
+            raise StorageError(
+                "MongoDB records store has collections without current schema metadata; "
+                "recreate the records database"
+            )
+        if current is not None and current.get("revision") != SCHEMA_REVISION:
+            raise StorageError("MongoDB records schema revision is not the current format")
         for name in (
             "events",
             "outbox",
@@ -862,6 +1045,9 @@ class MongoRecordsStore(ServiceAdapter):
             "lineage",
             "counters",
             "projector_bindings",
+            "graph_admission",
+            "graph_holders",
+            "graph_rebuilds",
             "entity_index",
             "entity_index_state",
             "records_projection_state",
@@ -878,6 +1064,15 @@ class MongoRecordsStore(ServiceAdapter):
                 await self._db.command("collMod", full, validator=_OUTBOX_VALIDATOR)
         for name, keys, opts in _INDEXES:
             await self._c(name).create_index(keys, **opts)
+        await self._c("graph_holders").create_index(
+            [("deployment_id", 1), ("kind", 1)], name="deployment_kind"
+        )
+        await self._c("graph_rebuilds").create_index(
+            [("deployment_id", 1), ("state", 1)], name="deployment_state"
+        )
+        await self._c("graph_rebuilds").create_index(
+            [("deployment_id", 1), ("_id", 1)], name="deployment_operation"
+        )
         for counter in ("events", "lineage"):  # pre-created: transactions never insert them
             with contextlib.suppress(DuplicateKeyError):
                 await self._c("counters").update_one(
@@ -946,7 +1141,12 @@ class MongoRecordsStore(ServiceAdapter):
         return str(doc["deployment_id"])
 
     def projection_bindings(self) -> MongoProjectionBindingStore:
-        return MongoProjectionBindingStore(self._c("projector_bindings"), self._c("offsets"))
+        return MongoProjectionBindingStore(self)
+
+    def graph_routes(self) -> GraphRoutePort:
+        from memspine.services.storage.provider_graph_route_mongo import MongoGraphRouteStore
+
+        return MongoGraphRouteStore(self)
 
     def entity_index_store(self) -> MongoEntityIndexStore:
         """RM-130: the entity name index projection (``entity_index`` collection)."""
@@ -961,6 +1161,7 @@ class MongoRecordsStore(ServiceAdapter):
         """Pin rolling history when the entity projector is enabled, before its first read."""
 
         async def body(session: AsyncClientSession) -> None:
+            await self._graph_source_guard(session)
             reset = await self._c("entity_index_state").find_one_and_update(
                 {"_id": "reset"},
                 {"$inc": {"guard": 1}},
@@ -1109,6 +1310,7 @@ class MongoRecordsStore(ServiceAdapter):
             raise ValueError("entity index limit must be positive and target nonnegative")
 
         async def body(session: AsyncClientSession) -> EntityIndexAdvance:
+            await self._graph_source_guard(session)
             epoch, scan_cursor, cursor, revision = await self._entity_index_guard(
                 session, namespace
             )
@@ -1184,6 +1386,7 @@ class MongoRecordsStore(ServiceAdapter):
         ids = tuple(dict.fromkeys(str(rid) for rid in record_ids if rid))
 
         async def body(session: AsyncClientSession) -> EntityIndexAdvance:
+            await self._graph_source_guard(session)
             epoch, scan, cursor, revision = await self._entity_index_guard(session, namespace)
             effects = await apply_purge(_MongoEntityIndexTxView(self, session, namespace), ids)
             earliest = await self._c("entity_index").find_one(
@@ -1227,6 +1430,7 @@ class MongoRecordsStore(ServiceAdapter):
 
     async def reset_entity_index(self) -> EntityIndexAdvance:
         async def body(session: AsyncClientSession) -> EntityIndexAdvance:
+            await self._graph_source_guard(session)
             state = self._c("entity_index_state")
             reset = await state.find_one_and_update(
                 {"_id": "reset"},
@@ -1302,6 +1506,7 @@ class MongoRecordsStore(ServiceAdapter):
 
     async def initialize_records_projection(self) -> None:
         async def body(session: AsyncClientSession) -> None:
+            await self._graph_source_guard(session)
             reset, cursor = await self._records_guard(session)
             await self._records_register(session, reset, cursor)
 
@@ -1317,6 +1522,7 @@ class MongoRecordsStore(ServiceAdapter):
             raise ValueError("records projection target must be nonnegative and limit positive")
 
         async def body(session: AsyncClientSession) -> RecordsAdvance:
+            await self._graph_source_guard(session)
             reset, cursor = await self._records_guard(session)
             await self._records_register(session, reset, cursor)
             docs = [
@@ -1355,6 +1561,7 @@ class MongoRecordsStore(ServiceAdapter):
 
     async def reset_records_projection(self) -> None:
         async def body(session: AsyncClientSession) -> None:
+            await self._graph_source_guard(session)
             reset, cursor = await self._records_guard(session)
             if int(reset.get("pruned_through", 0)) > 0:
                 raise RebuildUnavailableError(
@@ -1569,6 +1776,7 @@ class MongoRecordsStore(ServiceAdapter):
         )
 
         async def body(session: AsyncClientSession) -> int:
+            await self._graph_source_guard(session)
             seq = await self._next("events", session)
             await self._records_event_fence(event, session)
             predicates = [
@@ -1621,6 +1829,7 @@ class MongoRecordsStore(ServiceAdapter):
         events, outbox = self._c("events"), self._c("outbox")
 
         async def body(session: AsyncClientSession) -> tuple[int, list[int]]:
+            await self._graph_source_guard(session)
             seq = await self._next("events", session)
             await self._records_event_fence(event, session)
             await events.insert_one(self._event_doc(event, seq), session=session)
@@ -1676,6 +1885,10 @@ class MongoRecordsStore(ServiceAdapter):
         )
         return [self._doc_to_event(doc) async for doc in cursor]
 
+    async def event_head_seq(self) -> int:
+        latest = await self._c("events").find_one({}, {"_id": 1}, sort=[("_id", DESCENDING)])
+        return int(latest["_id"]) if latest is not None else 0
+
     async def read_scoped_events(
         self, namespace: str, kinds: Sequence[EventKind], *, after_seq: int, limit: int
     ) -> tuple[list[MemoryEvent], int]:
@@ -1702,6 +1915,7 @@ class MongoRecordsStore(ServiceAdapter):
             return 0
 
         async def body(session: AsyncClientSession) -> int:
+            await self._graph_source_guard(session)
             # Reset and pruning conflict before the checkpoint read. Otherwise a prune
             # could use an old positive offset after reset has rewound it to zero.
             guard = await self._c("entity_index_state").update_one(
@@ -1756,6 +1970,16 @@ class MongoRecordsStore(ServiceAdapter):
             await self._transaction(body)
             return
         update = {"$max": {"last_seq": int(seq)}, "$set": {"updated_at": _iso(datetime.now(UTC))}}
+        if projector_name == "graph":
+
+            async def graph_body(session: AsyncClientSession) -> None:
+                await self._graph_source_guard(session, require_holder=True)
+                await self._c("offsets").update_one(
+                    {"_id": "graph"}, update, upsert=True, session=session
+                )
+
+            await self._transaction(graph_body)
+            return
         try:
             await self._c("offsets").update_one({"_id": projector_name}, update, upsert=True)
         except DuplicateKeyError:  # two first checkpoints raced the insert: now it exists
@@ -1767,6 +1991,21 @@ class MongoRecordsStore(ServiceAdapter):
             return
         if projector_name == "records":
             await self.reset_records_projection()
+            return
+        if projector_name == "graph":
+
+            async def graph_body(session: AsyncClientSession) -> None:
+                await self._graph_source_guard(session, require_holder=True)
+                binding = await self._c("projector_bindings").find_one(
+                    {"_id.projector": "graph"}, session=session
+                )
+                if binding is not None and binding_source_name(str(binding["provider"])) == "neo4j":
+                    raise StorageError(
+                        "bound Neo4j graph checkpoint cannot be reset; rebuild uses a private target"
+                    )
+                await self._c("offsets").delete_one({"_id": "graph"}, session=session)
+
+            await self._transaction(graph_body)
             return
         await self._c("offsets").delete_one({"_id": projector_name})
 
@@ -1802,6 +2041,7 @@ class MongoRecordsStore(ServiceAdapter):
 
     async def upsert_record(self, record: MemoryRecord) -> None:
         async def body(session: AsyncClientSession) -> None:
+            await self._graph_source_guard(session)
             await self._records_guard(session)
             if await self._c("records_append_fence").find_one(
                 {"_id": record.record_id}, {"_id": 1}, session=session
@@ -1972,6 +2212,7 @@ class MongoRecordsStore(ServiceAdapter):
 
     async def delete_all_records(self) -> None:
         async def body(session: AsyncClientSession) -> None:
+            await self._graph_source_guard(session)
             await self._records_guard(session)
             await self._c("records").delete_many({}, session=session)
 
@@ -2083,29 +2324,45 @@ class MongoRecordsStore(ServiceAdapter):
 
     # ---------------------------------------------------------------- erasure
     async def _rewrite_events(
-        self, change: Callable[[Any], bool], *, namespace: str | None = None
+        self,
+        change: Callable[[Any], bool],
+        *,
+        namespace: str | None = None,
+        kind: EventKind | None = None,
     ) -> list[int]:
         """Rewrite every event whose decoded payload ``change`` mutates (adding ``redacted``).
 
-        Each rewrite is a compare-and-set on the old payload bytes (single-document atomic),
-        so the pass is safe beside appenders and idempotent when re-run after a crash; the
-        seq, kind and original fingerprint never change."""
+        Each changed event and the graph source fence update share one transaction.
+        Repeated passes are idempotent; seq, kind and fingerprint never change."""
         events = self._c("events")
         rewritten: list[int] = []
         query = {"namespace": namespace} if namespace is not None else {}
-        async for doc in events.find(query, sort=[("_id", ASCENDING)]):
-            payload = self._decode_payload(doc)
-            if not change(payload):
-                continue
-            payload["redacted"] = True
-            encoded = canonical_payload(payload)
-            if doc["compressed"]:
-                encoded = self._cctx.compress(encoded)
-            result = await events.update_one(
-                {"_id": doc["_id"], "payload": doc["payload"]}, {"$set": {"payload": encoded}}
-            )
-            if result.modified_count:
-                rewritten.append(int(doc["_id"]))
+        if kind is not None:
+            query["kind"] = kind.value
+        async for candidate in events.find(query, {"_id": 1}, sort=[("_id", ASCENDING)]):
+            event_seq = int(candidate["_id"])
+
+            async def body(session: AsyncClientSession, event_seq: int = event_seq) -> bool:
+                doc = await events.find_one({"_id": event_seq}, session=session)
+                if doc is None:
+                    return False
+                payload = self._decode_payload(doc)
+                if not change(payload):
+                    return False
+                await self._graph_source_guard(session)
+                payload["redacted"] = True
+                encoded = canonical_payload(payload)
+                if doc["compressed"]:
+                    encoded = self._cctx.compress(encoded)
+                result = await events.update_one(
+                    {"_id": event_seq, "payload": doc["payload"]},
+                    {"$set": {"payload": encoded}},
+                    session=session,
+                )
+                return result.modified_count == 1
+
+            if await self._transaction(body):
+                rewritten.append(event_seq)
         return rewritten
 
     async def redact_event_payloads(
@@ -2128,30 +2385,15 @@ class MongoRecordsStore(ServiceAdapter):
         self, marker: str, scrub: Callable[[dict[str, Any]], bool], *, namespace: str
     ) -> list[int]:
         """FU-CLOSE marker scrub, as :meth:`SqlStorage.scrub_marker_payloads`."""
-        events = self._c("events")
-        rewritten: list[int] = []
-        query = {"namespace": namespace, "kind": EventKind.MARKER.value}
-        async for doc in events.find(query, sort=[("_id", ASCENDING)]):
-            payload = self._decode_payload(doc)
-            if (
-                not isinstance(payload, dict)
-                or payload.get("marker") != marker
-                or not scrub(payload)
-            ):
-                continue
-            payload["redacted"] = True
-            encoded = canonical_payload(payload)
-            if doc["compressed"]:
-                encoded = self._cctx.compress(encoded)
-            result = await events.update_one(
-                {"_id": doc["_id"], "payload": doc["payload"]}, {"$set": {"payload": encoded}}
-            )
-            if result.modified_count:
-                rewritten.append(int(doc["_id"]))
-        return rewritten
+
+        def change(payload: Any) -> bool:
+            return isinstance(payload, dict) and payload.get("marker") == marker and scrub(payload)
+
+        return await self._rewrite_events(change, namespace=namespace, kind=EventKind.MARKER)
 
     async def delete_record(self, record_id: str) -> None:
         async def body(session: AsyncClientSession) -> None:
+            await self._graph_source_guard(session)
             await self._records_guard(session)
             await self._c("records").delete_one({"_id": record_id}, session=session)
 

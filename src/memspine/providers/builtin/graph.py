@@ -130,7 +130,11 @@ class Neo4jBuilder:
     async def build(
         self, settings: Neo4jSettings, ctx: GraphBuildContext
     ) -> BuildResult[GraphStore]:
-        from memspine.services.graph.neo4j import Neo4jGraphStore, connector_executor
+        from memspine.services.graph.neo4j import (
+            Neo4jGraphStore,
+            Neo4jPhysicalScope,
+            connector_executor,
+        )
 
         if not ctx.shared.owner_id:
             raise ConfigError("Neo4j needs an explicit stable deployment.id")
@@ -149,7 +153,16 @@ class Neo4jBuilder:
         executor = connector_executor(
             client, node_label=f"MemNode_{scope}", rel_type=f"MemRel_{scope}"
         )
-        service = Neo4jGraphStore(executor)
+        service = Neo4jGraphStore(
+            executor,
+            physical_scope=Neo4jPhysicalScope(
+                ctx.shared.owner_id,
+                ctx.generation_id,
+                ctx.target_fingerprint,
+                settings.database,
+                f"MemNode_{scope}",
+            ),
+        )
 
         async def probe() -> bool:
             await service.node_count()

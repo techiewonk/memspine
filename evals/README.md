@@ -29,7 +29,8 @@ So the harness is built around the failures we can already name:
 
 ## It follows the paper's own evaluation contract
 
-`../../paper_spine/EVALUATION_PLAN_2026-09.md` and `../../paper_spine/evaluation/LOOP_METRIC_CONTRACT.md`
+`../../memory-research/paper_spine/EVALUATION_PLAN_2026-09.md` and
+`../../memory-research/paper_spine/evaluation/LOOP_METRIC_CONTRACT.md`
 are the authority here, not Plan A's sketch. Specifically:
 
 - **Budget 4,096 retrieved tokens** is the primary setting (§4); 2,048 and 8,192 are *later* ablations,
@@ -39,7 +40,9 @@ are the authority here, not Plan A's sketch. Specifically:
   intervention. Full-context replay is the separately costed reference. The first four ship;
   the governance arm arrives with A4-10.
 - **Development items reserved before tuning** (§4): `python -m memspine_evals split` writes the ids
-  to a file — 2 whole LoCoMo conversations, 40 LongMemEval histories — and `SplitView` stamps
+  to a file. The September plan proposed 2 whole LoCoMo conversations and 40 LongMemEval histories;
+  the active October LoCoMo manifest has 4 development conversations, including a previously tuned
+  conversation. Preserve those IDs and disclose the protocol change. `SplitView` stamps
   `split:dev` or `split:heldout` into the subset field, so every row discloses which side it came from.
 - **Two means, both reported** (`LOOP_METRIC_CONTRACT.md` observation contract): `score_mean` keeps
   failed answers in the denominator at the declared failure score; `score_mean_measured` covers only
@@ -51,6 +54,63 @@ are the authority here, not Plan A's sketch. Specifically:
 This harness does **not** replace `paper_spine/evaluation/`. That tree holds the governance probes
 (correction, deletion, scope, forgetting audit) over the two synthetic development histories — the
 plan's P0 row. This is the P1+ benchmark track: many systems, public datasets, one protocol.
+
+### Selected-run preflight (RS05)
+
+For a frozen slice, use `--selected-split FILE --split-role dev|blind|heldout` with the dataset's
+exact `--revision`. The CLI checks the requested dataset, role, ordered ID hash, legacy split hash,
+source bytes, and the sibling research protocol documents **before** constructing an adapter or
+backend. Pins are in `analysis/selected_protocol_2026_11_16.json`; its research-repo revision is
+the revision observed when the document bytes were pinned, and the SHA-256 fields are the actual
+authority. A missing sibling checkout or changed document fails the selected run. Preflight only
+streams benchmark bytes for hashes and never decodes records or answers.
+
+`--item-ids a,b` remains an unselected pilot/resume filter. A split JSON used as `--item-ids @file`
+must move to the explicit selected flags. The MAB and ConvoMem blind manifests intentionally have
+`blind_items == dev_items`; their `heldout_items` are unused, never a fallback blind slice. Selected
+PrefEval fails while its raw data and frozen manifest are absent; other selected datasets are
+unaffected. The OP-Bench October split's old `content_sha256` binds only LoCoMo history. Added
+`source_files` and `adapter_content_sha256` bind both currently local files in the adapter's
+filename + NUL + bytes order. Existing IDs, order and `split_sha256` did not change.
+The selected LoCoMo query policy fixes categories 1,2,3,4 with evidence repair off; even a
+preflight-only command must supply `--categories 1,2,3,4`. The selected OP-Bench policy uses all
+four tasks and the first persona only. Alternate query-shaping flags for these datasets fail
+before loading data.
+Both policies are pinned in the selected protocol, recorded in the manifest labels, and checked
+against the constructed adapter. The paired gate compares query policy, protocol pin and dataset
+subset, so differently shaped runs cannot pair as equivalent.
+
+The selected retrieval-only path requires explicit lexical arms and a zero model-call cap. QA
+requires a local endpoint, reader/judge/prompt identities, a positive call cap, and declared
+sampler, context, tokenizer (when reader-token counting), and cost fields. The manifest records
+the role, ID hash, source-file hashes and authority hashes. These checks establish input and
+protocol integrity, not benchmark quality or complete outcome accounting. An external API arm
+would be a separately declared protocol from the local matched research comparison.
+The CLI also compares the constructed adapter's dataset ID, revision and content digest against
+the preflight pin before a runner starts; a direct `run_c0_1` call repeats that guard. Selected
+runs reject protocol presets and cloud/unknown engine model providers or non-loopback model
+endpoints. OP-Bench's official QA prompt/judge normalization happens before preflight, so the
+recorded IDs are the effective ones.
+The eager LoCoMo, MAB and OP-Bench adapters hash the same captured bytes they parse; a selected
+MemSpine arm also rejects process-environment overrides recognized by the Engine config loader
+(`MEMSPINE_<config-root>[__...]`), which could change the effective config after JSON validation.
+The guard reports only that an override exists, never its value. `engine_override_sha256` hashes
+the supplied JSON override, not the fully resolved Engine config.
+`--selected-preflight-only` prints counts and hashes, then exits before constructing an adapter or
+backend. `run_blind_validation.sh --check-only` uses it for both sealed slices and runs no blind
+questions; full runs still use the explicit blind role and the existing exposure ledger at scoring.
+
+From the repository root, a selected offline development lexical baseline for LoCoMo
+categories 1–4 is below. Category 5 is an abstention slice and must be reported separately.
+
+```powershell
+$env:PYTHONPATH = "$PWD/evals;$PWD/src"
+python -m memspine_evals c0-1 --dataset locomo --path data/locomo10.json `
+  --revision sha256:79fa87e90f040813 --selected-split evals/analysis/locomo_split.json `
+  --split-role dev --categories 1,2,3,4 --mode retrieval --retrieval-only `
+  --only-systems no-memory,verbatim-bm25 `
+  --budget 4096 --top-k 10 --seed 11 --max-model-calls 0 --run-id locomo-dev-selected-r0
+```
 
 ## Three interfaces, and nothing else
 

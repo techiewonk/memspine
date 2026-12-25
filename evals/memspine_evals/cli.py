@@ -304,6 +304,32 @@ def failed_rerank_checks(out: Path, summaries: list) -> list[str]:
 
 
 def cmd_c0_1(args: argparse.Namespace) -> int:
+    from .selected_preflight import (
+        preflight_selected_run,
+        verify_adapter_info,
+        verify_query_policy,
+    )
+
+    apply_opbench_protocol(args)
+    selected = preflight_selected_run(args)
+    if args.selected_preflight_only:
+        if selected is None:
+            raise SystemExit("--selected-preflight-only needs --selected-split and --split-role")
+        print(
+            json.dumps(
+                {
+                    "dataset": selected.dataset,
+                    "role": selected.role,
+                    "item_count": len(selected.item_ids),
+                    "item_ids_sha256": selected.item_ids_sha256,
+                    "data_sha256": selected.data_sha256,
+                    "protocol_file_sha256": selected.protocol_file_sha256,
+                    "status": "preflight-ok; no adapter or backend constructed",
+                },
+                sort_keys=True,
+            )
+        )
+        return 0
     if args.cache_reader and not args.cache_dir:
         raise SystemExit("--cache-reader needs --cache-dir")
     if args.retrieval_only and args.mode == "qa":
@@ -316,7 +342,6 @@ def cmd_c0_1(args: argparse.Namespace) -> int:
         import os
 
         os.environ["MEMSPINE_INSPECT"] = "1"
-    apply_opbench_protocol(args)
     if args.warn_localhost:  # E1: the host name 'localhost' can add ~2 s per connection on Windows
         from .netcheck import warn_localhost
 
@@ -328,6 +353,13 @@ def cmd_c0_1(args: argparse.Namespace) -> int:
         opbench_root = str(resolve_root(args.path))
         load_judge_prompts(opbench_root)  # fail before any ingestion if the checkout is partial
     dataset = _dataset(args)
+    if selected is not None:
+        verify_adapter_info(dataset.info(), selected)
+        verify_query_policy(
+            dataset,
+            selected,
+            categories=resolve_categories(args) if args.dataset == "locomo" else None,
+        )
     config = C01Config(
         # screening runs read as the QA run would, but never generate
         mode="retrieval" if args.retrieval_only else args.mode,
@@ -355,7 +387,8 @@ def cmd_c0_1(args: argparse.Namespace) -> int:
         qa_prompt=args.qa_prompt,
         judge_prompt=args.judge_prompt,
         only_systems=tuple(args.only_systems.split(",")) if args.only_systems else None,
-        item_ids=parse_item_ids(args.item_ids),
+        item_ids=selected.item_ids if selected else parse_item_ids(args.item_ids),
+        selected_run=selected.to_dict() if selected else None,
         query_ids=parse_query_ids(args.query_ids),
         query_slice_id=parse_query_slice_id(args.query_ids),
         categories=resolve_categories(args) if args.dataset == "locomo" else None,
@@ -867,6 +900,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="add a naive-RAG arm capped at this context size, e.g. memspine's mean (R4-6)",
     )
     c01.add_argument("--item-ids", default=None, help="comma list of item ids (resume a run)")
+    c01.add_argument("--selected-split", default=None, help="frozen split JSON for a selected run")
+    c01.add_argument(
+        "--selected-preflight-only",
+        action="store_true",
+        help="verify selected input/protocol hashes and stop before adapter/backend construction",
+    )
+    c01.add_argument(
+        "--split-role",
+        choices=("dev", "blind", "heldout"),
+        default=None,
+        help="explicit side of --selected-split; blind never falls back to heldout",
+    )
     c01.add_argument(
         "--query-ids",
         default=None,

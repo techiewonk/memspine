@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -29,12 +30,14 @@ from memspine.providers.changes import (
     TargetConfigRef,
 )
 from memspine.providers.settings import StrictSettings
+from memspine.services.storage.graph_rebuild_port import GraphRouteCertificate
 from memspine.services.storage.provider_tables import (
     _generation_rows,
     _operations,
     _plans,
     _switch_rows,
 )
+from memspine.services.storage.records_port import binding_source_name
 from memspine.services.storage.sqlite.schema import metadata as _switch_metadata
 
 
@@ -176,12 +179,37 @@ class ActiveProjectionRoute:
     source_target_fingerprint: str
     source_generation_id: str
     target_checkpoint_seq: int
+    verification_sha256: str
 
     @property
     def physical_generation_id(self) -> str:
         from memspine.providers.placement import physical_generation_id
 
         return physical_generation_id(self.logical_service_id, self.generation_id)
+
+
+def graph_route_from_certificate(
+    certificate: GraphRouteCertificate,
+) -> ActiveProjectionRoute | None:
+    """Resolve the selected graph route from the one binding certificate."""
+    if certificate.proof_kind == "initial":
+        return None
+    provider_name = binding_source_name(certificate.provider)
+    return ActiveProjectionRoute(
+        operation_id=certificate.proof_id,
+        deployment_id=certificate.deployment_id,
+        projector_name="graph",
+        category="graph",
+        logical_service_id="graph.primary",
+        provider=provider_name,
+        target_fingerprint=certificate.target_fingerprint,
+        generation_id=certificate.generation_id,
+        source_provider=provider_name,
+        source_target_fingerprint=certificate.target_fingerprint,
+        source_generation_id=certificate.generation_id,
+        target_checkpoint_seq=certificate.checkpoint_seq,
+        verification_sha256=certificate.proof_sha256,
+    )
 
 
 def _projector_for_service(category: str, logical_service_id: str) -> str:
@@ -287,6 +315,7 @@ class ProjectionSwitchStore(Protocol):
 async def verified_active_projection_routes(
     connection: AsyncConnection,
     deployment_id: str,
+    graph_current: GraphRouteCertificate | None = None,
 ) -> Mapping[str, ActiveProjectionRoute]:
     """Resolve current routes only from activated operations with durable verification.
 
@@ -343,6 +372,15 @@ async def verified_active_projection_routes(
         }:
             continue
         target_generation = scope.target_generation
+        if request.category == "graph" and (
+            graph_current is None
+            or (
+                target_generation != graph_current.generation_id
+                and scope.source_generation != graph_current.generation_id
+            )
+        ):
+            # Historical operations are proof, not competing active route authority.
+            continue
         if (
             scope.deployment_id != deployment_id
             or operation.deployment_id != deployment_id
@@ -399,6 +437,13 @@ async def verified_active_projection_routes(
         )
         if not expected:
             raise RuntimeError("active projection switch manifest and generation disagree")
+        raw_verification = operation.checkpoint.details.get("verification_evidence")
+        evidence = ProjectionVerificationEvidence.model_validate(raw_verification)
+        if evidence.report_id != operation.result.verification_report_id:
+            raise RuntimeError("active projection verification evidence disagrees with its result")
+        evidence_sha = hashlib.sha256(
+            json.dumps(evidence.model_dump(mode="json"), sort_keys=True).encode()
+        ).hexdigest()
         projector_name = _projector_for_service(request.category, request.logical_service_id)
         route = ActiveProjectionRoute(
             operation_id=operation.operation_id,
@@ -413,6 +458,7 @@ async def verified_active_projection_routes(
             source_target_fingerprint=scope.source_target_fingerprint or "",
             source_generation_id=scope.source_generation or "",
             target_checkpoint_seq=operation.result.target_checkpoint,
+            verification_sha256=evidence_sha,
         )
         previous = routes.get(projector_name)
         if previous is not None and previous.generation_id != route.generation_id:

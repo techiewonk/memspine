@@ -21,6 +21,7 @@ from __future__ import annotations
 import inspect
 import logging
 import random
+import re
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -153,19 +154,105 @@ class RunConfig:
         }
 
 
+# N47's stand-alone lexical proxy mirrors query.shape.content_words exactly.
+# Bump this label and recheck parity if the shared rule changes.
+ANSWER_CONTENT_WORDS_VERSION = "n47-query-shape-content-words-v1"
+_ANSWER_WORD = re.compile(r"[a-z0-9]+")
+_ANSWER_STOP = frozenset(
+    [
+        "a",
+        "an",
+        "the",
+        "of",
+        "to",
+        "in",
+        "on",
+        "at",
+        "for",
+        "by",
+        "with",
+        "from",
+        "and",
+        "or",
+        "is",
+        "are",
+        "was",
+        "were",
+        "be",
+        "been",
+        "has",
+        "have",
+        "had",
+        "do",
+        "does",
+        "did",
+        "what",
+        "which",
+        "who",
+        "whom",
+        "whose",
+        "when",
+        "where",
+        "why",
+        "how",
+        "many",
+        "much",
+        "often",
+        "list",
+        "all",
+        "every",
+        "each",
+        "some",
+        "any",
+        "that",
+        "this",
+        "these",
+        "those",
+        "it",
+        "its",
+        "they",
+        "them",
+        "their",
+        "he",
+        "she",
+        "his",
+        "her",
+        "i",
+        "you",
+        "we",
+        "us",
+        "our",
+        "my",
+        "me",
+        "your",
+    ]
+)
+
+
+def _answer_content_words(text: str) -> frozenset[str]:
+    """The shared query-shape content-word rule, kept local for engine-free retrieval."""
+    return frozenset(
+        word
+        for word in _ANSWER_WORD.findall(text.lower())
+        if len(word) > 1 and word not in _ANSWER_STOP
+    )
+
+
 def _answer_in_context(gold: str | None, text: str) -> dict[str, object]:
     """N47 (plan v3.2 / S6b): ``ans_in_ctx`` is True when at least
     :data:`ANSWER_WORDS_SHARE` of the gold answer's content words appear in the
     retrieved context (``ans_words`` = that share). None without a usable gold."""
     if not gold:
         return {}
-    from memspine.models.encoders.query.shape import content_words
-
-    wanted = content_words(gold)
+    wanted = _answer_content_words(gold)
     if not wanted:
         return {}
-    share = len(wanted & content_words(text)) / len(wanted)
-    return {"ans_in_ctx": share >= ANSWER_WORDS_SHARE, "ans_words": round(share, 4)}
+    share = len(wanted & _answer_content_words(text)) / len(wanted)
+    return {
+        "ans_in_ctx": share >= ANSWER_WORDS_SHARE,
+        "ans_words": round(share, 4),
+        "ans_words_rule": ANSWER_CONTENT_WORDS_VERSION,
+    }
 
 
 #: N47: share of the gold answer's content words that must be in the context.
@@ -303,8 +390,13 @@ class EvalRunner:
             or (f"items:{len(item_ids)}" if item_ids else None),
             slice_ids=item_ids or sample_ids or None,
         )
-        # the dataset adapter already hashed its bytes; do not read the files again
-        identity["datasets"]["files"] = {str(info.source_path): info.content_sha256}
+        # The selected preflight already streamed and checked every source file.
+        selected = (self.config.labels or {}).get("selected_run")
+        identity["datasets"]["files"] = (
+            dict(selected["source_files"])
+            if isinstance(selected, dict) and selected.get("source_files")
+            else {str(info.source_path): info.content_sha256}
+        )
         return identity
 
     def build_cost_block(self, rows: Sequence[ResultRow], duration_s: float) -> dict[str, Any]:
