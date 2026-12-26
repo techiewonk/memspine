@@ -61,9 +61,16 @@ def _digits(text: str) -> str:
     return "".join(ch for ch in text if ch.isdigit())
 
 
+#: The number ranges of the card networks, by length.
+_CARD_NUMBER = re.compile(
+    r"4\d{12}(?:\d{3}){0,2}|(?:5[1-5]|2[2-7])\d{14}|3[47]\d{13}|3(?:0[0-5]|[689]\d)\d{11}"
+    r"|(?:35|60|62|64|65|81|82)\d{14}(?:\d{3})?|(?:5[06-9]|6\d)\d{14,17}"
+)
+
+
 def _luhn_ok(text: str) -> bool:
     digits = _digits(text)
-    if not 13 <= len(digits) <= 19:
+    if not _CARD_NUMBER.fullmatch(digits):  # an IMEI or a bar code passes the checksum too
         return False
     total = 0
     for position, char in enumerate(reversed(digits)):

@@ -637,12 +637,13 @@ assert await engine.audit_chain_ok()     # audit.reads / audit.actions hash chai
   the principal recorded by the read audit outside REST.
 - The FORGET event itself still records `actor: user`; under `audit.actions` the
   chained `memory.audit` event carries the real actor and reason.
-- `erase_subject(subject, namespace, *, actor=, reason=)`,
+- `erase_subject(subject, namespace, *, actor=, reason=, names=)`,
   `erase_namespace(namespace, *, actor=, reason=)` and `revoke(..., *, actor=)`
-  take the actor recorded in that event. `erase_subject` takes a sender id or a name. It deletes what
+  take the actor recorded in that event. `erase_subject` takes a sender id or a whole name, and refuses
+  a name that could mean somebody else (`ConflictError`, nothing changed). It cannot be taken back. It deletes what
   that person said, what only they could see and every fact about them; what others said stays with
   the name replaced by `[removed person]`, in the event log too (ADR-106). It does not know nicknames
-  or misspellings. Ids your app gives to conversations and messages are kept, so do not put names in
+  or misspellings: pass them in `names=[...]`. Ids your app gives to conversations and messages are kept, so do not put names in
   them. Erasure also renames the erased subject's
   entity node id (`ent:<ns>:<name>`) in the community-partition history, and a
   hard forget does the same for an erased record's entity once no record mentions

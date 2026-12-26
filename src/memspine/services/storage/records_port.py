@@ -620,9 +620,14 @@ class ErasurePort(Protocol):
         ...
 
     async def rewrite_event_payloads(
-        self, change: Callable[[dict[str, Any]], bool], *, namespace: str
+        self,
+        change: Callable[[dict[str, Any]], bool],
+        *,
+        namespace: str,
+        actor: Callable[[str], str] | None = None,
     ) -> list[int]:
-        """The same pass over every event of ``namespace`` (ADR-106: a name leaves the log)."""
+        """The same pass over every event of ``namespace`` (ADR-106: a name leaves the log).
+        ``actor`` gives the new value of the event's actor."""
         ...
 
     async def delete_record(self, record_id: str) -> None: ...

@@ -11,6 +11,7 @@ from memspine.memories.associative.evolution import propose_links
 from memspine.observability.logging import EVENT_LINK, get_logger
 from memspine.store.records import MemoryRecord, SourceInfo
 from memspine.store.scope import validate_namespace
+from memspine.trust.redaction import redact
 
 _log = get_logger(__name__)
 
@@ -56,6 +57,8 @@ async def _reflect(
     if eng._reflective is None:
         raise MemspineError("reflective memory not enabled — set memories.reflective.enabled: true")
     ns = validate_namespace(namespace)
+    fw = eng._config().firewall
+    content = redact(content, secrets=fw.redact_secrets, pii=fw.pii == "redact")[0]
     views = await eng._parent_trust_cap(ns, source_record_ids)
     async with eng._write_locks.setdefault(ns, asyncio.Lock()):
         if require_live and await eng._derived_parents_gone(

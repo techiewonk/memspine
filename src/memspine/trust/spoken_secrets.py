@@ -18,17 +18,19 @@ _ADVERBS = r"(?:(?:now|still|just|actually|always|currently|called)\s+)*"
 _LINK = (
     r"(?:"
     # "... for the wifi is", "... of my laptop to": something must join the two
-    r"(?:\s+(?:for|to|of|on|at)\s+[^.,;:=\n]{1,40}?)?"
+    r"(?:\s+(?:for|to|of|on|at)\s+[^.,;:=\n]{1,40}?"
+    r"|\s+(?:that\s+)?(?:I|we)\s+(?:always\s+)?(?:use|have|set|chose|picked)"
+    r"(?:\s+(?:for|on|at)\s+[^.,;:=\n]{1,40}?)?)?"
     r"(?:\s*(?:[:=]|->)\s*"
-    rf"|\s+(?:is|are|was|will be|should be|has been|have been)\s+{_ADVERBS}"
+    rf"|(?:['\u2019]s|\s+(?:is|are|was|will be|should be|has been|have been))\s+{_ADVERBS}"
     r"(?:(?:changed|set|reset|updated|back)\s+to\s+|:\s*)?"
     r"|\s+(?:(?:changed|set|reset|updated)\s+)?(?:to|as)\s+)"
     # "PIN 4821": right after the cue
     r"|\s+)"
 )
-_LINKED = r"(?=\s*(?:[:=]|->|(?:for|to|of|on|at|is|are|was|will|should|has|have|now|as|changed)\b))"
+_LINKED = r"(?=['\u2019]s\b|\s*(?:[:=]|->|(?:that|i|we|for|to|of|on|at|is|are|was|will|should|has|have|now|as|changed)\b))"
 _QUOTED = r"[\"'\u201c\u2018`](?P<quoted>[^\"'\u201c\u201d\u2018\u2019`\n]{3,64})[\"'\u201d\u2019`]"
-_UNIT = r"(?!\s*-?\s*(?:characters?|chars|digits?|letters?|words?|days?|weeks?|months?|years?|times|minutes?|hours?|%))"
+_UNIT = r"(?!\s*-?\s*(?:characters?|chars|digits?|letters?|words?|lines?|files?|people|pages?|days?|weeks?|months?|years?|times|minutes?|hours?|%))"
 _DIGITS = (
     rf"(?P<digits>(?:\d{{2,4}}(?:[ -]\d{{2,4}}){{1,4}}(?!\w)|\d(?: \d){{2,9}}(?!\w)|\d[\d#*-]{{2,15}}(?![\w/:%])"
     rf"|(?=[A-Za-z]*\d)[A-Za-z0-9]{{4,12}}(?!\w)|{_NUMBER_WORD}(?:[ -]{_NUMBER_WORD}){{2,9}}\b)){_UNIT}"
@@ -36,10 +38,10 @@ _DIGITS = (
 #: more codes of the same list: "1234-5678, 9876-5432 and 1111-2222"
 _MORE = r"(?:(?:,? and |,? or |, )\d[\d-]{2,15}(?!\w))*"
 
-_PASSWORD = r"\b(?:pass ?words?|passwd|pass ?phrases?|pwd)\b"
+_PASSWORD = r"\b(?:pass ?words?|passwd|pass ?phrases?|pwd|pw(?=\s*(?:[:=]|is\b))|(?<!\w )pass(?=\s*[:=]))(?![^\W_])"
 _KEY = (
     r"\b(?:(?:api|secret|access|private|recovery|license|licence|encryption)[ _-]?keys?"
-    r"|(?:access|auth|api|bearer|refresh)[ _-]?tokens?|client[ _-]?secret|seed ?phrase)\b"
+    r"|(?:access|auth|api|bearer|refresh)[ _-]?tokens?|client[ _-]?secret|(?:seed|recovery) ?phrase)\b"
 )
 _CODE_KIND = (
     r"(?:door|front door|back door|gate|garage|alarm|entry|entrance|access|security|safe|vault|lock|"
@@ -65,7 +67,29 @@ _PHRASE = re.compile(
 )
 _AFTER_KEY = re.compile(rf"(?i){_KEY}{_LINK}(?:{_QUOTED}|(?P<token>[^\s\"'\u201c\u201d]{{6,200}}))")
 _SEED = re.compile(
-    rf"(?i)\bseed ?phrase\b{_LINKED}{_LINK}(?P<phrase>[a-z]+(?:[ ,]+[a-z]+){{5,24}})"
+    rf"(?i)\b(?:seed|recovery) ?phrase\b{_LINKED}{_LINK}(?P<phrase>[a-z]+(?:[ ,]+[a-z]+){{5,24}})"
+)
+#: "My password is blue whale."
+_TWO_WORDS = re.compile(
+    rf"(?i)\bmy (?:[\w-]+ )?{_PASSWORD}(?:['\u2019]s| is)\s+(?:now\s+)?"
+    r"(?P<phrase>[a-z]{3,} [a-z]{3,})\s*(?=[.!?;\n]|$)"
+)
+#: "I changed my password from OldBird1 to NewBird2"
+_FROM_TO = re.compile(
+    rf"(?i){_PASSWORD}\s+(?:for \w+ )?from\s+(?P<old>[^\s\"']{{4,64}})\s+to\s+(?P<new>[^\s\"']{{4,64}})"
+)
+#: "passwords: Alpha11 and Bravo22"
+_LIST = re.compile(
+    rf"(?i)\bpass ?words{_LINKED}{_LINK}"
+    r"(?P<all>[^\s,;]{4,64}(?:(?:,? and |,? or |, )[^\s,;]{4,64})+)"
+)
+_SAFE_DIAL = re.compile(
+    r"(?i)\bcombination\s*(?:[:=]|is|was)\s*(?P<list>(?=[\d-]*\d\d)\d{1,2}(?:-\d{1,2}){2,4})(?![\w-])"
+)
+#: "my api key is abcdefghijklmnop": no everyday word is that long
+_KEY_LETTERS = re.compile(
+    r"(?i)\b(?:api|access)[ _-]?(?:key|token)\s*(?:[:=]|is|was)\s*"
+    r"(?P<token>[a-z]{16,200})(?=[.!?,;\s]|$)"
 )
 _AFTER_CODE = re.compile(rf"(?i)(?:{_CODE}){_LINK}(?:{_QUOTED}|(?P<list>{_DIGITS}{_MORE}))")
 _AFTER_PIN = re.compile(rf"(?:{_PIN})(?i:{_LINK})(?i:{_QUOTED}|(?P<list>{_DIGITS}{_MORE}))")
@@ -275,6 +299,10 @@ _ABOUT = frozenset(
         "forget",
         "share",
         "protect",
+        "known",
+        "already",
+        "still",
+        "getting",
         "avoid",
     ]
 )
@@ -344,6 +372,12 @@ def _code_span(text: str, match: re.Match[str]) -> Span | None:
     if match.group("quoted"):
         value = match.group("quoted")
         return (*match.span("quoted"), "code") if re.search(r"\d", value) else None
+    if re.match(r"\d+x\d", match.string[match.start("list") :]):
+        return None  # "1920x1080"
+    year = re.fullmatch(r"(?:19|20)\d\d", match.group("list")) is not None
+    cue = match.group(0)[: match.start("list") - match.start()].rstrip().lower()
+    if year and cue.endswith(("building code", "pins")):
+        return None  # "the building code 2021", "10 pins 2023"
     if _POSTAL_PIN.search(match.group(0)) and not _LOCK_WORDS.search(text):
         return None
     return (*match.span("list"), "code")
@@ -351,6 +385,11 @@ def _code_span(text: str, match: re.Match[str]) -> Span | None:
 
 def _reversed_span(match: re.Match[str]) -> Span | None:
     kind = "password" if match.group("word") else "code"
+    if re.match(
+        r"\s+(?:in|of) (?:the|a|that) (?:\w+ )?(?:film|movie|book|game|story|show|series|play|novel)\b",
+        match.string[match.end() :],
+    ):
+        return None  # "Friend was the password in the film"
     if match.group("quoted"):
         value = match.group("quoted")
         return (*match.span("quoted"), kind) if kind == "password" or value.isdigit() else None
@@ -369,7 +408,8 @@ def _reversed_span(match: re.Match[str]) -> Span | None:
 def spoken_secrets(text: str) -> Iterator[Span]:
     """``(start, end, kind)`` of every secret value said in words; spans may overlap."""
     if not re.search(
-        r"(?i)pass|pwd|\bpin|code|combination|combo|otp|cv[vc]|key|token|secret|seed", text
+        r"(?i)pass|pwd|\bpw\b|recovery|\bpin|code|combination|combo|otp|cv[vc]|key|token|secret|seed",
+        text,
     ):
         return
     found: list[Span | None] = []
@@ -378,6 +418,8 @@ def spoken_secrets(text: str) -> Iterator[Span]:
         linked = cue_end is not None and bool(
             re.match(rf"(?i){_LINKED}", match.group(0)[cue_end.end() :])
         )
+        if cue_end is not None and cue_end[0].lower().endswith("words"):
+            linked = False  # "my passwords: Netflix, ..." lists places; only a strong token counts
         found.append(_password_span(text, match, linked=linked))
     found.extend(_phrase_span(m, "password") for m in _PHRASE.finditer(text))
     found.extend(_phrase_span(m, "key") for m in _SEED.finditer(text))
@@ -386,6 +428,28 @@ def spoken_secrets(text: str) -> Iterator[Span]:
         found.append(None if span is None else (span[0], span[1], "key"))
     found.extend(_code_span(text, m) for m in _AFTER_CODE.finditer(text))
     found.extend(_code_span(text, m) for m in _AFTER_PIN.finditer(text))
-    found.extend((*m.span("list"), "code") for m in _AFTER_BARE.finditer(text))
+    found.extend(
+        (*m.span("list"), "code")
+        for m in _AFTER_BARE.finditer(text)
+        if not re.fullmatch(r"(?:19|20)\d\d", m["list"])  # "our code was 1998 when we wrote it"
+    )
+    for m in _TWO_WORDS.finditer(text):
+        words = m["phrase"].lower().split()
+        if not any(w in _ABOUT or w.endswith((*_ABOUT_ENDINGS, "ly")) for w in words):
+            found.append((*m.span("phrase"), "password"))
+    for m in _FROM_TO.finditer(text):
+        for side in ("old", "new"):
+            token = _trim(m[side])
+            if _strong(token) and "pass" not in token.lower():  # "from LastPass to 1Password"
+                found.append((m.start(side), m.start(side) + len(token), "password"))
+    for m in _LIST.finditer(text):
+        for part in re.finditer(r"[^\s,;]+", m["all"]):
+            token = _trim(part[0])
+            # "my passwords: Netflix, Hulu and HBO2" names places
+            if len(token) >= 6 and _strong(token) and not token.startswith("[REDACTED"):
+                start = m.start("all") + part.start()
+                found.append((start, start + len(token), "password"))
+    found.extend((*m.span("list"), "code") for m in _SAFE_DIAL.finditer(text))
+    found.extend((*m.span("token"), "key") for m in _KEY_LETTERS.finditer(text))
     found.extend(_reversed_span(m) for m in _BEFORE.finditer(text))
     yield from (span for span in found if span is not None)

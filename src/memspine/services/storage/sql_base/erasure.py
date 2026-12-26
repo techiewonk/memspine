@@ -553,9 +553,26 @@ class ErasurePart(SqlState):
         return await self._rewrite_payloads(change, namespace, EventKind.MARKER)
 
     async def rewrite_event_payloads(
-        self, change: Callable[[dict[str, Any]], bool], *, namespace: str
+        self,
+        change: Callable[[dict[str, Any]], bool],
+        *,
+        namespace: str,
+        actor: Callable[[str], str] | None = None,
     ) -> list[int]:
         """The same pass over every event of ``namespace`` (ADR-106: a name leaves the log)."""
+        if actor is not None and self._mode is not EventLogMode.EPHEMERAL:
+            async with self._client.engine.begin() as conn:
+                await self._source_then_entity_lock(conn, namespace)
+                await self._guard_event_append(conn)
+                here = memory_events.c.namespace == namespace
+                found = await conn.execute(select(memory_events.c.actor).where(here).distinct())
+                for (name,) in found.all():
+                    if name and (new := actor(name)) != name:
+                        await conn.execute(
+                            memory_events.update()
+                            .where(here, memory_events.c.actor == name)
+                            .values(actor=new)
+                        )
         return await self._rewrite_payloads(change, namespace)
 
     async def _rewrite_payloads(

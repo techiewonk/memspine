@@ -22,6 +22,7 @@ from memspine.config.constants import (
     INTAKE_DISCOVERY_RETRY_S,
     OUTBOX_CANCELLED_KEY,
 )
+from memspine.exceptions import StorageError
 from memspine.schemas.durable.common import OwnerScope
 from memspine.schemas.durable.ingestion import RequiredDerivation
 from memspine.schemas.public.receipt import Readiness, Receipt
@@ -1150,6 +1151,33 @@ class MongoIntakeLedger:
             return int(result.modified_count)
 
         return await self._write(body)
+
+    async def rewrite_message_identities(
+        self, namespace: str, change: Callable[[dict[str, Any]], bool]
+    ) -> int:
+        rows = self._c("intake_message_identity")
+        found = [row async for row in rows.find({"_id.namespace": namespace}, {"data": 1})]
+        count = 0
+        for row in found:
+            data = json.loads(row["data"])
+            if not isinstance(data, dict) or not change(data):
+                continue
+            clean = json.dumps(data, sort_keys=True)
+
+            async def body(session: AsyncClientSession, row: Any = row, clean: str = clean) -> int:
+                await self._store._graph_source_guard(session)
+                await self._store._records_guard(session)
+                done = await rows.update_one(
+                    {"_id": row["_id"], "data": row["data"]},
+                    {"$set": {"data": clean}},
+                    session=session,
+                )
+                if done.matched_count != 1:
+                    raise StorageError("a message identity changed during an erase; repeat it")
+                return 1
+
+            count += await self._write(body)
+        return count
 
     async def tombstone_unmapped_messages(
         self, namespace: str, claims: Sequence[tuple[str, str]]

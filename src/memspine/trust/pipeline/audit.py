@@ -9,6 +9,7 @@ from typing import Any
 from memspine.config import constants
 from memspine.store.scope import validate_namespace
 from memspine.trust.pipeline import audit_chain
+from memspine.trust.redaction import redact
 
 
 async def bulk_read_alerts(
@@ -52,6 +53,8 @@ async def _audit_action(
 ) -> None:
     """Audit structure and short reason codes; never persist free-form extra content."""
     if eng._config().audit.actions:
+        if reason and eng._config().firewall.redact_secrets:
+            reason = redact(reason)[0]
         await audit_chain.action(eng, action, ns, record_ids, actor=actor, reason=reason)
 
 

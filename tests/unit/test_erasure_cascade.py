@@ -222,3 +222,22 @@ async def test_file_database_keeps_no_erased_bytes(tmp_path: Path) -> None:
         assert sentinel.encode() not in db_bytes
     finally:
         await eng.stop()
+
+
+async def test_erase_subject_changes_nothing_under_legal_hold() -> None:
+    eng = _engine(
+        memories={
+            "semantic": {
+                "enabled": True,
+                "policies": {"retention": {"legal_hold_namespaces": ["a"]}},
+            }
+        }
+    )
+    await eng.start()
+    try:
+        await eng.write("Anneliese is my boss.", namespace="a")  # nothing to delete, only to change
+        with pytest.raises(MemspineError, match="legal hold"):
+            await eng.erase_subject("Anneliese", namespace="a")
+        assert [r.content for r in await eng.list_records("a")] == ["Anneliese is my boss."]
+    finally:
+        await eng.stop()

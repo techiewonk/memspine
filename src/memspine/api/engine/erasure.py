@@ -96,24 +96,24 @@ class ErasurePart(EngineState):
         *,
         actor: str = "user",
         reason: str | None = None,
+        names: Sequence[str] = (),
     ) -> list[str]:
-        """#43 per-subject erasure: hard-forget every record of ``namespace``
-        about ``subject``, with its descendants.
+        """ADR-106: erase one person from ``namespace``. It cannot be taken back.
 
-        A record is about the subject when its fact key's ``entity`` equals
-        ``subject`` (case-insensitive) or its ``source.principal`` is
-        ``subject``. The subject's entity node id is also renamed to an opaque
-        id in the community-partition history. ``actor`` and ``reason`` go into a
-        ``memory.audit`` event under ``audit.actions`` (record ids only, never the
-        subject's name). Returns the erased record ids."""
+        What they said, what only they could see and every fact about them is deleted. What
+        others said stays, with the name replaced by ``[removed person]``, in the log too.
+        ``subject`` is a sender id or a whole name; one that could mean somebody else raises
+        ``ConflictError`` and changes nothing. ``names`` adds names others use for the person
+        (a nickname). ``actor`` and ``reason`` go into a ``memory.audit`` event under
+        ``audit.actions`` (record ids only, never the name). Returns the deleted record ids."""
         if self._graph_gate is not None:
             async with self._graph_gate.hold("mutation"):
                 ids = await trust_erasure.erase_subject(
-                    self, subject, namespace, actor=actor, reason=reason
+                    self, subject, namespace, actor=actor, reason=reason, names=names
                 )
         else:
             ids = await trust_erasure.erase_subject(
-                self, subject, namespace, actor=actor, reason=reason
+                self, subject, namespace, actor=actor, reason=reason, names=names
             )
         await shared_identity.cleanup_invalid_assertions(self)
         return ids

@@ -22,6 +22,8 @@ Phase 19 named below. No model decides any of this: every step is a rule.
      assistant's), because what somebody says can hide or replace their memories. An admin key, or the
      engine itself, imports whole conversations. Any other new record written through such a handle (a
      skill, a plan, a watch, feedback) belongs to that person.
+   - An assistant or tool message may name any sender, also through such a handle. It makes no fact and
+     hides nothing, but it is shown to the person it names.
    - Whoever knows the id of a conversation can join it. Use ids that cannot be guessed.
    - Everything made from a message has at most the audience of the message. This is enforced where
      every event is stored, so it also covers the background stages. A summary never mixes messages
@@ -56,13 +58,23 @@ Phase 19 named below. No model decides any of this: every step is a rule.
    said stays, with the name replaced by `[removed person]`, and no fact is made from it again.
    - The name is replaced in place, in the records and in the event log, so ids and other people's facts
      stay as they are. A summary that names the person is deleted.
-   - The person's names are the given one, their sender id and the names they wrote under. A first name
-     alone counts unless another sender has it. A name that is also a word ("Will") counts capitalised.
+   - The person is given by sender id or whole name. A name that several senders have, or that is only
+     a part of a sender's name, is refused before anything changes. So is a record under legal hold.
+   - Their names are the ones they wrote under, without a title, and those the app adds with `names=` (a
+     nickname). An id that is no part of such a name counts only where it is written with a capital. A first or last
+     name alone counts unless another sender has it. A name that is also a word ("Will", "Can") counts
+     capitalised. A name that is also a city or a bird ("Paris", "Robin") is still replaced there.
+   - Only fields that hold words or people change. Times, ids, roles and codes never do.
+   - The name leaves the other texts first and the person's own messages go last, so an erase that was
+     interrupted can be repeated with the same id.
    - No list of erased people is kept, not even as a hash: a first name is easy to guess from a hash,
      and a new person with the same name must not be blocked. A new message that names the person is
      therefore stored like any other.
    - Conversation and message ids of the app stay: they refuse an erased message that is sent again.
      A kept message also keeps the hash of its original text, so a copy sent again is recognised.
+   - SQLite can leave a stale copy of a moved row in the unused space of its file, also with
+     `secure_delete`. No read returns it. Erasing a person or a space and confirming a forget request
+     write the file anew (`VACUUM`); a single `forget(hard=True)` does not, and `verify_forget` says so.
    - The LadybugDB file can hold leftover program memory (RM-223), so `verify_forget` lists it as a
      residual risk. `sql_adjacency` does not have it.
 4. **Secrets (19-04).** Passwords, keys, card numbers and codes are masked before anything is saved.

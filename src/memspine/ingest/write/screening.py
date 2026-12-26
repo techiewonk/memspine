@@ -28,7 +28,7 @@ from memspine.core.sensitivity import (
 from memspine.observability import tap
 from memspine.observability.logging import get_logger
 from memspine.read.pipeline import scope_guard
-from memspine.store.events import fingerprint_payload
+from memspine.store.events import MemoryEvent, fingerprint_payload
 from memspine.store.records import MemoryRecord, PiiTier, RecordStatus
 from memspine.store.scope import validate_namespace
 from memspine.store.visibility_policy import VISIBILITY_PREFIX
@@ -185,8 +185,14 @@ def _metadata_texts(value: object) -> list[str]:
 #: The message fields that hold text a person wrote.
 _INTAKE_TEXT = ("content", "caption", "entity", "attribute", "value")
 _SECRET_FIELD = re.compile(
-    r"(?i)^(?:.*[_\s-])?(?:password|passwd|passcode|passphrase|pwd|secret|api[_ -]?key|token|pin|cvv)$"
+    r"(?i)^(?:.*[_\s-])?(?:passwords?|passwd|passcodes?|passphrase|pwd|secrets?|api[_ -]?keys?|"
+    r"(?:access|auth|api|refresh|bearer)[_ -]?tokens?|token|pin|cvv)$"
 )
+
+
+_MAYBE_SECRET = re.compile(r"(?i)^(?:.*[_\s-])?(?:secrets?|token|pin)$")
+#: Tags that hold an id of the app: 16 digits there are no card.
+_ID_TAG = re.compile(r"^(?:message|session|conversation|idem|window|source|asset)[\w.-]*:")
 
 
 def screen_message(raw: Any, fw: FirewallConfig) -> Any:
@@ -203,6 +209,10 @@ def screen_message(raw: Any, fw: FirewallConfig) -> Any:
             kinds.extend(found)
     if isinstance(out.get("metadata"), Mapping):
         out["metadata"] = _screen_metadata(out["metadata"], fw, kinds)
+    if isinstance(out.get("sender"), Mapping) and isinstance(out["sender"].get("name"), str):
+        name, found = _screen_text(out["sender"]["name"], fw)
+        out["sender"] = {**out["sender"], "name": name}
+        kinds.extend(found)
     if out.get("attachments"):  # only secrets: a file name may look like a phone number
         only = FirewallConfig(redact_secrets=fw.redact_secrets)
         out["attachments"] = _screen_metadata(out["attachments"], only, kinds)
@@ -233,13 +243,63 @@ def _screen_field(name: object, value: object, fw: FirewallConfig, kinds: list[s
         fw.redact_secrets
         and isinstance(name, str)
         and _SECRET_FIELD.match(name)
-        and isinstance(value, str | int)
         and not isinstance(value, bool)
+        and value is not None
         and not str(value).startswith("[REDACTED:")
     ):
+        if isinstance(value, Mapping):  # "password": {"value": ...}
+            return {k: _screen_field(name, v, fw, kinds) for k, v in value.items()}
+        if isinstance(value, list | tuple):
+            return [_screen_field(name, v, fw, kinds) for v in value]
         kinds.append("credential")
         return "[REDACTED:credential]"
     return _screen_metadata(value, fw, kinds)
+
+
+def screen_keyed(content: str, attribute: str | None, fw: FirewallConfig) -> str:
+    """The bare value of a field called ``password``: ``write("Kestrel99", attribute="password")``."""
+    bare = content.strip()
+    if fw.redact_secrets and attribute and bare and not re.search(r"\s", bare):
+        if _MAYBE_SECRET.match(attribute) and not re.search(r"\d|[a-z][A-Z]|[^\w\s]", bare):
+            return content  # the fact "secret: chocolate"
+        masked = _screen_field(attribute, bare, fw, [])
+        return content if masked == bare else str(masked)
+    return content
+
+
+def screen_event(event: MemoryEvent, fw: FirewallConfig) -> MemoryEvent:
+    """ADR-106: the last door before the log. Most writers mask earlier, so that caches and intents
+    never see a secret; this catches the ones that write a record of their own."""
+    if not fw.redact_secrets:
+        return event
+    only = FirewallConfig(redact_secrets=True)
+    payload = dict(event.payload)
+    if isinstance(payload.get("reason"), str):
+        payload["reason"] = _screen_text(payload["reason"], only)[0]
+    if isinstance(payload.get("correction"), Mapping):
+        payload["correction"] = _screen_metadata(payload["correction"], only, [])
+    snapshot = payload.get("record")
+    if isinstance(snapshot, Mapping):
+        clean = dict(snapshot)
+        for name in ("content", "entity", "attribute"):
+            if isinstance(clean.get(name), str):
+                clean[name] = _screen_text(clean[name], only)[0]
+        if isinstance(clean.get("content"), str):
+            clean["content"] = screen_keyed(clean["content"], clean.get("attribute"), only)
+        if clean.get("content") != snapshot.get("content") and clean.get("content_fingerprint"):
+            clean["content_fingerprint"] = fingerprint_payload({"content": clean["content"]})
+        if clean.get("tags"):
+            clean["tags"] = [
+                tag if _ID_TAG.match(str(tag)) else _screen_text(str(tag), only)[0]
+                for tag in clean["tags"]
+            ]
+        payload["record"] = clean
+    if payload == event.payload:
+        return event
+    _log.warning("memory.redacted", at="event", namespace=event.namespace)
+    return event.model_copy(
+        update={"payload": payload, "fingerprint": fingerprint_payload(payload)}
+    )
 
 
 def _redact_fields(eng: Any, record: MemoryRecord, fw: FirewallConfig) -> MemoryRecord:
@@ -254,6 +314,8 @@ def _redact_fields(eng: Any, record: MemoryRecord, fw: FirewallConfig) -> Memory
     kinds: list[str] = []
     if fw.redact_secrets or fw.pii == "redact":
         content, found = _screen_text(record.content, fw)
+        if (bare := screen_keyed(content, record.attribute, fw)) != content:
+            content, found = bare, [*found, "credential"]
         if found:
             update["content"] = content
             update["content_fingerprint"] = fingerprint_payload({"content": content})

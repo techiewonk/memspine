@@ -1271,6 +1271,33 @@ class SqlIntakeLedger:
             )
             return int(result.rowcount or 0)
 
+    async def rewrite_message_identities(
+        self, namespace: str, change: Callable[[dict[str, Any]], bool]
+    ) -> int:
+        count = 0
+        async with self._engine.begin() as conn:
+            rows = (
+                await conn.execute(
+                    select(message_identity.c.message_id, message_identity.c.data).where(
+                        message_identity.c.namespace == namespace
+                    )
+                )
+            ).all()
+            for row in rows:
+                data = json.loads(row.data)
+                if not isinstance(data, dict) or not change(data):
+                    continue
+                await conn.execute(
+                    update(message_identity)
+                    .where(
+                        message_identity.c.namespace == namespace,
+                        message_identity.c.message_id == row.message_id,
+                    )
+                    .values(data=json.dumps(data, sort_keys=True))
+                )
+                count += 1
+        return count
+
     async def tombstone_unmapped_messages(
         self, namespace: str, claims: Sequence[tuple[str, str]]
     ) -> int:

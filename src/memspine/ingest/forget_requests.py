@@ -28,6 +28,7 @@ from memspine.scope import system_scope
 from memspine.store.events import EventKind, MemoryEvent
 from memspine.store.records import MemoryRecord, RecordStatus
 from memspine.store.scope import validate_namespace
+from memspine.trust.pipeline.erasure import compact_sql
 
 __all__ = ["cancel_forget", "confirm_forget", "forget_requests", "settle"]
 
@@ -463,6 +464,7 @@ async def confirm_forget(
             )
         gone.append(record.record_id)
     _refresh(eng, ns)
+    await compact_sql(eng)
     return gone
 
 

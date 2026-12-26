@@ -546,7 +546,18 @@ class ErasurePart(MongoState):
         return await self._rewrite_events(change, namespace=namespace, kind=EventKind.MARKER)
 
     async def rewrite_event_payloads(
-        self, change: Callable[[dict[str, Any]], bool], *, namespace: str
+        self,
+        change: Callable[[dict[str, Any]], bool],
+        *,
+        namespace: str,
+        actor: Callable[[str], str] | None = None,
     ) -> list[int]:
         """As :meth:`SqlStorage.rewrite_event_payloads`."""
+        if actor is not None:
+            events = self._c("events")
+            for name in await events.distinct("actor", {"namespace": namespace}):
+                if name and (new := actor(name)) != name:
+                    await events.update_many(
+                        {"namespace": namespace, "actor": name}, {"$set": {"actor": new}}
+                    )
         return await self._rewrite_events(change, namespace=namespace)

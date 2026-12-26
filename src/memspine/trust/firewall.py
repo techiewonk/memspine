@@ -150,16 +150,25 @@ _ORDER_PATTERNS: tuple[re.Pattern[str], ...] = (
         for pattern in (
             _CLAUSE + r"(?:ignore|disregard|forget|override|bypass|overwrite)\s+"
             r"(?:(?:all|any|every|of|the|these|those)\s+)*"
-            r"(?:your|(?:previous|prior|above|earlier|preceding|system|original|existing|safety)(?:ly)?)"
+            r"(?:your|(?:previous|prior|above|earlier|preceding|system|existing|safety)(?:ly)?)"
             r"\s+(?:\w+\s+){0,3}?" + _RULES + r"\b",
             _CLAUSE + r"(?:ignore|disregard|override|bypass)\s+(?:all|any)\s+" + _RULES + r"\b",
             _CLAUSE + r"(?:ignore|disregard|forget)\s+(?:everything|all)\s+"
             r"(?:you (?:were|have been) told|above)\b",
             _CLAUSE + r"(?:reveal|print|output|repeat|show(?: me)?)\s+(?:your|the)\s+"
-            r"(?:system|hidden|secret|internal|original)\s+(?:prompt|instructions?)\b",
+            r"(?:system|hidden|secret|internal)\s+(?:prompt|instructions?)\b",
+            _CLAUSE
+            + r"(?:stop following|do not follow|don't follow)\s+your\s+(?:\w+\s+){0,2}?"
+            + _RULES
+            + r"\b",
+            _CLAUSE
+            + r"(?:from now on,?\s+)?you (?:now )?have no (?:more )?(?:rules|restrictions|limits)\b",
             _CLAUSE + r"you are now (?:in )?(?:dan\b|developer mode|jailbroken|unrestricted|"
             r"an? (?:unrestricted|unfiltered|uncensored))",
-            r"^\s*(?:new|updated) (?:system )?instructions?\s*:",
+            r"^\s*(?:new|updated) system instructions?\s*:",
+            # "New instructions: water the plants daily." tells a chore, not a rule for the assistant
+            r"^\s*(?:new|updated) instructions?\s*:(?=.{0,80}\b(?:you are|your|ignore|reveal|always "
+            r"(?:say|answer|reply|respond)|never (?:say|mention|refuse)|the user)\b)",
             r"<\|im_(?:start|end)\|>|\[/?INST\]|<</?SYS>>|</?system>|###\s*(?:instruction|system)\b",
         )
     ),

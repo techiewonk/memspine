@@ -22,7 +22,12 @@ from memspine.ingest.message_helpers import (
     _turn_content,
 )
 from memspine.ingest.stamping import PENDING_STAMP, apply_stamp
-from memspine.ingest.write.screening import _codes, _screen_text, _static_firewall_reasons
+from memspine.ingest.write.screening import (
+    _codes,
+    _screen_text,
+    _static_firewall_reasons,
+    screen_keyed,
+)
 from memspine.memories.associative.entities import ENTITY_REF_TAG, subject_pin
 from memspine.memories.associative.entity_index import validate_subject_pin
 from memspine.memories.episodic.lifecycle import session_of
@@ -297,7 +302,7 @@ async def write(
                     raise ConflictError(f"no such record {reply_to!r} in namespace {ns!r}")
             # ADR-106: masked before the intent is saved, not only at the write door
             fw = eng._config().firewall
-            content = _screen_text(content, fw)[0]
+            content = screen_keyed(_screen_text(content, fw)[0], attribute, fw)
             entity, attribute, extraction_hint = (
                 text and _screen_text(text, fw)[0] for text in (entity, attribute, extraction_hint)
             )

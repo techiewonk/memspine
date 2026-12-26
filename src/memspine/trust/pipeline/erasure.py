@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any
 
 from memspine.config import constants
@@ -20,7 +20,7 @@ from memspine.store.records import MemoryRecord, RecordStatus
 from memspine.store.scope import validate_namespace
 from memspine.store.semantic_cap import SemanticCapAcceptance, SemanticCapAttempt
 from memspine.trust.erasure import redact_record, retained_fields
-from memspine.trust.person_erasure import Person, person_of
+from memspine.trust.person_erasure import person_of, senders_of
 from memspine.trust.pipeline import erasure_state as erasure
 from memspine.trust.pipeline.state import _as_options_dict
 
@@ -107,6 +107,7 @@ async def erase_subject(
     *,
     actor: str = "user",
     reason: str | None = None,
+    names: Sequence[str] = (),
 ) -> list[str]:
     """ADR-106 (PRIV-02): erase one person from ``namespace``.
 
@@ -115,26 +116,75 @@ async def erase_subject(
     stays, with the name replaced by ``[removed person]`` in the records, the
     event log and every index; no fact is made from such a text again.
 
-    ``subject`` is the sender id or the name. ``actor`` and ``reason`` go into
-    a ``memory.audit`` event under ``audit.actions`` (record ids only, never
-    the name). Returns the deleted record ids. Safe to repeat after a crash."""
+    ``names`` adds names others use for the person, such as a nickname.
+    ``subject`` is the sender id or the whole name; one that could mean
+    somebody else is refused, and so is a record under legal hold, before
+    anything changes. ``actor`` and ``reason`` go into a ``memory.audit``
+    event under ``audit.actions`` (record ids only, never the name). Returns
+    the deleted record ids. Safe to repeat after a crash: the name leaves the
+    other texts first, while the person's own messages still tell it."""
     storage = eng._require_started()
     ns = validate_namespace(namespace)
     async with eng._write_locks.setdefault(ns, asyncio.Lock()):
         records = [_inflated(eng, r) for r in await storage.list_records(ns)]
-        person = person_of(subject, records)
+        logged, unfinished = await _logged_messages(storage, ns)
+        senders = senders_of([*logged, *(r.source.message for r in records)])
+        # only what other people said tells whether the id is also a word
+        said = [r.content for r in records if not r.source.parents]
+        person = person_of(subject, senders, also=names, texts=said)
         seeds = [
             r.record_id
             for r in records
             # a fact or summary that names the person is about them; a message is not
             if person.owns(r) or (r.source.parents and person.named_in(r.content))
         ]
-        ids = [*seeds, *await eng._descendants(storage, ns, seeds)]
+        # ``unfinished``: rows an erase deleted before it crashed; their text is still in the log
+        ids = list(
+            dict.fromkeys([*seeds, *await eng._descendants(storage, ns, seeds), *unfinished])
+        )
         gone = set(ids)
+        others = [r for r in records if r.record_id not in gone]
+        texts = {r.record_id: r.content for r in others if person.named_in(r.content)}
+        changed: dict[str, dict[str, Any]] = {}
+        for record in others:
+            snapshot = record.model_dump(mode="json")
+            touched = person.scrub(snapshot, texts)
+            if record.status is RecordStatus.ARCHIVED and record.evolve_to in gone:
+                # what the person's correction had replaced holds again
+                snapshot.update(
+                    status=RecordStatus.ACTIVATED.value,
+                    evolve_to=None,
+                    valid_to=None,
+                    superseded_at=None,
+                )
+                snapshot.pop("invalid_at", None)
+                touched = True
+            if touched:
+                changed[record.record_id] = snapshot
+        for record_id in (*ids, *changed):  # scope and legal hold, before anything changes
+            await eng._forget_target(storage, ns, record_id, True)
+
+        def scrub(payload: Any) -> bool:
+            return person.scrub(payload, texts, skip=gone)
+
+        await _take_out(eng, storage, ns, texts, changed, scrub, person.actor)
+        await eng._purge_caches(
+            [
+                text
+                for r in records
+                if r.record_id in gone or r.record_id in texts
+                for text in eng._erasable_texts(r)
+            ]
+        )
         await eng._forget_many(storage, ns, ids, hard=True, subject_names=[subject])
-        await _take_out(eng, storage, ns, person, [r for r in records if r.record_id not in gone])
+        # what still names them in the deleted records' events
+        await storage.rewrite_event_payloads(
+            lambda p: person.scrub(p, texts), namespace=ns, actor=person.actor
+        )
+        await _drop_old_copies(eng, storage, ns, "")
         eng._session_people.clear()
     await eng._audit_action("erase_subject", ns, ids, actor=actor, reason=reason)
+    await compact_sql(eng)
     return ids
 
 
@@ -146,30 +196,61 @@ def _inflated(eng: Any, record: MemoryRecord) -> MemoryRecord:
     return inflated
 
 
+async def _logged_messages(
+    storage: RecordsStore, ns: str
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """The message envelopes the log still tells, and the ids of hard-forgotten records whose text
+    is still in it (an erase that did not finish)."""
+    messages: dict[str, dict[str, Any]] = {}
+    texts: set[str] = set()
+    erased: dict[str, None] = {}
+    after = 0
+    while batch := await storage.read_events(after_seq=after):
+        for event in batch:
+            if event.namespace != ns:
+                continue
+            payload = event.payload or {}
+            if event.kind is EventKind.FORGET and payload.get("hard"):
+                erased[str(payload.get("record_id"))] = None
+            elif event.kind is EventKind.WRITE:
+                snapshot = payload.get("record") or {}
+                record_id = str(snapshot.get("record_id"))
+                if snapshot.get("content") or snapshot.get("content_zstd"):
+                    texts.add(record_id)
+                message = (snapshot.get("source") or {}).get("message")
+                if isinstance(message, dict):
+                    messages[record_id] = message
+        assert batch[-1].seq is not None
+        after = batch[-1].seq
+    return list(messages.values()), [i for i in erased if i in texts]
+
+
 async def _take_out(
-    eng: Any, storage: RecordsStore, ns: str, person: Person, records: Sequence[MemoryRecord]
+    eng: Any,
+    storage: RecordsStore,
+    ns: str,
+    texts: Collection[str],
+    changed: Mapping[str, dict[str, Any]],
+    scrub: Callable[[Any], bool],
+    actor: Callable[[str], str],
 ) -> None:
-    """Replace the person's name in what stays (lock held): the log first, then each record."""
-    texts = {r.record_id: r.content for r in records if person.named_in(r.content)}
-    old = [t for r in records if r.record_id in texts for t in eng._erasable_texts(r)]
+    """Replace the person's name in what stays (lock held): the log, the message identities, then
+    each record."""
+    from memspine.services.storage.intake_port import intake_ledger_of
+
     for record_id in texts:
         if eng._windows is not None:  # an open window still holds the old text
             await eng._windows.on_forget(ns, record_id)
-    await storage.rewrite_event_payloads(lambda payload: person.scrub(payload, texts), namespace=ns)
-    changed = False
-    for record in records:
-        snapshot = record.model_dump(mode="json")
-        if not person.scrub(snapshot, texts):
-            continue
-        changed = True
+    await storage.rewrite_event_payloads(scrub, namespace=ns, actor=actor)
+    ledger = intake_ledger_of(storage)
+    if ledger is not None:
+        await ledger.rewrite_message_identities(ns, scrub)
+    for snapshot in changed.values():
         await eng._append_and_project(
             MemoryEvent(
                 kind=EventKind.WRITE, namespace=ns, actor="system", payload={"record": snapshot}
             )
         )
-    if changed:
-        await eng._purge_caches(old)
-        await _drop_old_copies(eng, storage, ns, next(iter(texts), ""))
 
 
 async def erase_namespace(
@@ -196,6 +277,7 @@ async def erase_namespace(
             await drop(ns)
         await eng._forget_learned_aliases(ns)  # RM-18: the namespace's learned aliases go too
     await eng._audit_action("erase_namespace", ns, ids, actor=actor, reason=reason)
+    await compact_sql(eng)
     return ids
 
 
@@ -402,6 +484,12 @@ async def _drop_old_copies(eng: Any, storage: RecordsStore, ns: str, record_id: 
         await eng._sql.checkpoint()
 
 
+def _is_sqlite_file(eng: Any) -> bool:
+    """One forgotten record leaves the file as it is; see :func:`compact_sql`."""
+    sql = eng._sql
+    return callable(getattr(getattr(sql, "connector", None), "compact", None)) and not sql.is_memory
+
+
 def _is_ladybug(eng: Any) -> bool:
     return "ladybug" in type(getattr(eng, "_graph", None)).__name__.lower()
 
@@ -419,6 +507,20 @@ async def compact_graph(eng: Any) -> bool:
     except Exception as exc:  # never fails the erasure: the strings stay until the next one
         _log.warning("memory.forget_graph_compact_failed", error=type(exc).__name__)
         return False
+
+
+async def compact_sql(eng: Any) -> bool:
+    """After a whole erase: the SQLite file is written anew, so no stale copy of an erased row
+    stays in its unused space. Returns False when that failed (another process holds the file)."""
+    compact = getattr(getattr(eng._sql, "connector", None), "compact", None)
+    if not callable(compact):
+        return True
+    try:
+        await compact()
+    except Exception as exc:  # never fails the erasure: no read returns those bytes
+        _log.warning("memory.forget_sql_compact_failed", error=type(exc).__name__)
+        return False
+    return True
 
 
 async def compact_cache(eng: Any) -> bool:
@@ -761,6 +863,7 @@ async def verify_forget(
         # document (and its id) is gone, but its terms can linger on disk.
         "residual_risks": [
             *(["lexical_terms_until_segment_merge"] if eng._lexical is not None else []),
+            *(["sqlite_unused_file_space"] if _is_sqlite_file(eng) else []),
             # RM-223: LadybugDB writes uninitialised program memory into its file
             *(["graph_file_program_memory"] if _is_ladybug(eng) else []),
         ],

@@ -10,6 +10,7 @@ from typing import Literal
 from memspine.api.engine.state import EngineState
 from memspine.exceptions import ConfigError, MemspineError
 from memspine.ingest import write as ingest_write
+from memspine.ingest.write.screening import screen_event
 from memspine.memories.associative.entity_index import (
     LINKS_KEY,
     EntityIndexProjectionIncomplete,
@@ -114,6 +115,7 @@ class EventsPart(EngineState):
         snapshot = _READ_SNAPSHOT.get()
         if snapshot:  # I2: a write inside a read: later listings must see it
             snapshot.clear()
+        event = screen_event(event, self._config().firewall)
         event = await self._inherit_governance(event)
         relink = False
         if event.kind is EventKind.WRITE:

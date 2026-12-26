@@ -99,6 +99,17 @@ sentences counted as requests (F3), clear requests were missed (F4, F5) or swall
 (F6). Kept and documented: joining a conversation by its id (N4), an answer that mentions a private
 message later (N5), suggestions survive a confirmation (F7).
 
+### Third re-check (2026-12-26, at 17945982)
+
+Most earlier fixes hold. Erasing a person was not safe and was rewritten: an id such as "12" changed
+timestamps and broke the store (E1), a longer name of somebody else was changed (E2), an interrupted
+erase could not be repeated by id (E3), a part of a name changed other texts and then hid the person
+(E4), a private note became readable for another participant (E5), names that are words (E6), last name,
+handle and metadata left behind (E7), legal hold (E8). Masking: `reflect`, fields called `password`,
+reasons and sender names (S1, S2), more wordings (S4), fewer false hits (S5, S6). Kept and documented:
+an assistant message naming a sender (P1), "my pin code is 482163" (also a postal code), ids chosen by
+the app (S3).
+
 ## Order, checks and commits
 
 One commit per step, in this order: 19-01, 19-05 (owner on every record; the others need it), 19-02,

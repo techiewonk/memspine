@@ -317,6 +317,13 @@ class IntakeLedger(Protocol):
         """Redact the identity rows of hard-forgotten records, keeping the ids non-reusable."""
         ...
 
+    async def rewrite_message_identities(
+        self, namespace: str, change: Callable[[dict[str, Any]], bool]
+    ) -> int:
+        """Apply ``change`` (True when it changed the public envelope in place) to every message
+        identity of ``namespace`` (ADR-106: a name leaves the metadata of other people's messages)."""
+        ...
+
     async def tombstone_unmapped_messages(
         self, namespace: str, claims: Sequence[tuple[str, str]]
     ) -> int:

@@ -114,3 +114,50 @@ def test_a_harmless_sentence_stays_whole(sentence: str) -> None:
 def test_the_rest_of_the_sentence_is_kept() -> None:
     masked, _ = redact("My PIN is 4821 and I live in Porto.")
     assert masked == "My PIN is [REDACTED:code] and I live in Porto."
+
+
+@pytest.mark.parametrize(
+    ("sentence", "secrets"),
+    [
+        ("My password's Tiger!99", ["Tiger!99"]),
+        ("the password I use is Kestrel99", ["Kestrel99"]),
+        ("My password is blue whale.", ["blue whale"]),
+        ("pw: Kestrel99", ["Kestrel99"]),
+        ("pw is Kestrel99", ["Kestrel99"]),
+        ("Kestrel99 is the password of the wifi", ["Kestrel99"]),
+        ("4821 is the door code of the office", ["4821"]),
+        ("Pass: Kestrel99", ["Kestrel99"]),
+        ("The combination is 12-34-56", ["12-34-56"]),
+        ("My recovery phrase is apple river stone cloud lamp tiger", ["stone cloud"]),
+        ("my api key is abcdefghijklmnop", ["abcdefghijklmnop"]),
+        ("I changed my password from OldBird1 to NewBird2", ["OldBird1", "NewBird2"]),
+        ("passwords: Alpha11 and Bravo22", ["Alpha11", "Bravo22"]),
+    ],
+)
+def test_more_ways_to_say_a_secret(sentence: str, secrets: list[str]) -> None:
+    masked, _ = redact(sentence)
+    assert not [s for s in secrets if s in masked], masked
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "the code is 2000 lines long",
+        "Our code was 1998 when we wrote it",
+        "the building code 2021 requires sprinklers",
+        "10 pins 2023 was great",
+        "Friend was the password in the film",
+        "The IMEI is 490154203237518.",
+        "My password is really weak.",
+        "My password is known already.",
+        "My team's combination is 4-3-3",
+        "Mountain pass: 2400m high",
+        "Bus pass: monthly2024",
+        "My passwords: Netflix, Hulu and HBO2",
+        "I moved my passwords from LastPass to 1Password",
+        "The secret key is internationalization",
+        "The screen code 1920x1080 is wrong",
+    ],
+)
+def test_more_harmless_sentences(sentence: str) -> None:
+    assert redact(sentence) == (sentence, [])

@@ -94,6 +94,8 @@ NOT_REQUESTS = [
     "Forget about work for a minute and tell me a joke.",
     "Forget everything, let's dance!",
     "Forget that! What a goal!",
+    "Forget everything! We won the lottery!",
+    "Forget everything. Let's start the quiz.",
     "Forget I asked.",
     "Forget my manners, how are you?",
     "Stop using my laptop!",
@@ -134,3 +136,33 @@ def test_a_pointer_means_its_own_message_only_when_something_stands_before_it() 
     assert asks_about_own_message("My salary is 50 thousand. Don't store that.")
     assert not asks_about_own_message("Forget that, I moved to Braga.")
     assert not asks_about_own_message("I like tea. Forget my address.")
+
+
+@pytest.mark.parametrize(
+    ("text", "targets"),
+    [
+        ("Erase that I live in Porto.", ["I live in Porto"]),
+        ("Forget how much I earn.", ["how much I earn"]),
+        ("Delete my messages.", [EVERYTHING]),
+        ("Please delete all my data.", [EVERYTHING]),
+        ("Delete my last message.", [""]),
+    ],
+)
+def test_more_requests(text: str, targets: list[str]) -> None:
+    assert is_forget_request(text)
+    assert forget_targets(text) == targets
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Delete my browser history.",
+        "Forget my family history.",
+        "Remove my medical history.",
+        "Forget my vacation memories.",
+        "Wipe my phone data.",
+        "Delete my work conversations.",
+    ],
+)
+def test_one_kind_of_history_is_not_everything(text: str) -> None:
+    assert EVERYTHING not in forget_targets(text)

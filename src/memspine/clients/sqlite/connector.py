@@ -395,6 +395,17 @@ class SQLiteClient:
         async with self._engine.connect() as conn:
             await conn.exec_driver_sql("PRAGMA wal_checkpoint(TRUNCATE)")
 
+    async def compact(self) -> None:
+        """Write the database file anew. ``secure_delete`` zeroes a deleted row, but not the stale
+        copy SQLite leaves in a page when it moves rows between pages; only ``VACUUM`` drops it.
+        It takes time in proportion to the file, so it runs after a whole erase, not per record."""
+        if self._engine is None or self.is_memory:
+            return
+        async with self._engine.connect() as conn:
+            auto = await conn.execution_options(isolation_level="AUTOCOMMIT")
+            await auto.exec_driver_sql("VACUUM")
+        await self.checkpoint()
+
     async def close(self) -> None:
         await drain_close(self._close_owned())
 

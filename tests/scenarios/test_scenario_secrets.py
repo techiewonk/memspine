@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
+from tests.scenarios.test_scenario_privacy import on_disk
 
 from memspine import Engine
 
@@ -141,3 +142,41 @@ async def test_talking_about_orders_is_remembered(eng: Engine, text: str) -> Non
     await eng.ingest_messages([_message("m1", text)], namespace=NS)
     assert await eng.search("Acme", namespace=NS)
     assert await eng.list_quarantined(NS) == []
+
+
+async def test_the_paths_the_review_found_open(tmp_path: Path) -> None:
+    eng = Engine(
+        template="assistant",
+        dotenv_path=None,
+        storage={"records": {"provider": "sqlite", "settings": {"path": str(tmp_path / "m.db")}}},
+        model={
+            "embedding": {"provider": "hash", "settings": {}},
+            "rerank": {"chain": []},
+            "decider": {"change": None},
+        },
+        memories={"reflective": {"enabled": True}},
+        audit={"actions": True},
+    )
+    said = "my password is Kestrel22zq"
+    await eng.start()
+    note = await eng.write("A note.", "home")
+    thought = await eng.reflect(said, [note.record_id], "home")
+    assert "Kestrel22zq" not in thought.content
+    fact = await eng.write("Kestrel22zq", "home", entity="router", attribute="password")
+    assert "Kestrel22zq" not in fact.content
+    await eng.correct(("router", "password"), "NewKestrel22zq", namespace="home")
+    await eng.ingest_messages(
+        [
+            {
+                "role": "user",
+                "sender": {"id": "ana", "name": said},
+                "content": "Hello.",
+                "metadata": {"passwords": ["Kestrel22zq"], "password": {"value": "Kestrel22zq"}},
+            }
+        ],
+        namespace="home",
+    )
+    await eng.quarantine(note.record_id, "home", reason=said)
+    await eng.forget(note.record_id, "home", hard=True, reason=said)
+    await eng.stop()
+    assert on_disk(tmp_path, "Kestrel22zq") == []

@@ -35,16 +35,24 @@ _INFO = (
 _SAID = r"(?:what|everything|anything|all|the things?) I(?:'ve| have)?(?: just)? (?:said|told you|wrote|mentioned)"
 #: Everything there is: only as a whole sentence, "Forget everything, let's dance" is a figure of speech.
 _ALL = (
-    r"(?:everything|all)(?: (?:about me|you know(?: about me)?|(?:that )?I(?:'ve| have)?(?: ever)? "
-    r"(?:said|told you|wrote|mentioned)(?: (?:to )?you)?))?(?: please)?(?=\s*(?:[.!]|$))"
+    r"(?:(?:everything|all)(?: (?:about me|you know(?: about me)?|(?:that )?I(?:'ve| have)?(?: ever)? "
+    r"(?:said|told you|wrote|mentioned)(?: (?:to )?you)?)(?: please)?(?=\s*(?:[.!]|$))"
+    # bare, it is a figure of speech when more follows: "Forget everything! We won!"
+    r"|(?: please)?(?=\s*[.!]*\s*$))"
+    # "my browser history" and "my phone data" name a topic, not everything
+    r"|(?:all )?(?:of )?my (?:(?:whole|entire|saved|stored|personal|old|past) )?"
+    r"(?:data|messages|chats|conversations|memories|(?:(?:chat|message|conversation) )?history)"
+    r"(?: please)?(?=\s*(?:[.!]|$)))"
 )
+#: "Delete my last message": the one before.
+_LAST = r"my (?:last|previous) (?:message|note|sentence)\b"
 #: "Forget I asked", "forget my manners": nothing is to be forgotten.
 _IDIOM = r"(?!I (?:asked|said anything|mentioned it|brought it up)\b|my manners\b)"
 _MY_THING = r"(?:about )?my\b"
 #: What a request to forget names, right after the verb: my own things or what I said.
 _MINE = (
     rf"{_IDIOM}(?:{_SAID}|{_ALL}|{_MY_THING}|(?:that )?I(?:'m|'ve|'d|'ll)?\b|(?:that )?we(?:'re|'ve)?\b"
-    r"|about me\b|that my\b|(?:where|when|who|what|how|which|why) (?:I|my|we|old I)\b)"
+    r"|about me\b|that my\b|(?:where|when|who|what|how|which|why)(?: (?:much|many|old))? (?:I|my|we)\b)"
 )
 #: The same for "don't save" and "stop using", which people also say about a bike or a laptop.
 _MY_INFO = (
@@ -71,7 +79,7 @@ _REQUEST = re.compile(
     rf"|(?:don't|do not|never|please don't) (?:store|save|record|keep) (?:{_MY_INFO}|{_BACK})"
     rf"|stop (?:remembering|storing|saving|recording|bringing up|mentioning) (?:{_MINE}|{_BACK})"
     rf"|stop using {_MY_INFO}"
-    rf"|(?:delete|erase|remove|wipe) (?:{_SAID}|{_ALL}"
+    rf"|(?:delete|erase|remove|wipe) (?:{_LAST}|{_SAID}|{_ALL}|that I(?:'m|'ve|'d)?\b"
     rf"|(?:all )?my (?:[\w'-]+ ){{0,3}}?{_INFO}(?: please)?(?=\s*(?:[.!?,;\n]|$))"
     r"|(?:that|this|it|my|the|what|all|everything)\b[^.!?;\n]*?"
     r"\bfrom (?:your |the )?memor(?:y|ies)\b(?! (?:stick|card|drive|chip|foam)))"
@@ -175,6 +183,8 @@ def split_request(text: str) -> tuple[str, str]:
 
 def _named(request: str) -> str:
     plain = _plain(request)
+    if re.match(rf"\s*\w+ {_LAST}", plain, re.IGNORECASE):
+        return ""
     if _WHOLE.search(plain) and not _JUST.search(plain):
         return EVERYTHING
     named = _FROM_MEMORY.sub("", plain)
