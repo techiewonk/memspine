@@ -89,6 +89,7 @@ a contract, a record in `docs/adr/`.
 | Messages | Incoming messages are restructured into clear, complete sentences; the original is always kept as the evidence | Future, v0.5 | RM-220 |
 | Scenarios | All 44 scenarios are tracked one by one; more are added after them | 26 in v0.4, 18 in v0.5 | RM-167 to RM-210, RM-221 |
 | Scenarios | Solutions are generic; no benchmark name, category or held-out question is used to tune | Rule for every phase | REL-07 |
+| Scenarios | Every benchmark category and sub-category is linked to a scenario and a phase; categories without a scenario are listed | Mapped | [BENCHMARK-MAP](BENCHMARK-MAP.md), RM-221 |
 | Later | Prompt optimisation comes after the brain has decisions to measure; `prompts/optimize.py` is kept | Future | RM-222 |
 | Work | One new plan; old plans are archived; status only in the tracker | Done | - |
 | Work | Core in v0.4, the rest in v0.5; for each phase agree the behaviour, then build | In use | - |

@@ -7,6 +7,8 @@ The engine, its nine memory types and its replaceable stores are built and were 
 scenarios, 3 work fully. v0.4 finishes the base and makes the core of memory reliable (26 scenarios);
 v0.5 covers the other 18.
 
+Benchmark categories, sub-categories and the phase that solves each: [BENCHMARK-MAP](BENCHMARK-MAP.md).
+
 ## Milestones
 
 - ✅ **v0.1 Engine, Stores and Release Hardening** - Phases 1-17 (closed; [history](archive/before-v0.4/ROADMAP.md))
