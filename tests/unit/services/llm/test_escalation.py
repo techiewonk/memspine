@@ -14,7 +14,7 @@ from memspine.observability import tap
 from memspine.providers.contracts import BuildResult, ProviderRef
 from memspine.providers.lifecycle import ProviderLifecycleManager
 from memspine.providers.settings import OpenAICompatRoleSettings
-from memspine.runtime.build import models as build_models
+from memspine.runtime.builders import models as build_models
 from memspine.services.llm import base as llm_base
 from memspine.services.llm.base import LLMRouter
 from memspine.services.llm.escalation import (

@@ -17,8 +17,8 @@ from memspine.providers.contracts import BuildResult, ProviderRef, ResourceRef
 from memspine.providers.lifecycle import LifecycleState, ProviderLifecycleManager
 from memspine.providers.registry import EMBEDDERS, ProviderDescriptor
 from memspine.providers.settings import EmptySettings
-from memspine.runtime.build.providers import _build_provider, _validate_provider_result
-from memspine.runtime.build.stores import _graph_descriptor
+from memspine.runtime.builders.providers import _build_provider, _validate_provider_result
+from memspine.runtime.builders.stores import _graph_descriptor
 from memspine.runtime.container import (
     Capabilities,
     EngineSpec,

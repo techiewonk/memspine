@@ -57,14 +57,14 @@ from memspine.providers.records_features import validate_records_features
 from memspine.providers.registry import EXTRACTORS as PROVIDER_EXTRACTORS
 from memspine.providers.shared import ResourceRegistry, RetentionPolicy, shared_registry
 from memspine.providers.validation import validate_providers
-from memspine.runtime.build.models import (
+from memspine.runtime.builders.models import (
     build_extractor,
     build_llm_router,
     check_decision_provider,
     gliner_consumers,
 )
-from memspine.runtime.build.outbox import build_outbox, build_runner, make_outbox_runner
-from memspine.runtime.build.providers import (
+from memspine.runtime.builders.outbox import build_outbox, build_runner, make_outbox_runner
+from memspine.runtime.builders.providers import (
     _build_provider,
     _descriptor,
     _settings,
@@ -74,7 +74,7 @@ from memspine.runtime.build.providers import (
     prewarm_provider_imports,
     shared_build_context,
 )
-from memspine.runtime.build.stores import (
+from memspine.runtime.builders.stores import (
     build_cache,
     build_documents,
     build_graph_store,
@@ -87,7 +87,7 @@ from memspine.runtime.build.stores import (
     provide_embedder,
     resolve_graph_pin,
 )
-from memspine.runtime.build.types import (
+from memspine.runtime.builders.types import (
     Capabilities,
     DecisionState,
     EngineSpec,

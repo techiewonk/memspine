@@ -15,7 +15,7 @@ from memspine.providers.switching import (
     ProjectionGeneration,
     ProjectionVerificationEvidence,
 )
-from memspine.runtime.build.stores import graph_projector
+from memspine.runtime.builders.stores import graph_projector
 from memspine.services.graph.base import GraphEdge, GraphNode
 from memspine.services.lexical.base import LexicalHit
 from memspine.services.vector.base import VectorHit

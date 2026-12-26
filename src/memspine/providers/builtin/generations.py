@@ -22,8 +22,8 @@ from memspine.providers.switching import (
     ProjectionGeneration,
     ProjectionVerificationEvidence,
 )
-from memspine.runtime.build.providers import _descriptor, _settings
-from memspine.runtime.build.stores import (
+from memspine.runtime.builders.providers import _descriptor, _settings
+from memspine.runtime.builders.stores import (
     _graph_descriptor,
     build_graph_store,
     build_lexical_store,

@@ -67,7 +67,7 @@ def _requirement(
 
 def onnx_requirements(config: MemspineConfig) -> list[WeightRequirement]:
     """Every ``onnx`` model slot of ``config`` (embedding preset applied), in slot order."""
-    from memspine.runtime.build.stores import resolved_embedding
+    from memspine.runtime.builders.stores import resolved_embedding
 
     found: list[WeightRequirement] = []
     embedding = resolved_embedding(config)

@@ -60,7 +60,7 @@ from memspine.read.freshness import SourceSeqTracker
 from memspine.read.pipeline import freshness as read_freshness
 from memspine.read.pipeline.timeview import _snapshot_listings, _snapshot_sessions
 from memspine.runtime import scheduler as _scheduler_rt
-from memspine.runtime.build.models import gliner_consumers
+from memspine.runtime.builders.models import gliner_consumers
 from memspine.runtime.container import (
     Capabilities,
     DecisionState,

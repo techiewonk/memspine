@@ -24,7 +24,7 @@ from memspine.observability import tap
 from memspine.prompts.roles import CATALOGUE_ROLE, PROMPT_ROLES
 from memspine.providers.contracts import BuildResult
 from memspine.providers.lifecycle import ProviderLifecycleManager
-from memspine.runtime.build import models as build_models
+from memspine.runtime.builders import models as build_models
 from memspine.services.llm.base import LLMRouter, ThinkingCapped
 
 SMALL = ModelDecl(
@@ -503,7 +503,7 @@ def test_catalogue_generation_defaults_are_forwarded_only_when_explicit() -> Non
 def test_llamacpp_catalogue_binding_validates_without_transport_fields_or_model_load() -> None:
     from memspine.providers.builtin.models import register
     from memspine.providers.registry import LLM_PROVIDERS
-    from memspine.runtime.build.models import llm_settings
+    from memspine.runtime.builders.models import llm_settings
 
     register()
     declared = ModelDecl(

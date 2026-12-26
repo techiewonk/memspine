@@ -26,7 +26,7 @@ from memspine.observability import tap
 from memspine.providers.contracts import BuildResult
 from memspine.providers.lifecycle import ProviderLifecycleManager
 from memspine.providers.registry import ProviderDescriptor, get_registry
-from memspine.runtime.build.stores import provide_embedder, resolved_embedding
+from memspine.runtime.builders.stores import provide_embedder, resolved_embedding
 from memspine.runtime.container import Capabilities, Wiring
 from memspine.services.embedding.base import EmbedderManifest
 

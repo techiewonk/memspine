@@ -23,7 +23,7 @@ from memspine.providers.contracts import BuildResult
 from memspine.providers.lifecycle import ProviderLifecycleManager
 from memspine.read.pipeline import rerank as rr
 from memspine.read.pipeline.fusion import _minmax_normalize
-from memspine.runtime.build import models as build_models
+from memspine.runtime.builders import models as build_models
 from memspine.services.extraction.gliner2 import GLiNERModelPool
 from memspine.services.llm.escalation import EscalatingLLM
 from memspine.store.records import MemoryRecord

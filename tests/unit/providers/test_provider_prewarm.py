@@ -11,7 +11,7 @@ import pytest
 from memspine.providers.builtin.vector import LanceDBSettings
 from memspine.providers.contracts import ProviderRef
 from memspine.providers.registry import ProviderDescriptor, get_registry
-from memspine.runtime.build import providers as build_providers
+from memspine.runtime.builders import providers as build_providers
 
 
 class _Builder:

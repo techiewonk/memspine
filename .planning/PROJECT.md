@@ -85,6 +85,10 @@ a contract, a record in `docs/adr/`.
 | Time | Time zones are kept: the sender's if given or found, else the default 00 (UTC) | Built | TIME-01 |
 | Forgetting | A summary that used a deleted message is rewritten without it during sleep | Built | PRIV-01 |
 | Forgetting | Privacy and forgetting come first after the base | Next phase | PRIV-01 to PRIV-06 |
+| Forgetting | 'Forget that ...' hides the matching memories at once, gives the app the list, and deletes them for good after a confirmation; it never counts as support | Owner chose 2026-12-26; Phase 19 | PRIV-01 |
+| Secrets | Passwords, keys and card numbers are masked before saving; the value is never stored, so it cannot be told back | Owner chose 2026-12-26; Phase 19 | PRIV-03 |
+| Sharing | In one memory space a user's messages and facts are private to them until they or the app mark them as shared | Owner chose 2026-12-26; Phase 19 | PRIV-05 |
+| Forgetting | Erasing a person removes their own messages and every fact about them; what others said stays with the name replaced by '[removed person]', and no fact about them is made from it again | Owner chose 2026-12-26; Phase 19 | PRIV-02 |
 | Questions | A question is restructured (rewritten or split) before the search; the original is searched too | Splitting exists, off by default; rewriting not built | ANS-08 |
 | Messages | Incoming messages are restructured into clear, complete sentences; the original is always kept as the evidence | Future, v0.5 | RM-220 |
 | Scenarios | All 44 scenarios are tracked one by one; more are added after them | 28 in v0.4, 16 in v0.5; 29 and 30 moved forward 2026-12-26 because they had the weakest results | RM-167 to RM-210, RM-221 |
