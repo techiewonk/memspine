@@ -367,3 +367,70 @@ async def test_erasing_the_middle_move_first_leaves_one_home(
             assert [k for k, v in found.items() if v == "active"] == [f"Ravi resides_in {home}"]
     finally:
         await eng.stop()
+
+
+@pytest.mark.parametrize(
+    ("predicate", "texts", "last"),
+    [
+        ("resides_in", ("I live in Porto.", "I moved to Lisbon.", "I moved to Braga."), "Porto"),
+        (
+            "employed_by",
+            ("I work at Northwind.", "I left Northwind for Acme.", "I left Acme for Initech."),
+            "Northwind",
+        ),
+    ],
+)
+async def test_erasing_two_changes_in_order_restores_the_first_value(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    predicate: str,
+    texts: tuple[str, ...],
+    last: str,
+) -> None:
+    eng = await boot(monkeypatch, tmp_path / "order.db")
+    try:
+        _, first, second = await _say(eng, *texts)
+        await eng.forget(first.record_id, namespace="a", hard=True)  # type: ignore[attr-defined]
+        active = [k for k, v in (await _state(eng, predicate)).items() if v == "active"]
+        assert len(active) == 1 and last not in active[0]
+        await eng.rebuild()
+        await eng.forget(second.record_id, namespace="a", hard=True)  # type: ignore[attr-defined]
+        assert await _state(eng, predicate) == {f"Ravi {predicate} {last}": "active"}
+    finally:
+        await eng.stop()
+
+
+@pytest.mark.parametrize(
+    ("predicate", "texts", "back"),
+    [
+        (  # an ending about an old year says nothing about today
+            "resides_in",
+            (
+                "I live in Porto.",
+                "I moved from Porto to Lisbon.",
+                "I stopped living in Porto in 2015.",
+            ),
+            "Porto",
+        ),
+        (  # leaving the new home names no later one
+            "resides_in",
+            ("I live in Porto.", "I moved to Lisbon.", "I no longer live in Lisbon."),
+            "Porto",
+        ),
+        ("likes", ("I like chess.", "I hate chess.", "I no longer hate chess."), "chess"),
+    ],
+)
+async def test_nothing_left_against_a_fact_brings_it_back(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    predicate: str,
+    texts: tuple[str, ...],
+    back: str,
+) -> None:
+    eng = await boot(monkeypatch, tmp_path / "back.db")
+    try:
+        _, change, _ = await _say(eng, *texts)
+        await eng.forget(change.record_id, namespace="a", hard=True)  # type: ignore[attr-defined]
+        assert (await _state(eng, predicate))[f"Ravi {predicate} {back}"] == "active"
+    finally:
+        await eng.stop()

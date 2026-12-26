@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from memspine.services.graph.base import edge_weight
@@ -267,6 +267,27 @@ def _said(record: MemoryRecord) -> datetime:
     return datetime.fromisoformat(at) if isinstance(at, str) else record.valid_from
 
 
+def _event_start(record: MemoryRecord) -> tuple[datetime, int] | None:
+    """The stated start of what the claim says, and how many days it may be off."""
+    time = (record.fingerprint.envelope or {}).get("time") or {}
+    start = (time.get("event") or {}).get("start") or {}
+    at = start.get("at")
+    if at is None:
+        return None
+    days = {"year": 366, "month": 31, "week": 7, "day": 1}.get(str(start.get("precision")), 0)
+    return (at if isinstance(at, datetime) else datetime.fromisoformat(at)), days
+
+
+def _ended_since(ending: MemoryRecord, prior: MemoryRecord) -> bool:
+    """``ending`` was said after ``prior`` and is not about an earlier time ("in 2015")."""
+    if _said(ending) < _said(prior):
+        return False
+    ended, since = _event_start(ending), _event_start(prior)
+    if ended is None:
+        return True
+    return ended[0] + timedelta(days=ended[1]) >= (since[0] if since else _said(prior))
+
+
 def _value(record: MemoryRecord) -> str | None:
     found = ((record.fingerprint.envelope or {}).get("object") or {}).get("surface")
     return str(found).casefold() if found else None
@@ -280,16 +301,22 @@ async def _kept_closed_by(
     events: list[MemoryEvent],
     closures: list[tuple[MemoryEvent, str, str]],
     close_event: MemoryEvent,
+    lost_id: str,
 ) -> str | None:
     """The live claim that still says the claim ``close_event`` closed is over, if any."""
     snapshot = close_event.payload["record"]
     prior_id = snapshot["record_id"]
-    # "A to B", then "B to C": without the first move, C still came after A.
+    # "A to B", then "B to C": without the first move, C still came after A. Never revive A
+    # while the claim that replaced its own successor stands either.
     for later, target_id, next_id in closures:
         if (
             (later.seq or 0) <= (close_event.seq or 0)
             or target_id == prior_id
-            or not _same_kind_from(later, close_event, witness.record_id)
+            or next_id == lost_id
+            or not (
+                target_id == snapshot.get("evolve_to")
+                or _same_kind_from(later, close_event, witness.record_id)
+            )
         ):
             continue
         behind = [  # B itself may wait for a D, when "B to C" was erased before
@@ -316,7 +343,7 @@ async def _kept_closed_by(
             and _negated(record)
             and kinds <= set(record.tags)
             and _value(record) == _value(prior)
-            and _said(record) >= _said(prior)
+            and _ended_since(record, prior)
             and visible_id(eng, record.record_id)
         ):
             return str(record.record_id)
@@ -353,18 +380,9 @@ async def _restore_closed(
         # The corrected claim still has independent surviving support; keep it as the
         # current value rather than exposing its superseded predecessor as a second winner.
         return False
-    # A live successor in a correction chain has precedence; never revive an older value.
-    for later, target_id, next_id in closures:
-        if (
-            later.seq is not None
-            and later.seq > close_seq
-            and target_id == successor_id
-            and next_id != lost_id
-        ):
-            later_record = await storage.get_record(next_id)
-            if later_record is not None and visible_id(eng, next_id):
-                return False
-    blocker = await _kept_closed_by(eng, storage, ns, witness, events, closures, close_event)
+    blocker = await _kept_closed_by(
+        eng, storage, ns, witness, events, closures, close_event, lost_id
+    )
     if blocker is not None:
         # Erasing also removes the trail to it, so what the claim waits for is noted, by id only.
         waits: dict[str, object] = {
