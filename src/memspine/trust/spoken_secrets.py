@@ -38,7 +38,53 @@ _DIGITS = (
 #: more codes of the same list: "1234-5678, 9876-5432 and 1111-2222"
 _MORE = r"(?:(?:,? and |,? or |, )\d[\d-]{2,15}(?!\w))*"
 
-_PASSWORD = r"\b(?:pass ?words?|passwd|pass ?phrases?|pwd|pw(?=\s*(?:[:=]|is\b))|(?<!\w )pass(?=\s*[:=]))(?![^\W_])"
+#: "bus pass: monthly2024" is a ticket; "wifi pass: ..." is a password
+_TICKETS = [
+    "mountain",
+    "bus",
+    "ski",
+    "boarding",
+    "train",
+    "rail",
+    "tram",
+    "metro",
+    "travel",
+    "day",
+    "night",
+    "week",
+    "weekly",
+    "month",
+    "monthly",
+    "year",
+    "annual",
+    "season",
+    "hall",
+    "gate",
+    "visitor",
+    "guest",
+    "event",
+    "festival",
+    "concert",
+    "backstage",
+    "parking",
+    "gym",
+    "museum",
+    "park",
+    "press",
+    "city",
+    "free",
+    "first",
+    "second",
+    "third",
+    "next",
+    "last",
+    "each",
+    "every",
+    "this",
+    "one",
+]
+_NO_TICKET = "".join(rf"(?<!\b{word} )" for word in _TICKETS)
+_PASSWORD = rf"\b(?:pass ?words?|passwd|pass ?phrases?|pwd|pw(?=\s*(?:[:=]|is\b))|{_NO_TICKET}pass(?=\s*[:=]))(?![^\W_])"
 _KEY = (
     r"\b(?:(?:api|secret|access|private|recovery|license|licence|encryption)[ _-]?keys?"
     r"|(?:access|auth|api|bearer|refresh)[ _-]?tokens?|client[ _-]?secret|(?:seed|recovery) ?phrase)\b"

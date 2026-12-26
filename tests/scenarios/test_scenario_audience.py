@@ -295,3 +295,47 @@ async def test_nobody_speaks_for_another_person(eng: Engine) -> None:  # noqa: F
     await bob.ingest_messages([{"role": "user", "content": "I like Quillport tea."}])
     assert "Quillport" in await seen(eng, "Quillport", viewer="bob")
     assert "Quillport" not in await seen(eng, "Quillport", viewer="ana")
+
+
+async def test_only_the_author_changes_a_shared_memory(eng: Engine) -> None:  # noqa: F811
+    await say(eng, "ana", "I live in Porto.")
+    ana = Memory(eng, NS, principal="ana", viewer="ana")
+    bob = Memory(eng, NS, principal="bob", viewer="bob")
+    message = next(r for r in await eng.list_records(NS) if r.content == "I live in Porto.")
+    await ana.share(message.record_id)
+    note = await ana.remember("The office door is on the left.")
+    await ana.share(note.record_id)
+    shared = await eng.list_records(NS)
+    fact = next(r for r in shared if r.source.parents)
+    assert "Porto" in await seen(eng, "Porto", viewer="bob")
+    for rid in (message.record_id, fact.record_id, note.record_id):
+        for change in (
+            bob.share(rid, shared=False),
+            bob.forget(rid),
+            bob.forget(rid, hard=True),
+            bob.correct(rid, "Something else."),
+        ):
+            with pytest.raises(ConflictError, match="only its author"):
+                await change
+    assert await eng.list_records(NS) == shared
+    await ana.share(note.record_id, shared=False)
+    await ana.forget(message.record_id, hard=True)
+    assert "Porto" not in await seen(eng, "Porto", viewer="bob")
+
+
+async def test_the_other_person_of_a_conversation_reads_but_does_not_remove(eng: Engine) -> None:  # noqa: F811
+    await together(eng, ("ana", "Hello."), ("bob", "I live in Faro."), ("ana", "I live in Porto."))
+    records = {r.content: r.record_id for r in await eng.list_records(NS)}
+    bob = Memory(eng, NS, principal="bob", viewer="bob")
+    assert "Porto" in await seen(eng, "Porto", viewer="bob")
+    with pytest.raises(ConflictError, match="only its author"):
+        await bob.forget(records["I live in Porto."], hard=True)
+    with pytest.raises(ConflictError, match="only its author"):
+        await bob.share(records["I live in Porto."])
+    await bob.forget(records["I live in Faro."], hard=True)
+
+
+async def test_a_memory_without_an_author_is_everybodys(eng: Engine) -> None:  # noqa: F811
+    note = await eng.write("The bins go out on Monday.", NS)
+    await Memory(eng, NS, principal="bob", viewer="bob").forget(note.record_id, hard=True)
+    assert await eng.get_record(note.record_id, NS) is None

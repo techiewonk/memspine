@@ -144,6 +144,8 @@ def test_a_pointer_means_its_own_message_only_when_something_stands_before_it() 
         ("Erase that I live in Porto.", ["I live in Porto"]),
         ("Forget how much I earn.", ["how much I earn"]),
         ("Delete my messages.", [EVERYTHING]),
+        ("Can you delete all my messages?", [EVERYTHING]),
+        ("Delete my messages, please.", [EVERYTHING]),
         ("Please delete all my data.", [EVERYTHING]),
         ("Delete my last message.", [""]),
     ],

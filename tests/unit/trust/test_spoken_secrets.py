@@ -124,6 +124,8 @@ def test_the_rest_of_the_sentence_is_kept() -> None:
         ("My password is blue whale.", ["blue whale"]),
         ("pw: Kestrel99", ["Kestrel99"]),
         ("pw is Kestrel99", ["Kestrel99"]),
+        ("my pass: Kestrel99", ["Kestrel99"]),
+        ("wifi pass: Merlin42x", ["Merlin42x"]),
         ("Kestrel99 is the password of the wifi", ["Kestrel99"]),
         ("4821 is the door code of the office", ["4821"]),
         ("Pass: Kestrel99", ["Kestrel99"]),

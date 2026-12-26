@@ -22,7 +22,9 @@ from memspine.store.semantic_cap import SemanticCapAcceptance, SemanticCapAttemp
 from memspine.trust.erasure import redact_record, retained_fields
 from memspine.trust.person_erasure import person_of, senders_of
 from memspine.trust.pipeline import erasure_state as erasure
+from memspine.trust.pipeline.audit_chain import MARKER_AUDIT
 from memspine.trust.pipeline.state import _as_options_dict
+from memspine.trust.visibility import restrict_to_parents
 
 _log = get_logger(__name__)
 
@@ -130,7 +132,8 @@ async def erase_subject(
         logged, unfinished = await _logged_messages(storage, ns)
         senders = senders_of([*logged, *(r.source.message for r in records)])
         # only what other people said tells whether the id is also a word
-        said = [r.content for r in records if not r.source.parents]
+        person = person_of(subject, senders, also=names)
+        said = [r.content for r in records if not r.source.parents and not person.owns(r)]
         person = person_of(subject, senders, also=names, texts=said)
         seeds = [
             r.record_id
@@ -146,26 +149,22 @@ async def erase_subject(
         others = [r for r in records if r.record_id not in gone]
         texts = {r.record_id: r.content for r in others if person.named_in(r.content)}
         changed: dict[str, dict[str, Any]] = {}
+        by_id = {r.record_id: r for r in records}
         for record in others:
-            snapshot = record.model_dump(mode="json")
+            reopened = _reopened(record, by_id.get(record.evolve_to or ""), gone)
+            snapshot = (reopened or record).model_dump(mode="json")
             touched = person.scrub(snapshot, texts)
-            if record.status is RecordStatus.ARCHIVED and record.evolve_to in gone:
-                # what the person's correction had replaced holds again
-                snapshot.update(
-                    status=RecordStatus.ACTIVATED.value,
-                    evolve_to=None,
-                    valid_to=None,
-                    superseded_at=None,
-                )
+            if reopened is not None:
                 snapshot.pop("invalid_at", None)
-                touched = True
-            if touched:
+            if touched or reopened is not None:
                 changed[record.record_id] = snapshot
         for record_id in (*ids, *changed):  # scope and legal hold, before anything changes
             await eng._forget_target(storage, ns, record_id, True)
 
-        def scrub(payload: Any) -> bool:
-            return person.scrub(payload, texts, skip=gone)
+        def scrub(payload: Any, skip: Collection[str] = gone) -> bool:
+            if isinstance(payload, Mapping) and payload.get("marker") == MARKER_AUDIT:
+                return False  # a sealed entry: a change would break the chain
+            return person.scrub(payload, texts, skip=skip)
 
         await _take_out(eng, storage, ns, texts, changed, scrub, person.actor)
         await eng._purge_caches(
@@ -179,13 +178,38 @@ async def erase_subject(
         await eng._forget_many(storage, ns, ids, hard=True, subject_names=[subject])
         # what still names them in the deleted records' events
         await storage.rewrite_event_payloads(
-            lambda p: person.scrub(p, texts), namespace=ns, actor=person.actor
+            lambda p: scrub(p, ()), namespace=ns, actor=person.actor
         )
         await _drop_old_copies(eng, storage, ns, "")
         eng._session_people.clear()
     await eng._audit_action("erase_subject", ns, ids, actor=actor, reason=reason)
     await compact_sql(eng)
     return ids
+
+
+def _reopened(
+    record: MemoryRecord, successor: MemoryRecord | None, gone: Collection[str]
+) -> MemoryRecord | None:
+    """``record`` as it holds again once ``successor``, the erased person's correction of it, is
+    gone. Only when that correction was itself still current: after a later correction, a move or
+    a forget it stays closed. Whoever could not see the correction does not see the record."""
+    if (
+        successor is None
+        or successor.record_id not in gone
+        or record.status is not RecordStatus.ARCHIVED
+        or successor.status is not RecordStatus.ACTIVATED
+        or successor.quarantined
+        or successor.evolve_to is not None
+        or successor.valid_to is not None
+    ):
+        return None
+    current = {
+        "status": RecordStatus.ACTIVATED,
+        "evolve_to": None,
+        "valid_to": None,
+        "superseded_at": None,
+    }
+    return restrict_to_parents(record, [successor]).model_copy(update=current)
 
 
 def _inflated(eng: Any, record: MemoryRecord) -> MemoryRecord:

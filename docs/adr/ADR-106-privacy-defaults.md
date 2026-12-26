@@ -29,7 +29,10 @@ Phase 19 named below. No model decides any of this: every step is a rule.
      every event is stored, so it also covers the background stages. A summary never mixes messages
      with different audiences, and two people's identical private notes stay two records.
    - A `Memory` handle bound to a viewer, and REST with an API key, apply the viewer to every method.
-     A person cannot share, correct or delete a memory they may not see. The admin routes of REST
+     A person cannot share, correct or delete a memory they may not see. Of those they do see, only
+     the author's own may be shared, unshared, corrected, forgotten or deleted (owner, 2026-12-26): what
+     was made from messages belongs to the people who said them, a note to the people it was written
+     for, and a memory that names nobody to everybody. The app itself can always do all of it. The admin routes of REST
      see the whole space. Agent tools and MCP apply it when `ToolContext.viewer` (`--viewer`) is set.
    - A private message of the assistant belongs to the person it is addressed to, else to the last
      person who spoke. Its reply to a private message is private too.
@@ -65,6 +68,11 @@ Phase 19 named below. No model decides any of this: every step is a rule.
      name alone counts unless another sender has it. A name that is also a word ("Will", "Can") counts
      capitalised. A name that is also a city or a bird ("Paris", "Robin") is still replaced there.
    - Only fields that hold words or people change. Times, ids, roles and codes never do.
+   - What the person's correction had replaced holds again, unless it was closed in another way since.
+   - An id counts as a word when others write it in lower case and never with a capital inside a
+     sentence. Then a capital at the start of a sentence is not enough to replace it.
+   - The sealed audit log (`audit.actions`, off by default) keeps who did what, with the actor's id: a
+     change would break its proof. It holds no text of a memory.
    - The name leaves the other texts first and the person's own messages go last, so an erase that was
      interrupted can be repeated with the same id.
    - No list of erased people is kept, not even as a hash: a first name is easy to guess from a hash,

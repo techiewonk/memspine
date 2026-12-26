@@ -329,7 +329,7 @@ def _redact_fields(eng: Any, record: MemoryRecord, fw: FirewallConfig) -> Memory
                     kinds.extend(found)
         tags: list[str] = []
         for tag in record.tags:
-            cleaned, found = _screen_text(tag, fw)
+            cleaned, found = (tag, []) if _ID_TAG.match(tag) else _screen_text(tag, fw)
             tags.append(cleaned)
             kinds.extend(found)
         if tags != record.tags:

@@ -88,6 +88,7 @@ a contract, a record in `docs/adr/`.
 | Forgetting | 'Forget that ...' hides the matching memories at once, gives the app the list, and deletes them for good after a confirmation; it never counts as support | Owner chose 2026-12-26; Phase 19 | PRIV-01 |
 | Secrets | Passwords, keys and card numbers are masked before saving; the value is never stored, so it cannot be told back | Owner chose 2026-12-26; Phase 19 | PRIV-03 |
 | Sharing | In one memory space a user's messages and facts are private to them until they or the app mark them as shared | Owner chose 2026-12-26; Phase 19 | PRIV-05 |
+| Sharing | Only its author may unshare, correct or delete a memory that others can see; the app itself always can | Owner chose 2026-12-26; built (ADR-106) | PRIV-05, PRIV-06 |
 | Forgetting | Erasing a person removes their own messages and every fact about them; what others said stays with the name replaced by '[removed person]', and no fact about them is made from it again | Owner chose 2026-12-26; Phase 19 | PRIV-02 |
 | Questions | A question is restructured (rewritten or split) before the search; the original is searched too | Splitting exists, off by default; rewriting not built | ANS-08 |
 | Messages | Incoming messages are restructured into clear, complete sentences; the original is always kept as the evidence | Future, v0.5 | RM-220 |

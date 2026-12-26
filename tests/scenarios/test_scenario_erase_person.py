@@ -282,3 +282,55 @@ async def test_what_the_person_corrected_holds_again(eng: Engine) -> None:  # no
     assert "Monday" in text and "Friday" not in text
     events = await eng._require_started().read_events()
     assert "anneliese" not in str([(e.actor, e.payload) for e in events])
+
+
+async def _by_anneliese(eng: Engine, record_id: str, text: str) -> str:  # noqa: F811
+    source = SourceInfo(role="user", principal="anneliese")
+    done = await eng.correct(record_id, text, namespace=NS, actor="anneliese", source=source)
+    return done.record_id
+
+
+@pytest.mark.parametrize("later", ["corrected", "forgotten", "taken back"])
+async def test_what_was_closed_later_stays_closed(eng: Engine, later: str) -> None:  # noqa: F811
+    await _from(eng, "bob", "Bob", "My boat is red.")
+    (boat,) = [r for r in await eng.list_records(NS) if r.content == "My boat is red."]
+    if later == "taken back":
+        await eng.share(boat.record_id, NS)
+    blue = await _by_anneliese(eng, boat.record_id, "My boat is blue.")
+    if later == "corrected":
+        await eng.correct(blue, "My boat is green.", namespace=NS)
+    elif later == "forgotten":
+        await eng.forget(blue, NS)
+    else:
+        await eng.share(blue, NS, shared=False)
+    await eng.erase_subject("anneliese", NS)
+    await eng.rebuild()
+    assert "red" not in await seen(eng, "boat", viewer="carl")
+    if later != "taken back":
+        assert "red" not in await seen(eng, "boat", viewer="bob")
+
+
+async def test_the_audit_chain_still_verifies(tmp_path: Path) -> None:
+    async with Engine(template="core", dotenv_path=None, audit={"actions": True}) as eng:  # noqa: F811
+        note = await eng.write("A note.", NS)
+        await eng.forget(note.record_id, namespace=NS, actor="anneliese")
+        await eng.write("Anneliese is my boss.", NS)
+        await eng.erase_subject("anneliese", NS)
+        assert (await eng.verify_audit_chain()).ok
+        assert "Anneliese" not in await stored(eng)
+
+
+async def test_an_id_the_person_wrote_themselves_is_no_word(eng: Engine) -> None:  # noqa: F811
+    await _from(eng, "anneliese", None, "hi, anneliese here")
+    await _from(eng, "bob", None, "Anneliese owes me money.")
+    await eng.erase_subject("anneliese", NS)
+    assert "[removed person] owes me money." in await stored(eng)
+
+
+async def test_a_nickname_must_be_clear(eng: Engine) -> None:  # noqa: F811
+    await _from(eng, "u1", "Anneliese Quorn", "Hello.")
+    await _from(eng, "u2", "Annie", "Hello too.")
+    with pytest.raises(ConflictError, match="nothing was erased"):
+        await eng.erase_subject("u1", NS, names=["Annie"])
+    with pytest.raises(ValueError, match="list of names"):
+        await eng.erase_subject("u1", NS, names="Lisi")

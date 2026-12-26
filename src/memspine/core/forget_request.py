@@ -40,9 +40,9 @@ _ALL = (
     # bare, it is a figure of speech when more follows: "Forget everything! We won!"
     r"|(?: please)?(?=\s*[.!]*\s*$))"
     # "my browser history" and "my phone data" name a topic, not everything
-    r"|(?:all )?(?:of )?my (?:(?:whole|entire|saved|stored|personal|old|past) )?"
+    r"|(?:all )?(?:of )?my (?:(?:whole|entire|complete|full|saved|stored|personal|old|past) )?"
     r"(?:data|messages|chats|conversations|memories|(?:(?:chat|message|conversation) )?history)"
-    r"(?: please)?(?=\s*(?:[.!]|$)))"
+    r"(?:,? please)?(?=\s*(?:[.!?]|$)))"
 )
 #: "Delete my last message": the one before.
 _LAST = r"my (?:last|previous) (?:message|note|sentence)\b"

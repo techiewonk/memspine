@@ -10,10 +10,20 @@ from memspine.exceptions import ConflictError
 from memspine.store.events import EventKind, MemoryEvent
 from memspine.store.records import MemoryRecord, RecordStatus
 from memspine.store.scope import validate_namespace
-from memspine.store.visibility_policy import VISIBILITY_PREFIX, audience_key, visibility_of
-from memspine.trust.visibility import restrict_to_parents, visibility_tag, visible_to
+from memspine.store.visibility_policy import (
+    VISIBILITY_PREFIX,
+    audience_key,
+    normalize_participant,
+    visibility_of,
+)
+from memspine.trust.visibility import (
+    authors_of,
+    restrict_to_parents,
+    visibility_tag,
+    visible_to,
+)
 
-__all__ = ["set_shared"]
+__all__ = ["check_author", "set_shared"]
 
 #: What the memory was before it was shared, so that taking it back never shows it to more people.
 _BEFORE = "shared_from:"
@@ -89,6 +99,29 @@ async def _follow_corrections(
         before, after = successor, followed
 
 
+async def check_author(storage: Any, record: MemoryRecord, viewer: str) -> None:
+    """ADR-106: only its author changes, shares or removes a memory others can see. What was made
+    from messages belongs to the people who said them. One that names nobody is everybody's."""
+    authors: set[str] = set()
+    seen = {record.record_id}
+    level = [record]
+    while level:
+        parents: list[MemoryRecord] = []
+        for item in level:
+            found = [
+                parent
+                for pid in map(str, item.source.parents)
+                if (parent := await storage.get_record(pid)) is not None
+            ]
+            if not found:
+                authors |= authors_of(item)
+            parents.extend(p for p in found if p.record_id not in seen)
+            seen.update(p.record_id for p in found)
+        level = parents
+    if authors and normalize_participant(viewer) not in authors:
+        raise ConflictError(f"only its author may change record {record.record_id!r}")
+
+
 async def set_shared(
     eng: Any, record_id: str, shared: bool, namespace: str, *, actor: str, viewer: str | None
 ) -> MemoryRecord:
@@ -108,6 +141,8 @@ async def set_shared(
             or (viewer is not None and not visible_to(record, viewer))
         ):
             raise ConflictError(f"no such record {record_id!r} in namespace {ns!r}")
+        if viewer is not None:
+            await check_author(storage, record, viewer)
         changed = _shared(record) if shared else _taken_back(record)
         if changed == record:
             return record  # type: ignore[no-any-return]

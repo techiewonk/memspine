@@ -538,7 +538,7 @@ await engine.share(record_id, "home")  # now everybody in "home" sees this one
 await engine.share(record_id, "home", shared=False)  # private again
 ```
 
-A read without `viewer` is the app's own read and sees everything; `isolation.viewer_required: true` refuses it. A message can also say so itself with `"visibility": "owner_shared"`. Records written before this default have no sender list and stay visible to everyone in the namespace.
+Only its author can share, unshare, correct or delete a memory through a handle or key bound to a person; others who see it get a `ConflictError`. The app itself can always do it. A read without `viewer` is the app's own read and sees everything; `isolation.viewer_required: true` refuses it. A message can also say so itself with `"visibility": "owner_shared"`. Records written before this default have no sender list and stay visible to everyone in the namespace.
 
 ### Shared — grants + cross-namespace search
 ```python

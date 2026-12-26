@@ -52,6 +52,17 @@ def visible_to(record: MemoryRecord, viewer: str) -> bool:
     return _norm(viewer) in audience[1:]
 
 
+def authors_of(record: MemoryRecord) -> set[str]:
+    """Whose memory a record is, when it was not made from others: who said it, else the people it
+    was written for. Empty when nobody is named."""
+    sender = (record.source.message or {}).get("sender")
+    if record.source.role == "user" and isinstance(sender, dict):
+        who = _norm(str(sender.get("id") or sender.get("name") or ""))
+        if who:
+            return {who}
+    return {_norm(name) for name in record.axes.participants if _norm(name)}
+
+
 #: ADR-106: the person a handle is bound to while it writes. A new record that names nobody is
 #: theirs, whatever its kind (a skill, a plan, a watch).
 WRITING_FOR: ContextVar[str | None] = ContextVar("memspine_writing_for", default=None)

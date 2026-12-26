@@ -351,7 +351,7 @@ class Person:
                 sender["id"] = REMOVED_PERSON
                 changed = True
             role = node.get("role")
-            if not in_text and isinstance(role, str) and self._is_id(role):
+            if not in_text and isinstance(role, str) and self.actor(role) != role:
                 node["role"] = "user"  # ``correct(actor="ana")`` stores the actor as the role
                 changed = True
             for key in list(node):
@@ -417,9 +417,7 @@ class Person:
 
     def actor(self, name: str) -> str:
         """The ``actor`` of a logged event."""
-        if _norm(name) in self.ids and _norm(name) not in _ROLES:
-            return REMOVED_PERSON
-        return name
+        return REMOVED_PERSON if self.is_(name) and _norm(name) not in _ROLES else name
 
     def _names_only(self, item: object, of_people: bool) -> bool:
         """An entry of a list of people, or a tag that names one: it goes, nothing takes its place."""
@@ -524,6 +522,8 @@ def person_of(
     spoken = set(senders[who]) if who is not None else {" ".join(subject.split())}
     known = {w.casefold() for name in spoken for w in (*_words(name), name)}
     only_id = who is not None and who not in known
+    if isinstance(also, str):
+        raise ValueError("names is a list of names, not one string")
     explicit = {" ".join(name.split()) for name in also if name.strip()}
     spoken |= explicit
     if _text_id(who or wanted):
@@ -532,6 +532,8 @@ def person_of(
         name for other, names in senders.items() if other != who for name in (other, *names) if name
     }
     taken = {w.casefold() for name in others for w in _words(name)} | {_norm(n) for n in others}
+    if clash := sorted(n for n in explicit if _norm(n) in taken):
+        raise ConflictError(f"{clash} also names somebody else; nothing was erased")
     whole = {name for name in spoken if len(_words(name)) > 1}
     single = {name for name in spoken if len(_words(name)) == 1}
     for name in whole:
@@ -562,7 +564,10 @@ def person_of(
         elif only_id and _norm(name) == who:
             lower = re.compile(rf"(?<!\w){re.escape(_norm(name))}(?!\w)")
             capital = rf"(?-i:{re.escape(name[:1].upper() + name[1:])}|{re.escape(name.upper())})"
-            used = any(lower.search(text) for text in texts)
+            # a name is also written with a capital inside a sentence; a word is not
+            inside = re.compile(rf"(?<=[a-z,;] ){re.escape(name[:1].upper() + name[1:])}(?!\w)")
+            texts = list(texts)
+            used = any(lower.search(t) for t in texts) and not any(inside.search(t) for t in texts)
             parts.append(_one_word(name, word_like=True) if used else capital)
         else:
             parts.append(_one_word(name))
@@ -576,6 +581,6 @@ def person_of(
     )
     return Person(
         ids=ids,
-        names=frozenset(map(_norm, {*whole, *single})) or ids,
+        names=frozenset(map(_norm, {*whole, *single})),
         _pattern=pattern,
     )

@@ -28,6 +28,7 @@ from memspine.read.tiers import ReadRequestError
 from memspine.schemas.durable import OwnerScope
 from memspine.store.records import MemoryRecord, PiiTier, RecordStatus, chrono_key
 from memspine.store.scope import validate_namespace
+from memspine.trust.pipeline.sharing import check_author
 from memspine.trust.visibility import WRITING_FOR, visible_to
 
 if TYPE_CHECKING:
@@ -305,9 +306,9 @@ class Memory:
         self._check(kwargs)
         return dict(kwargs) if self.viewer is None else {**kwargs, "viewer": self.viewer}
 
-    async def _may_change(self, target: Any) -> None:
+    async def _may_change(self, target: Any, *, own: bool = False) -> None:
         """A person changes only a memory they may see; for any other the answer is the same as
-        for one that does not exist."""
+        for one that does not exist. ``own``: only one they are the author of."""
         if self.viewer is None:
             return
         storage = self._engine._require_started()
@@ -316,12 +317,12 @@ class Memory:
             if isinstance(target, str)
             else await storage.find_active_fact(self.namespace, *target)
         )
-        if (
-            record is not None
-            and record.namespace == self.namespace
-            and not visible_to(record, self.viewer)
-        ):
+        if record is None or record.namespace != self.namespace:
+            return
+        if not visible_to(record, self.viewer):
             raise ConflictError(f"no such record {target!r} in namespace {self.namespace!r}")
+        if own:
+            await check_author(storage, record, self.viewer)
 
     def _read_kwargs(self, kwargs: dict[str, Any]) -> dict[str, Any]:
         self._check(kwargs)
@@ -364,7 +365,7 @@ class Memory:
     async def correct(self, target: Any, new_value: str, **kwargs: Any) -> Any:
         """Correct a memory in this scope (``Engine.correct``)."""
         self._check(kwargs)
-        await self._may_change(target)
+        await self._may_change(target, own=True)
         return await self._engine.correct(target, new_value, namespace=self.namespace, **kwargs)
 
     async def share(self, record_id: str, *, shared: bool = True, **kwargs: Any) -> Any:
@@ -377,7 +378,7 @@ class Memory:
     async def forget(self, record_id: str, *, hard: bool = False, **kwargs: Any) -> None:
         """Forget one memory in this scope (``Engine.forget``)."""
         self._check(kwargs)
-        await self._may_change(record_id)
+        await self._may_change(record_id, own=True)
         await self._engine.forget(record_id, namespace=self.namespace, hard=hard, **kwargs)
 
     async def forget_requests(self, **kwargs: Any) -> Any:
@@ -499,7 +500,7 @@ class Memory:
 
     async def reject_quarantined(self, record_id: str, **kwargs: Any) -> Any:
         """Reject a held record (``Engine.reject_quarantined``)."""
-        await self._may_change(record_id)
+        await self._may_change(record_id, own=True)
         return await self._scoped("reject_quarantined", record_id, **kwargs)
 
     async def add_skill(self, content: str, name: str, **kwargs: Any) -> Any:
@@ -513,7 +514,7 @@ class Memory:
 
     async def deprecate_skill(self, record_id: str) -> Any:
         """Deprecate a skill (``Engine.deprecate_skill``)."""
-        await self._may_change(record_id)
+        await self._may_change(record_id, own=True)
         return await self._scoped("deprecate_skill", record_id)
 
     async def record_plan(self, task: str, content: str, **kwargs: Any) -> Any:
