@@ -19,3 +19,8 @@ model:
       provider: opendecider
       min_confidence: 0.6
       settings: {backend: onnx}
+
+write:
+  # ADR-106 (owner 2026-12-26): every message carries who said it and who was in the conversation.
+  # A read that names a `viewer` returns only what that person may see.
+  stamping: true

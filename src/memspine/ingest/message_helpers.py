@@ -16,8 +16,10 @@ from memspine.ingest.index_view import PENDING_INDEX_PREFIX, plan_prefixes  # no
 from memspine.ingest.stamping import (
     ASSENT_TAG_PREFIX,
     PENDING_STAMP,  # noqa: F401
+    PEOPLE_ROLES,
     ConversationStamper,
     PendingStamp,
+    participants_of_call,
 )
 from memspine.observability import tap
 from memspine.read.pipeline import scope_guard
@@ -175,6 +177,37 @@ def _stamp_turn(
             flags=list(st.flags),
         )
     return PendingStamp(st, tuple(extra))
+
+
+async def _conversation_people(
+    eng: Any, namespace: str, session_id: str | None, messages: Sequence[Any]
+) -> tuple[str, ...]:
+    """ADR-106: the people who have spoken in this conversation, up to and including this call.
+
+    They are the audience of its messages, so a reply that arrives in a call of its own still
+    belongs to the person it answers. Earlier speakers come from the stored turns once per
+    conversation and engine; someone who joined through another process is missed until then,
+    which shows them less, never more."""
+    turns = [
+        t
+        for t in messages
+        if isinstance(t, Mapping) and str(t.get("session_id") or session_id or "") == session_id
+    ]
+    here = participants_of_call(turns)
+    if not session_id:
+        return tuple(here)
+    ns = validate_namespace(namespace)
+    known = eng._session_people.get((ns, session_id))
+    if known is None:
+        earlier = await eng._require_started().list_session_records(
+            ns, session_id, sorted(PEOPLE_ROLES)
+        )
+        known = tuple(dict.fromkeys(r.axes.speaker for r in earlier if r.axes.speaker))
+    people = tuple(dict.fromkeys((*known, *here)))
+    if len(eng._session_people) >= constants.SESSION_PEOPLE_CACHE:
+        eng._session_people.clear()
+    eng._session_people[(ns, session_id)] = people
+    return people
 
 
 async def _participants_mode(eng: Any, namespace: str) -> str:

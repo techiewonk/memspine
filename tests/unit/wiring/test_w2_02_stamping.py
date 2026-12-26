@@ -171,13 +171,14 @@ async def test_multiparty_axes(tmp_path: Path) -> None:
         a = by["Bram, I moved to Oslo"]
         assert (a.axes.speaker, a.axes.addressee) == ("ilse", "bram")
         assert a.axes.participants[:2] == ["ilse", "bram"]
-        assert set(a.axes.participants) == {"ilse", "bram", "assistant"}
+        assert set(a.axes.participants) == {"ilse", "bram"}
         b = by["Noor told me about it"]
         assert (b.axes.speaker, b.axes.addressee) == ("bram", "ilse")
         assert not any(t.startswith("participant:") for t in a.tags)
-        # an unnamed assistant turn has no speaker axis but is a participant
+        # ADR-106: the assistant is not one of the people; its reply belongs to them
         assistant = by["Shall I note the Oslo address?"]
-        assert assistant.axes.speaker is None and "assistant" in assistant.axes.participants
+        assert assistant.axes.speaker is None
+        assert set(assistant.axes.participants) == {"ilse", "bram"}
     finally:
         await eng.stop()
 
@@ -197,7 +198,7 @@ def test_role_stamper_and_helper() -> None:
     rs = RoleStamper()
     out = rs.stamp("user", "Noor: the boxes are green", session_speakers=["bram"])
     assert out.spk == "noor" and "speaker_from_prefix" in out.notes
-    assert out.participants == ("bram", "noor")
+    assert out.participants == ("noor", "bram")  # the speaker first
     assert out.src_class == "user_stated"
     assert participants_of_call(
         [
@@ -205,7 +206,7 @@ def test_role_stamper_and_helper() -> None:
             {"role": "assistant"},
             {"role": "user", "speaker": "ilse"},
         ]
-    ) == ["ilse", "assistant"]
+    ) == ["ilse"]
 
 
 async def test_axes_round_trip_through_storage(tmp_path: Path) -> None:

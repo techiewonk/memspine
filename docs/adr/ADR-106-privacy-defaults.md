@@ -1,0 +1,37 @@
+# ADR-106: Privacy defaults: private unless shared, forget on request, erase a person, mask secrets
+
+**Status:** accepted (owner 2026-12-26). Part 1 is built; parts 2 to 4 are built in the steps of
+Phase 19 named below. No model decides any of this: every step is a rule.
+
+## Decision
+
+1. **Sharing (19-05, built).** In one memory space, a message and every fact made from it are seen by
+   the people who took part in the conversation, until a user or the app shares them.
+   - `assistant` sets `write.stamping: true`: each message records its sender and the people present.
+     The assistant, tools and turns without a name are not people. Someone who joins later sees the
+     messages from then on, not the earlier ones.
+   - A fact, summary or correction takes the audience of its sources. Facts of different audiences
+     never merge.
+   - `Engine.share(record_id, namespace)` shows a record to everyone in the space; `shared=False`
+     takes that back. Only a person who can see the record may change it.
+   - A message's own `visibility` always counts: `private` (its author only), `participants` or
+     `owner_shared` (everyone in the space).
+   - A read with `viewer` returns what that person may see. A read without `viewer` is the app's own
+     read and sees everything; `isolation.viewer_required: true` refuses it.
+2. **Forget requests (19-02).** "Forget that ..." hides the matching memories of the same sender at
+   once, gives the app the list, and deletes them for good after a confirmation. The request is never
+   a source of a fact.
+3. **Erasing a person (19-03).** Their own messages and every fact about them are deleted. What others
+   said stays, with the name replaced by `[removed person]`, and no fact is made from it again.
+4. **Secrets (19-04).** Passwords, keys, card numbers and codes are masked before anything is saved.
+   Phone numbers, e-mail and postal addresses are kept, because people ask an assistant to remember
+   them.
+
+## Consequences
+
+- An app that serves several people from one space must pass `viewer` on reads. Without it nothing is
+  hidden from the app.
+- Records written before this change have no sender list and stay visible to everyone in the space.
+- A fact corrected by hand keeps its key and date, so a later statement replaces it like any other.
+- Known limit, for Phase 20: a move told in private does not end a home known to a wider group; both
+  stay, because ending it would show the group something it may not know.

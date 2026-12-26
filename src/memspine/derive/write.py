@@ -22,6 +22,7 @@ from typing import Any
 
 from memspine.exceptions import MemspineError
 from memspine.observability import tap
+from memspine.read.pipeline.scope_guard import audience_inherited
 from memspine.schemas.durable.evidence import Span
 from memspine.schemas.durable.lineage import LINEAGE_ROLES, LineageEdge
 from memspine.store.events import EventKind, MemoryEvent, fingerprint_payload
@@ -101,13 +102,14 @@ async def _inherit_visibility(
     record: MemoryRecord,
     parents: Sequence[str] | None,
 ) -> MemoryRecord:
-    """F1: under ``isolation.viewer_required`` the record is never more visible than its parents.
+    """F1 / ADR-106: the record is never more visible than its parents.
 
     The named ``parents`` (else ``source.parents``) lend their typed participants and visibility policy, so
     a derived path that names parents the record does not cite in ``source.parents`` is covered
-    too (the write door's governance sees only ``source.parents``). Flag off: untouched.
+    too (the write door's governance sees only ``source.parents``). Untouched when messages do not
+    carry their people (:func:`~memspine.read.pipeline.scope_guard.audience_inherited`).
     """
-    if not getattr(eng._config().isolation, "viewer_required", False):
+    if not audience_inherited(eng):
         return record
     pids = [p for p in dict.fromkeys(parents if parents is not None else record.source.parents)]
     found = [await storage.get_record(p) for p in pids if p != record.record_id]

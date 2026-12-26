@@ -34,6 +34,7 @@ from memspine.store.records import MemoryRecord, RecordAxes
 __all__ = [
     "ASSENT_TAG_PREFIX",
     "PENDING_STAMP",
+    "PEOPLE_ROLES",
     "ClockStamp",
     "ClockStamper",
     "ConversationStamper",
@@ -168,21 +169,23 @@ class PendingStamp:
     extra_tags: tuple[str, ...] = ()
 
 
+#: The roles whose speakers are people with memories of their own.
+PEOPLE_ROLES = frozenset({"user", "operator"})
+
 PENDING_STAMP: ContextVar[PendingStamp | None] = ContextVar("memspine_pending_stamp", default=None)
 
 
 def participants_of_call(
     messages: Sequence[Mapping[str, Any]], aliases: Mapping[str, str] | None = None
 ) -> list[str]:
-    """Everyone present in one ``ingest_messages`` call, in order of first turn (v1 convention: a turn with
-    no ``speaker`` / ``name`` counts as its role). Normalised principal ids."""
+    """The people who speak in one ``ingest_messages`` call, in order of first turn, as normalised
+    principal ids. The assistant, tools and unnamed turns are not people: counting them would make
+    the audience of a message depend on whether a reply came in the same call."""
     out: list[str] = []
     for turn in messages:
-        if not isinstance(turn, Mapping):
+        if not isinstance(turn, Mapping) or turn.get("role", "user") not in PEOPLE_ROLES:
             continue
-        who = normalise_principal(
-            str(turn.get("speaker") or turn.get("name") or turn.get("role") or ""), aliases
-        )
+        who = normalise_principal(str(turn.get("speaker") or turn.get("name") or ""), aliases)
         if who and who not in out:
             out.append(who)
     return out

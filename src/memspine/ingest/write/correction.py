@@ -10,6 +10,7 @@ from typing import Any
 from memspine.config import constants
 from memspine.core.correction import Correction
 from memspine.exceptions import ConflictError
+from memspine.ingest.write.corrected_claim import corrected_claim
 from memspine.ingest.write.writing import _caller_tags, _preflight_subject_pin
 from memspine.memories.associative.entities import ENTITY_REF_TAG
 from memspine.models.encoders.query.shape import content_words
@@ -86,10 +87,12 @@ async def correct(
             tags=_merge_correction_tags(existing.tags, tags, ns),
             pii_tier=existing.pii_tier,
             consent_tags=list(existing.consent_tags),
+            axes=existing.axes,  # ADR-106: a correction keeps the audience of what it corrects
             valid_from=now,
             recorded_at=now,
         )
         incoming, verdict = await eng._screen_write(incoming, None)
+        incoming = corrected_claim(existing, incoming)
         await _preflight_subject_pin(eng, storage, incoming, "correct")
         correction = {"supersedes": existing.record_id, "actor": actor, "reason": reason}
         if verdict.quarantine:
@@ -111,7 +114,7 @@ async def correct(
                 record_id=incoming.record_id,
                 reasons=verdict.reasons,
             )
-            return incoming  # type: ignore[no-any-return]  # CI-GREEN: pre-existing typing debt
+            return incoming
         closed = existing.model_copy(
             update={
                 "valid_to": now,
@@ -159,7 +162,7 @@ async def correct(
         actor=actor,
         reason=reason or None,
     )
-    return incoming  # type: ignore[no-any-return]  # CI-GREEN: pre-existing typing debt
+    return incoming
 
 
 async def _apply_correction(

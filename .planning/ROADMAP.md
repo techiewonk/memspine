@@ -76,7 +76,7 @@ Plans:
 **Plans**: 5 plans (refined when the phase is planned)
 
 Plans:
-- [ ] 19-01: Agree the expected behaviour with examples
+- [ ] 19-01: Expected behaviour as tests, and the decision record ([detailed plan](phases/19-privacy-and-forgetting/19-CONTEXT.md))
 - [ ] 19-02: Forget requests
 - [ ] 19-03: Erasing a person
 - [ ] 19-04: Secrets and hostile text

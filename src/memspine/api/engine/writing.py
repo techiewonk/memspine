@@ -27,6 +27,7 @@ from memspine.services.storage.records_port import RecordsStore
 from memspine.store.records import MemoryRecord, PiiTier, SourceInfo
 from memspine.store.scope import validate_namespace
 from memspine.trust.firewall import FirewallVerdict
+from memspine.trust.pipeline import sharing
 from memspine.workers.windows import WindowPipeline
 
 if TYPE_CHECKING:
@@ -459,6 +460,23 @@ class WritingPart(EngineState):
         actor: str,
     ) -> tuple[MemoryRecord, str]:
         return await ingest_write._write_screened(self, storage, ns, record, memory_type, actor)
+
+    @_graph_mutation_pinned
+    async def share(
+        self,
+        record_id: str,
+        namespace: str = "default",
+        *,
+        shared: bool = True,
+        actor: str = "user",
+        viewer: str | None = None,
+    ) -> MemoryRecord:
+        """ADR-106: show one memory to everybody who reads ``namespace``; ``shared=False`` takes
+        that back. Facts made from it follow. With ``viewer``, only a memory that person may see
+        can be shared. Returns the record as it is now."""
+        return await sharing.set_shared(
+            self, record_id, shared, namespace, actor=actor, viewer=viewer
+        )
 
     @_graph_mutation_pinned
     async def correct(

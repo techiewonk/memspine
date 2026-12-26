@@ -12001,7 +12001,7 @@
    "segment_grow_tokens": 400,
    "segment_max_turns": 24,
    "sensitivity": "off",
-   "stamping": false,
+   "stamping": true,
    "temporal": false,
    "window_async": true,
    "window_cache": true,

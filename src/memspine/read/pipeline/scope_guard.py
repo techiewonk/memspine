@@ -37,6 +37,7 @@ from memspine.store.visibility_policy import VISIBILITY_PREFIX
 from memspine.trust.visibility import participants_of, visible_to
 
 __all__ = [
+    "audience_inherited",
     "declare_multi_party",
     "invalidate_multi_party_cache",
     "is_multi_party",
@@ -56,6 +57,15 @@ def _isolation(eng: Any) -> Any:
 def viewer_required(eng: Any) -> bool:
     """True when ``isolation.viewer_required`` is on (False for an engine not started yet)."""
     return getattr(_isolation(eng), "viewer_required", False) is True
+
+
+def audience_inherited(eng: Any) -> bool:
+    """ADR-106: True when a derived record takes the audience of its sources: whenever messages
+    carry their people (``write.stamping``) or reads must name a viewer."""
+    config = getattr(getattr(eng, "_resolved", None), "config", None)
+    return (
+        viewer_required(eng) or getattr(getattr(config, "write", None), "stamping", False) is True
+    )
 
 
 def _state(eng: Any) -> dict[str, Any]:

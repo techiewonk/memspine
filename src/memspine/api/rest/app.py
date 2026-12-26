@@ -475,6 +475,14 @@ def build_app(
         )
         return {"record_id": record_id, "forgotten": True, "hard": hard}
 
+    @app.post("/records/{record_id}/share")
+    async def share(
+        record_id: str, ns: Namespace, request: Request, shared: bool = True
+    ) -> MemoryRecord:
+        return await scope(request, ns).share(  # type: ignore[no-any-return]
+            record_id, shared=shared, actor=_actor(request, "user")
+        )
+
     @app.post("/correct")
     async def correct(body: CorrectRequest, ns: Namespace, request: Request) -> MemoryRecord:
         # #47 rectification: user-direct supersession, never CONTESTed. The new value

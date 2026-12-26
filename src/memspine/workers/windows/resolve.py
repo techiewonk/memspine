@@ -82,7 +82,9 @@ class ResolvePart(WindowState):
         from memspine.derive.information.extract.discourse_rules import resolve_move
 
         claims = await self._list_claims(ns) if self._list_claims is not None else []
-        sources = {record.record_id: record for record in records}
+        # a fact corrected by hand cites itself, not a message
+        sources = {claim.record_id: claim for claim in claims if not claim.source.parents}
+        sources |= {record.record_id: record for record in records}
         for source_id in {sid for claim in claims for sid in claim.source.parents} - set(sources):
             found = await self._get(source_id)
             if found is not None:
@@ -248,7 +250,10 @@ class ResolvePart(WindowState):
         from memspine.derive.information.extract.non_generative_facts import UnresolvedFactCandidate
 
         claims = await self._list_claims(ns) if self._list_claims is not None else []
-        sources: dict[str, MemoryRecord | None] = {record.record_id: record}
+        sources: dict[str, MemoryRecord | None] = {
+            claim.record_id: claim for claim in claims if not claim.source.parents
+        }
+        sources[record.record_id] = record
 
         async def load(source_id: str) -> MemoryRecord | None:
             if source_id not in sources:

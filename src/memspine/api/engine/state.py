@@ -174,6 +174,8 @@ class EngineState:
         self._speaker_names: dict[str, tuple[int, frozenset[str]]] = {}
         #: I39 perspective layer: per namespace, the participants seen and the last speaker
         self._persp_state: dict[str, dict[str, Any]] = {}
+        #: ADR-106: (namespace, session) -> the people who spoke there (``_conversation_people``).
+        self._session_people: dict[tuple[str, str], tuple[str, ...]] = {}
         #: I64: record ids injected in the last replies, per (namespace, session)
         self._injections = InjectionLog()
         #: I60: word set of each namespace's records, keyed by record count

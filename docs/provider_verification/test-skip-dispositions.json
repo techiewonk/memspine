@@ -243,6 +243,15 @@
     },
     {
       "category": "deferred",
+      "reason": "Agreed behaviour that a later step of Phase 19 builds; strict, so the mark must go with it.",
+      "prerequisites": "The step named in the reason",
+      "review_date": "2026-12-26",
+      "texts": [
+        "f'built in {step}'"
+      ]
+    },
+    {
+      "category": "deferred",
       "reason": "Part of the evaluation harness is absent on this branch.",
       "prerequisites": "The matching harness code",
       "review_date": "2026-12-26",

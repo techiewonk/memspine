@@ -15,6 +15,7 @@ from memspine.ingest import role_wiring
 from memspine.ingest.index_view import PENDING_INDEX_PREFIX
 from memspine.ingest.message_helpers import (
     INTAKE_LANDED,
+    _conversation_people,
     _index_view_prefixes,
     _participants_mode,
     _reply_target,
@@ -23,7 +24,7 @@ from memspine.ingest.message_helpers import (
     _turn_content,
     deterministic_skip_reason,
 )
-from memspine.ingest.stamping import PENDING_STAMP, ConversationStamper, participants_of_call
+from memspine.ingest.stamping import PENDING_STAMP, ConversationStamper
 from memspine.models.encoders.query.temporal_query import RECOMMENDATION_TAG, is_recommendation
 from memspine.observability import inspect as insp
 from memspine.observability import tap
@@ -81,8 +82,13 @@ async def apply_turns(
             namespace=validate_namespace(namespace),
             source_id=(first_message.get("session_id") if first_message else session_id)
             or "nosession",
-            session_speakers=tuple(
-                participants_of_call([t for t in messages if isinstance(t, Mapping)])
+            session_speakers=await _conversation_people(
+                eng,
+                namespace,
+                str(first_message.get("session_id") or session_id or "")
+                if first_message
+                else session_id,
+                messages,
             ),
         )
     index_prefixes = _index_view_prefixes(eng, messages, valid_from)  # R14-INDEXVIEW ([] = off)
@@ -104,8 +110,8 @@ async def apply_turns(
                     conv_stamper = ConversationStamper(
                         namespace=validate_namespace(namespace),
                         source_id=effective_session or "nosession",
-                        session_speakers=tuple(
-                            participants_of_call([t for t in messages if isinstance(t, Mapping)])
+                        session_speakers=await _conversation_people(
+                            eng, namespace, effective_session, messages
                         ),
                     )
             active_stamper_key = stamper_key
@@ -257,10 +263,13 @@ async def apply_turns(
                 tags=turn_tags or None,
                 valid_from=stamp,
                 reply_to=reply_to,
-                participants=([_speaker_of(turn), *session_speakers] if session_speakers else None),
-                visibility=(
-                    str(turn["visibility"]) if session_speakers and "visibility" in turn else None
+                # A message's own ``visibility`` always counts; it needs to know the speaker.
+                participants=(
+                    [_speaker_of(turn), *session_speakers]
+                    if session_speakers or (turn.get("visibility") and conv_stamper is None)
+                    else None
                 ),
+                visibility=turn.get("visibility"),
             )
         finally:
             if pending_token is not None:

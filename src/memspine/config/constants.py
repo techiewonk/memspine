@@ -593,6 +593,8 @@ RESIDUAL_PROBE_OVERLAP = 0.8
 #: G25 (``memories.episodic.policies.forget_detector``): the tag of a user turn that
 #: asks the assistant to forget something (listed by ``Engine.forget_requests``).
 FORGET_REQUEST_TAG = "forget_request"
+#: ADR-106: conversations whose speakers an engine keeps in memory before it starts over.
+SESSION_PEOPLE_CACHE = 4096
 #: G25: a record holding at least this share of the request target's content words is a
 #: candidate before any vector hit.
 FORGET_MATCH_SHARE = 0.6

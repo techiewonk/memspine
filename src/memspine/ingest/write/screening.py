@@ -310,12 +310,12 @@ async def _govern_write(eng: Any, record: MemoryRecord) -> MemoryRecord:
         wc.sensitivity == "off"
         and wc.participants == "off"
         and wc.inferred == "off"
-        and not (record.source.parents and scope_guard.viewer_required(eng))
+        and not (record.source.parents and scope_guard.audience_inherited(eng))
     ):
         return record
     tags = list(record.tags)
     update: dict[str, Any] = {}
-    strict = scope_guard.viewer_required(eng)  # F1: a derived record is never more visible
+    strict = scope_guard.audience_inherited(eng)  # F1: a derived record is never more visible
     if wc.sensitivity != "off" and not any(t.startswith(GRADE_TAG_PREFIX) for t in tags):
         grade, categories = await eng._grade_sensitivity(record.content, wc.sensitivity)
         if grade != "none":

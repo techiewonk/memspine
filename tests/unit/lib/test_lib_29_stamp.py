@@ -268,12 +268,12 @@ def test_multi_party_participants_from_envelope() -> None:
 
 def test_participants_fall_back_to_session_speakers_plus_this_turn() -> None:
     r = st(speaker="Aiko", session_speakers=["Bram", "Noor"])
-    assert r.participants == ("bram", "noor", "aiko")
+    assert r.participants == ("aiko", "bram", "noor")  # the speaker first
 
 
 def test_participants_deduplicated_and_speaker_added() -> None:
     r = st(speaker="Bram", participants=["noor", "NOOR", " Noor "])
-    assert r.participants == ("noor", "bram")
+    assert r.participants == ("bram", "noor")
 
 
 def test_no_parties_gives_empty_participants() -> None:

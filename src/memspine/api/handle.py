@@ -318,6 +318,13 @@ class Memory:
         self._check(kwargs)
         return await self._engine.correct(target, new_value, namespace=self.namespace, **kwargs)
 
+    async def share(self, record_id: str, *, shared: bool = True, **kwargs: Any) -> Any:
+        """Show one memory to everybody in this scope, or take that back (``Engine.share``)."""
+        self._check(kwargs)
+        return await self._engine.share(
+            record_id, self.namespace, shared=shared, **self._viewer_kw(kwargs)
+        )
+
     async def forget(self, record_id: str, *, hard: bool = False, **kwargs: Any) -> None:
         """Forget one memory in this scope (``Engine.forget``)."""
         self._check(kwargs)

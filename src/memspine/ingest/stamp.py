@@ -355,11 +355,11 @@ def stamp(
     else:
         base = list(envelope_in.session_speakers)
     people: list[str] = []
-    for raw in (*base, spk, addr):
+    for raw in (spk, *base, addr):  # the speaker first: a private message is theirs alone
         p = normalise_principal(raw, aliases)
         if p is not None and p not in people:
             people.append(p)
-    # the speaker and addressee are always present; the rest keep their listed order
+    # the speaker and addressee are always present; the others keep their listed order
     participants = tuple(people)
 
     pos: int | str | None = envelope_in.seg_index
