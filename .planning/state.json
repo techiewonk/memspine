@@ -1,0 +1,48 @@
+{
+  "contract": "1.0.0",
+  "flavor": "core",
+  "milestone": "v0.4 — Core Memory",
+  "phases": [
+    {
+      "number": "18",
+      "name": "Finish the Base",
+      "status": "pending"
+    },
+    {
+      "number": "19",
+      "name": "Privacy and Forgetting",
+      "status": "pending"
+    },
+    {
+      "number": "20",
+      "name": "One Method for Changing Facts",
+      "status": "pending"
+    },
+    {
+      "number": "21",
+      "name": "What Counts as a Fact",
+      "status": "pending"
+    },
+    {
+      "number": "22",
+      "name": "Time",
+      "status": "pending"
+    },
+    {
+      "number": "23",
+      "name": "Finding the Answer",
+      "status": "pending"
+    },
+    {
+      "number": "24",
+      "name": "Release Check",
+      "status": "pending"
+    }
+  ],
+  "next": {
+    "command": "/gsd-discuss-phase",
+    "label": "Discuss the first phase",
+    "reason": "Project initialized — plan your first phase"
+  },
+  "updated_at": "2026-12-26T04:09:07.181Z"
+}

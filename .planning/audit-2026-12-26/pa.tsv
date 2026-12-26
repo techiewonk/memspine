@@ -1,0 +1,108 @@
+PA-001	VERIFIED	src/memspine/providers/registry.py; tests/unit/providers/test_provider_registry.py::test_central_registry_is_unique_per_kind_and_includes_provider_kinds	
+PA-002	VERIFIED	src/memspine/api/engine/rebuild.py:342 provider_catalog; tests/unit/providers/test_provider_catalog.py::test_catalog_is_derived_from_registered_descriptors	
+PA-003	VERIFIED	src/memspine/providers/validation.py; tests/unit/providers/test_provider_settings.py::test_settings_reject_unknown_fields_and_coercion	
+PA-004	VERIFIED	scripts/dump_provider_defaults.py; tests/unit/providers/test_provider_defaults.py::test_each_provider_publishes_its_native_defaults	Reference matches committed code; uncommitted decider work makes it drift.
+PA-005	VERIFIED	src/memspine/providers/contexts.py; tests/unit/providers/test_provider_contracts.py::test_build_results_are_typed_with_sql_as_a_first_class_field	mypy --strict clean on the committed source.
+PA-006	VERIFIED	tests/unit/providers/test_provider_registry.py::test_builtin_optional_model_packages_are_discoverable_without_importing_them	
+PA-007	VERIFIED	tests/unit/providers/test_provider_lifecycle.py::test_close_order_respects_dependencies_and_is_idempotent; test_provider_neo4j_client.py::test_executor_borrows_the_driver_and_never_closes_it	
+PA-008	VERIFIED	tests/unit/providers/test_provider_lifecycle.py::test_failed_dependent_blocks_sql_close_but_independent_resources_close	
+PA-009	VERIFIED	tests/unit/runtime/test_engine_cleanup.py::test_startup_error_is_preserved_when_partial_cleanup_fails, ::test_cancelling_stop_waits_for_worker_cleanup_and_preserves_cancellation	
+PA-010	VERIFIED	src/memspine/providers/sql.py; tests/unit/providers/test_sql_access.py::test_sync_outbox_lease_is_reused_and_closes_before_storage	
+PA-011	VERIFIED	src/memspine/runtime/container.py; tests/unit/providers/test_provider_engine_integration.py::test_primary_graph_and_lexical_health_results_keep_distinct_ids	
+PA-012	REPLACED	commit 655ac7f9; tests/unit/config/test_storage_slots.py::test_no_graph_provider_declares_a_mirror_capability	ADR-081 amendment 2026-10-23 removed the graph mirror; one graph client only.
+PA-013	VERIFIED	src/memspine/providers/builtin/graph.py; tests/unit/providers/test_provider_neo4j_client.py::test_graph_builder_opens_connector_and_builds_executor	Proof today uses a fake driver. Live service contract tests skipped here.
+PA-014	VERIFIED	tests/unit/providers/test_provider_cache_isolation.py::test_shared_cache_separates_deployments_and_reuses_stable_owner_on_reopen	
+PA-015	VERIFIED	src/memspine/providers/projection_bindings.py; tests/unit/providers/test_projection_bindings.py::test_binding_stays_stable_and_rejects_target_change; test_provider_fingerprint.py	Model profiles are now model slots (ADR-082).
+PA-016	VERIFIED	src/memspine/api/engine/rebuild.py:252 provider_changes; tests/unit/providers/test_provider_changes.py::test_interrupted_operation_resumes_same_id_and_monotonic_checkpoint	
+PA-017	VERIFIED	src/memspine/api/engine/lifecycle.py:304; tests/unit/providers/test_builtin_generations.py::test_tantivy_switch_replays_then_engine_reopens_activated_generation	Engine reads activated routes; the replay backend must be injected by the caller, nothing in src builds it.
+PA-018	VERIFIED	src/memspine/api/engine/lifecycle.py:745; tests/unit/providers/test_provider_cleanup_sweep.py::test_sweep_cursor_advances_in_bounded_batches; test_provider_engine_integration.py::test_cleanup_schedule_runs_bounded_startup_sweep_and_stops_with_engine	
+PA-019	VERIFIED	src/memspine/providers/recovery.py; tests/unit/providers/test_provider_recovery.py::test_engine_provider_changes_uses_injected_recovery_guard	
+PA-020	VERIFIED	src/memspine/services/storage/alembic/versions/0001_baseline.py; tests/unit/providers/test_provider_change_migration.py::test_sqlite_storage_migration_installs_durable_provider_change_tables	SQLite proven; Postgres shares the migration tree but was not run here.
+PA-021	NOT_WIRED	src/memspine/providers/http_service_changes.py:48; tests/unit/providers/test_http_service_changes.py::test_http_backend_transports_all_phases_and_verifies_activation	Tested, but nothing in src uses it. Runbook expects the application to inject it through Engine.provider_changes.
+PA-022	VERIFIED	src/memspine/providers/deployment.py:38; tests/unit/providers/test_provider_deployment.py::test_deployment_checks_preserve_data_and_do_not_probe_models	Caller-run helper over the wired Engine.provider_catalog; no CLI or REST entry.
+PA-023	VERIFIED	src/memspine/providers/builtin/opensearch.py; tests/unit/providers/test_remote_search_providers.py::test_opensearch_search_and_clear_are_namespace_and_owner_scoped	Live service contract tests skipped here.
+PA-024	VERIFIED	src/memspine/providers/builtin/weaviate.py; tests/unit/providers/test_remote_search_providers.py::test_weaviate_vector_lexical_scopes_writes_queries_and_deletion	Live service contract tests skipped here.
+PA-025	VERIFIED	src/memspine/providers/builtin/pgvector.py; tests/unit/providers/test_pgvector_provider.py::test_pgvector_table_scope_is_stable_and_separated_by_owner_generation_and_space	Ranking/restart proof is only the 2026-10-17 live record. Live service contract tests skipped here.
+PA-026	VERIFIED	tests/unit/providers/test_pgvector_provider.py::test_pgvector_rejects_unimplemented_embedding_modes_before_sql_lease	
+PA-027	PROCESS	docs/provider_verification/pgvector-live-contract.json; docs/PROVIDER_OPERATIONS.md	Honest-wording promise; I found no test asserting it.
+PA-028	VERIFIED	tests/unit/providers/test_provider_llm_generation_settings.py; tests/unit/services/embedding/test_openai_compat_query_path.py:51	
+PA-029	VERIFIED	src/memspine/config/schema/root.py:389; tests/unit/config/test_effective_config_snapshot.py::test_effective_config_is_detached_and_recursively_immutable	
+PA-030	VERIFIED	tests/unit/config/test_effective_config_snapshot.py::test_mutated_typed_config_rechecks_ranges_without_disclosing_settings, ::test_mutated_typed_config_rechecks_cross_field_rules	
+PA-031	VERIFIED	tests/unit/providers/test_provider_registry.py::test_legacy_flat_provider_options_are_rejected	
+PA-032	PROCESS	docs/provider_verification/README.md	Counts are historical; not re-run as recorded.
+PA-033	PROCESS	docs/provider_verification/live-provider-core-latest.json (8 passed); pgvector-live-contract.json (1 passed)	Records from 2026-10-17; not repeated.
+PA-034	PROCESS	docs/provider_verification/provider-benchmark.json	5 trials recorded; stored hashes not recomputed.
+PA-035	PROCESS	commit e6596f44 is an ancestor of HEAD	
+PA-036	VERIFIED	scripts/record_verification_run.py; tests/unit/test_verification_ledger.py::test_clean_record_carries_revision_and_env	Tool works, but runs.jsonl has 19 rows, newest 2026-10-18.
+PA-037	PROCESS	docs/provider_verification/ (tracked logs)	
+PA-038	PARTIAL	scripts/audit_test_skips.py run on exported HEAD; docs/provider_verification/test-skip-dispositions.json	Review covered 143 sites; HEAD has 254, with 219 unreviewed and 69 stale by the line-based audit.
+PA-040	PROCESS	docs/PROVIDER_CI_COVERAGE.md	Document still calls the evals migration owner-deferred; PA-107 says done.
+PA-041	VERIFIED	.github/workflows/provider-native.yml; tests/unit/test_native_provider_gate.py::test_created_service_is_ephemeral_and_binds_loopback_only	Manual trigger only; I saw no workflow run. MongoDB is not in the matrix.
+PA-042	PROCESS	docs/provider_verification/installed-wheel-checks.json	2026-10-17 wheel, before the restructure; not repeated.
+PA-043	PROCESS	docs/provider_verification/installed-wheel-checks.json	2026-10-17 evidence; not repeated.
+PA-044	PROCESS	docs/PROVIDER_PLATFORM_MATRIX.md	States evidence current to 2026-10-17.
+PA-045	VERIFIED	src/memspine/plugins.py via runtime/container.py:70; tests/unit/test_plugins.py::test_plugin_descriptor_builds_through_registry	Installed plugin wheel run is a 2026-10-17 record.
+PA-046	VERIFIED	src/memspine/api/engine/lifecycle.py:194; tests/unit/providers/test_provider_prewarm.py::test_lancedb_descriptor_declares_its_slow_import	Speed-up figures not re-measured.
+PA-047	PROCESS	docs/PROVIDER_PERFORMANCE_FOLLOWUP.md; docs/provider_verification/provider-performance-followup.json	Historical measurement; not repeated.
+PA-048	PROCESS	docs/PROVIDER_PERFORMANCE_FOLLOWUP.md	Historical measurement; not repeated.
+PA-049	PROCESS	docs/PROVIDER_PERFORMANCE_FOLLOWUP.md	Historical measurement; not repeated.
+PA-050	PROCESS	docs/PROVIDER_PERFORMANCE_FOLLOWUP.md	Historical measurement; not repeated.
+PA-051	PROCESS	scripts/perf_protocol.py; docs/provider_verification/perf-*-2026-11-02.json	Historical measurement; not repeated.
+PA-052	PROCESS	docs/PROVIDER_PERFORMANCE_FOLLOWUP.md; docs/provider_verification/provider-performance-followup.json	Historical measurement; not repeated.
+PA-054	PROCESS	docs/provider_verification/provider-remote-latency-followup.json	Historical measurement; not repeated.
+PA-055	PROCESS	docs/provider_verification/provider-resource-soak.json (30 cycles)	Historical measurement; not repeated.
+PA-074	PROCESS	docs/MEMORY_TYPE_PROVIDER_MATRIX.md	Links src/memspine/api/engine.py, which is now a package.
+PA-075	VERIFIED	tests/integration/test_provider_memory_acceptance.py::test_semantic_grounding_dedup_conflict_and_event_time_history	Test varies only the cache (memory/disk), not storage, vector or graph.
+PA-076	VERIFIED	tests/integration/test_provider_memory_acceptance.py::test_working_overflow_preserves_persona_and_namespace_boundaries	Varies only the cache provider.
+PA-077	VERIFIED	tests/integration/test_provider_memory_acceptance.py::test_episodic_timeline_uses_event_time_and_retains_message_session_links	
+PA-078	VERIFIED	tests/integration/test_provider_memory_acceptance.py::test_resource_chunks_keep_lineage_search_scope_and_hard_erasure	
+PA-079	VERIFIED	tests/integration/test_provider_memory_acceptance.py::test_procedural_skills_are_gated_and_plan_recall_is_namespace_scoped	
+PA-080	VERIFIED	tests/integration/test_provider_memory_acceptance.py::test_reflections_enforce_parent_namespace_depth_and_trust_lineage	
+PA-081	VERIFIED	tests/integration/test_provider_graph_scope_acceptance.py::test_graph_endpoint_identity_direction_and_record_time_filters; ::test_ladybug_graph_scope_contract_when_optional_runtime_is_installed	Test filters record time, not edge time; Neo4j not exercised.
+PA-083	VERIFIED	tests/integration/test_provider_graph_scope_acceptance.py::test_shared_search_honors_grant_then_revocation_across_hybrid_reads	Shared hits use the vector leg only; graph access is refused before and after the grant.
+PA-084	VERIFIED	tests/integration/test_memory_lifecycle_trace.py::test_one_file_backed_message_reaches_derived_offline_and_retrieval	
+PA-085	PROCESS	docs/PROVIDER_RETRIEVAL_ACCEPTANCE.md	Defines the protocol; the document itself claims no relevance run.
+PA-086	VERIFIED	tests/integration/test_provider_graph_scope_acceptance.py::test_literal_query_text_cannot_change_lexical_scope_or_query_grammar, ::test_accented_latin_exact_terms_retrieve_only_within_namespace	Only accented Latin tested, on Tantivy; no non-Latin case here.
+PA-087	VERIFIED	tests/integration/test_provider_compression_acceptance.py (2 tests)	Lossy compressor is a test double; only episodic records tested.
+PA-089	PROCESS	docs/provider_verification/native-hybrid-evaluation.json	Evaluation only; not repeated.
+PA-090	PROCESS	docs/PROVIDER_NEXT_MILESTONES.md	
+PA-091	PROCESS	docs/PROVIDER_NEXT_MILESTONES.md	
+PA-092	PARTIAL	docs/PROVIDER_UPGRADE_GUIDE.md YAML example 2, loaded with load_config	Example 2 fails: provider litellm no longer exists. Example 3 also needs deployment.id set.
+PA-093	PROCESS	scripts/check_provider_release.py	Not in CI. Defaults/config pass at HEAD, stage parameters pass in tree; uncommitted work fails defaults/config.
+PA-094	PROCESS	docs/PROVIDER_PROPOSED_DELIVERY.md	
+PA-101	PROCESS	docs/provider_verification/dependency-audit.json	Now 68 packages, refreshed 2026-12-25; 37 are marked lock_current=false.
+PA-102	PROCESS	pyproject.toml; uv.lock; commit 5fe854a7	Later refreshed by PA-113; resolution not repeated.
+PA-103	PROCESS	docs/PYTHON313_DEPENDENCIES.md	uv pip check not run: PATH uv 0.8.0 is below the required 0.13.1.
+PA-104	REPLACED	ADR-071; tests/integration/test_temporal_resonate_recovery.py (2 pass, 2 live cases skip)	D-93/ADR-071 removed DBOS for Temporal + Resonate; live recovery not run.
+PA-105	VERIFIED	src/memspine/ingest/intake_store.py; mypy --strict on exported HEAD: 793 files, no issues	
+PA-106	VERIFIED	.github/workflows/ci.yml:22,24	Workflow text checked; CI runs only on main pushes and pull requests.
+PA-107	VERIFIED	evals/tests/test_active_configs.py; evals/tests/test_arms.py (both pass)	Rest of evals/tests not run; engine smoke not run.
+PA-108	PROCESS	docs/GLINER25_LOCAL_RESULTS.md; docs/provider_verification/ner-local-runtime.json	gliner2 is not installed here; not repeated.
+PA-109	PROCESS	docs/provider_verification/checkpoints/2026-11-16-pa109/index.json	llama-cpp-python is not installed here; not repeated.
+PA-110	PROCESS	docs/provider_verification/live-provider-refreshed-lock.json; pgvector-live-refreshed-lock.json	Used SQLAlchemy 2.1.5; the environment now has 2.1.8.
+PA-111	PROCESS	docs/PROVIDER_PLATFORM_MATRIX.md	compress, st and llmlocal stated as unvalidated there.
+PA-112	VERIFIED	tests/conftest.py pytest_asyncio_loop_factories; tests/unit/test_asyncio_loop_factory_hook.py::test_windows_live_postgres_uses_selector_loop_factory	pytest-asyncio still warns: asyncio_default_fixture_loop_scope unset.
+PA-113	PROCESS	docs/provider_verification/checkpoints/2026-11-16-pa113/index.json; commit 5fe854a7	Not repeated.
+PA-114	PRESENT_UNTESTED	src/memspine/derive/pipeline/stages/knowledge/communities.py:258	File moved. No community test I found asserts the summary valid_from.
+PA-115	PROCESS	docs/PYTHON313_DEPENDENCIES.md	
+PA-116	PROCESS	docs/provider_verification/gliner25-feasibility.json; docs/GLINER25_INGESTION_PLAN.md	
+PA-117	VERIFIED	src/memspine/clients/weights/gliner2.py:74; tests/unit/services/extraction/test_gliner2.py::test_local_snapshot_is_loaded_without_hub_resolution	Tests use a fake SDK.
+PA-118	VERIFIED	src/memspine/services/extraction/gliner2.py; tests/unit/services/extraction/test_gliner2.py::test_two_engine_pools_share_weights_and_last_release_frees; tests/unit/wiring/test_rm117_model_slots.py::test_six_gliner_consumers_share_one_load	
+PA-119	VERIFIED	src/memspine/derive/information/extract/gliner_mentions.py; tests/unit/memories/semantic/test_gliner_annotations.py::test_gliner_mentions_persist_in_fingerprint_without_entering_fact_ladder	
+PA-120	VERIFIED	src/memspine/runtime/container.py:1663; tests/unit/wiring/test_ds18_gliner_fact_extractor.py::test_configured_gliner_extractor_grounds_and_abstains_without_generation	Opt-in; test uses a fake model.
+PA-121	PROCESS	docs/provider_verification/gliner-ingestion-real.json (passed)	Real model run not repeated.
+PA-122	PROCESS	docs/provider_verification/ner-base-comparison.json; ner-small-comparison.json	Not repeated.
+PA-123	VERIFIED	src/memspine/clients/weights/gliner2.py:44; tests/unit/services/extraction/test_gliner2.py::test_hub_resolution_forwards_revision_and_local_only	
+PA-124	PROCESS	docs/PERFORMANCE_ALTERNATIVES.md; docs/provider_verification/json-path-benchmark.json	Outcome was no source change.
+PA-125	VERIFIED	src/memspine/core/policies/dedup.py:76; tests/unit/core/policies/test_dedup.py:142 (reference parity)	Timings not re-measured.
+PA-126	VERIFIED	src/memspine/read/pipeline/legs.py:1610; tests/unit/services/lexical/test_rrf_fuse.py::test_limit_is_exact_prefix_for_seeded_adversarial_legs	Graph-seed selection is now the only caller passing a limit.
+PA-127	VERIFIED	src/memspine/core/policies/dedup.py:61; tests/unit/core/policies/test_dedup.py::test_batched_minhash_preserves_persisted_signature_and_lsh_candidates	
+PA-128	PROCESS	docs/provider_verification/embedding-batch-kernel.json; scripts/benchmark_embedding_batches.py	Recorded result measured fastembed, since replaced by the own onnx embedder (ADR-084).
+PA-129	PROCESS	docs/SQLITE_STARTUP_KERNEL.md	Outcome was no change; not repeated.
+PA-130	REPLACED	docs/adr/ADR-082-model-slots.md; tests/unit/config/test_model_slots.py	ADR-082 replaced named profiles and bindings with inline model slots.
+PA-131	REPLACED	ADR-082; tests/unit/wiring/test_rm117_model_slots.py::test_six_gliner_consumers_share_one_load	Consumers now select models through model.extraction and model.decider slots; sharing kept.
+PA-132	REPLACED	ADR-082; tests/unit/services/llm/test_escalation.py::test_equal_slots_reuse_one_provider_and_slots_satisfy_tier_role	Roles now use inline model.llm.<role> slots.
+PA-133	VERIFIED	src/memspine/runtime/container.py:1433; tests/unit/services/llm/test_escalation.py::test_each_explicit_failure_reason_can_escalate, ::test_deadline_and_cancellation_are_not_retried	Targets are inline slots, not named profiles (ADR-082).
+PA-134	PROCESS	docs/PROVIDER_TODO.md	
+PA-135	PROCESS	docs/provider_verification/model-profiles-config-focused.log	Profiles since replaced by ADR-082; current slot, sharing and escalation tests pass.
+PA-136	PARTIAL	docs/MULTI_MODEL_PROFILES.md YAML example 1, loaded with load_config	Guide notes ADR-082, but its example uses removed provider litellm and is rejected.

@@ -12,6 +12,8 @@ This file is loaded into every Claude Code session. Keep it accurate and terse.
 
 Use **docs/PROVIDER_TODO.md** for all current task IDs, statuses, completed work/evidence and next milestones. Claude and Codex share this one register. Do not create another TASKS.md, roadmap checklist or copied handoff status inventory. Plans/handoffs/logs are context or historical evidence. `python scripts/refresh_tracker.py` refreshes totals and the read-only HTML view; `--check` detects stale output. This status authority does not replace design or schema specifications.
 
+The order of work and the goal of each phase are in [.planning/ROADMAP.md](.planning/ROADMAP.md) (GSD, v0.4 = Phases 18 to 24, owner 2026-12-26). It holds no task status. Plans from before v0.4 are history in `docs/archive/plans-before-v0.4/` and `.planning/archive/`.
+
 ## Read these first (in order)
 
 1. `docs/memspine-structure-plan.md` — **the buildable blueprint**: repo tree, extras matrix, decision register (D-01…D-121), phase plan (P0…P7), enhancement program (E1–E9). This is authoritative.
@@ -88,7 +90,7 @@ uv run ruff check . && uv run ruff format --check .
 
 ## How to work here
 
-1. **Find the phase.** Work follows P0→P7 (see plan §5). Confirm which phase a task belongs to; don't build P4 before P1's contracts exist.
+1. **Find the phase.** P0→P7 are built. Current work follows Phases 18→24 in `.planning/ROADMAP.md`; confirm which phase and requirement a task belongs to.
 2. **Check the register.** Before adding a dependency or pattern, confirm it against D-01…D-120. New dep → justify like `DEPENDENCY_ANALYSIS.md` (what it does, who proves it, which extra) and record a decision.
 3. **Keep the core slim and `simple` green.** Guard both in every PR.
 4. **Update docs with the code.** If you change a contract, update the structure plan + this file in the same change.

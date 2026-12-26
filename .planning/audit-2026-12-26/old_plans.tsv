@@ -1,0 +1,482 @@
+PLAN-P0-01	VERIFIED	evals/memspine_evals/paired_gate.py:36; evals/tests/test_paired_gate.py::test_identical_arm_is_no_change_never_promote	
+PLAN-P0-02	VERIFIED	evals/pinned_run.sh:7; evals/tests/test_pinned_run.py::test_dry_run_reports_hash_venv_and_build	Tool verified; the planned GPU reproduction run was not checked.
+PLAN-P0-03	VERIFIED	evals/memspine_evals/manifest.py:54; evals/tests/test_manifest.py::test_flags_hash_is_order_independent	
+PLAN-P0-04	VERIFIED	.importlinter; tests/golden/harness.py; tests/golden/test_cpu_golden.py::test_cpu_golden	engine.py split later, so the method map is historical.
+PLAN-P0-05	VERIFIED	src/memspine/clients/openai_compat.py:139; tests/unit/services/llm/test_no_think.py::test_no_think_suffix_added_for_qwen3_only	
+PLAN-P0-06	PROCESS	-	GPU re-screen of four arms; a measurement, no code.
+PLAN-P0-07	PROCESS	-	GPU screen of A03 (code judged under PLAN-LIB-16/R3-02).
+PLAN-P0-08	VERIFIED	evals/suite/gate.py:43; evals/tests/test_suite.py::test_suite_loads_and_has_the_decided_roles	
+PLAN-P0-09	VERIFIED	src/memspine/prompts/lint.py:34; tests/unit/test_prompt_gold_lint.py::test_synthetic_fixture_yields_distinctive_gold_and_names_only	
+PLAN-X-00	PROCESS	-	RESTRUCTURE.md written; its steps judged at PLAN-F-*.
+PLAN-X-01	PROCESS	-	docs/v2/data/build_plan.py planning tool; not product code.
+PLAN-X-02	VERIFIED	.github/workflows/ci.yml:57-68; tests/unit/test_ci_importlinter.py::test_missing_modules_are_pruned	
+PLAN-X-03	VERIFIED	tests/golden/harness.py:64; tests/golden/test_cpu_golden.py::test_cpu_golden	
+PLAN-X-04	PROCESS	-	ADR-067 exists.
+PLAN-X-05	VERIFIED	evals/labelled/loader.py:160; evals/tests/test_labelled_sets.py::test_file_parses_with_header	
+PLAN-MOD-01	VERIFIED	src/memspine/schemas/durable/semantic.py:203; tests/unit/schemas/test_export_and_coverage.py::test_export_is_deterministic	AssertionEnvelope replaced by SemanticEnvelope (ADR-088); schema upcasters removed (ADR-086).
+PLAN-X-06	PROCESS	-	docs/v2/data/reranker_licences_2026-10-13.md written.
+PLAN-LIB-01	VERIFIED	src/memspine/derive/information/check/temporal.py:204; tests/unit/lib/test_lib_01_temporal.py::test_date_is_day_precision_explicit	
+PLAN-LIB-02	VERIFIED	src/memspine/derive/knowledge/integrate.py:90; tests/unit/lib/test_lib_02_integrate.py::test_normalise_name	
+PLAN-LIB-03	VERIFIED	src/memspine/derive/information/check/ground.py:178; tests/unit/lib/test_lib_03_ground.py::test_normalise_folds_case_space_unicode_accents_punctuation	
+PLAN-LIB-04	VERIFIED	src/memspine/derive/knowledge/resolve.py:99; tests/unit/lib/test_lib_04_resolve.py::test_normalise	
+PLAN-LIB-05	VERIFIED	src/memspine/derive/information/envelope/compile.py:194; tests/unit/lib/test_lib_05_compile.py::test_happy_path_maps_content_and_system_fields	Output type is now SemanticEnvelope (ADR-088).
+PLAN-LIB-06	VERIFIED	src/memspine/compose/bundles.py:74; tests/unit/lib/test_lib_06_budget_bundles.py::test_counters_label_accounting	Block shares never set by the engine: see PLAN-R3-09b.
+PLAN-LIB-07	PARTIAL	src/memspine/runtime/quotas.py:22; tests/unit/lib/test_lib_07_quotas.py::test_storage_and_queue_rejection_typed	Jobs wired. quotas.py has no importer, gateway quota_check stays None; RecoveryBudget unused. Never wired since 7b9dcf03e.
+PLAN-LIB-08	VERIFIED	src/memspine/trust/families.py:159; tests/unit/lib/test_lib_08_families.py::test_person_family_is_opaque_principal	
+PLAN-LIB-09	VERIFIED	src/memspine/trust/erasure_plan.py:167; tests/unit/lib/test_lib_09_erasure_plan.py::test_diamond_one_path_lost_keeps_join	
+PLAN-LIB-10	VERIFIED	src/memspine/read/fusion.py:109; tests/unit/lib/test_lib_10_fusion.py::test_one_leg_per_family_equals_plain_rrf	
+PLAN-LIB-11	VERIFIED	src/memspine/read/lift.py:123; tests/unit/lib/test_lib_11_lift.py::test_lifted_turn_is_scored_by_rerank	
+PLAN-LIB-12	VERIFIED	src/memspine/read/gate.py:67; tests/unit/lib/test_lib_12_gate.py::test_unanswerable_is_missing	
+PLAN-LIB-13	VERIFIED	src/memspine/ingest/roles.py:162; tests/unit/lib/test_lib_13_roles.py::test_defaults	
+PLAN-LIB-14	VERIFIED	src/memspine/ingest/segment.py:60; tests/unit/lib/test_lib_14_segment.py::test_coverage_every_unit_new_exactly_once	
+PLAN-LIB-15	VERIFIED	src/memspine/read/obligations.py:93; tests/unit/lib/test_lib_15_obligations.py::test_single_met_and_unmet	
+PLAN-LIB-16	VERIFIED	src/memspine/read/contract_rules.py:127; tests/unit/lib/test_lib_16_contract_rules.py::test_table	
+PLAN-LIB-17	VERIFIED	src/memspine/derive/information/check/coverage.py:1; tests/unit/lib/test_lib_17_coverage.py::test_fully_covered_window	
+PLAN-LIB-18	VERIFIED	src/memspine/trust/consent.py:58; tests/unit/lib/test_lib_18_consent.py::test_tier_order_and_mapping	
+PLAN-LIB-19	PARTIAL	src/memspine/read/cache.py:67; tests/unit/lib/test_lib_19_cache.py::test_hit_and_normalised_query	Only the read-result cache is wired; embedding_key, extraction_key, rerank_key have no caller.
+PLAN-LIB-20	VERIFIED	src/memspine/derive/knowledge/histories.py:105; tests/unit/lib/test_lib_20_histories.py::test_duplicates_with_typos_merge	
+PLAN-LIB-21	VERIFIED	src/memspine/trust/horizon.py:47; tests/unit/lib/test_lib_21_horizon.py::test_chain_attenuation_is_product	
+PLAN-LIB-22	VERIFIED	src/memspine/read/timeview.py:236; tests/unit/lib/test_lib_22_timeview.py::test_stored_state_fixture	
+PLAN-LIB-23	VERIFIED	src/memspine/read/router_rules.py:236; tests/unit/lib/test_lib_23_router_rules.py::test_raw_only_store_routes_vector_lexical_temporal	
+PLAN-LIB-24	VERIFIED	src/memspine/read/neighbours.py:88; tests/unit/lib/test_lib_24_neighbours.py::test_single_window_split_and_trace_types	
+PLAN-LIB-25	VERIFIED	src/memspine/compose/render_trust.py:156; tests/unit/lib/test_lib_25_render_trust.py::test_each_band	
+PLAN-LIB-26	VERIFIED	src/memspine/runtime/freshness.py:52; tests/unit/lib/test_lib_26_freshness.py::test_fresh_and_lagging_with_holes	Its BackgroundBudget and derived_freshness are unused; derive/run/budget.py does that job.
+PLAN-LIB-27	VERIFIED	src/memspine/observability/stage_ledger.py:46; tests/unit/lib/test_lib_27_stage_ledger.py::test_content_guard_rejects_text	
+PLAN-LIB-28	VERIFIED	src/memspine/memories/prospective/reminders.py:201; tests/unit/lib/test_lib_28_prospective.py::test_planned_becomes_tentative_intention_with_lineage	
+PLAN-LIB-29	VERIFIED	src/memspine/ingest/stamp.py:126; tests/unit/lib/test_lib_29_stamp.py::test_iso_with_z	
+PLAN-LIB-30	VERIFIED	src/memspine/ingest/intake.py:385; tests/unit/lib/test_lib_30_intake.py::test_normalisation	Quota check never supplied: see PLAN-LIB-07.
+PLAN-LIB-31	VERIFIED	src/memspine/derive/wisdom/patterns.py:150; tests/unit/lib/test_lib_31_patterns.py::test_weekly_recurrence_with_weekday	
+PLAN-LIB-32	VERIFIED	src/memspine/derive/wisdom/standing.py:82; tests/unit/lib/test_lib_32_standing.py::test_current_answer_has_value_support_and_group	
+PLAN-LIB-33	VERIFIED	src/memspine/derive/decay.py:103; tests/unit/lib/test_lib_33_decay.py::test_activation_formula_exact	
+PLAN-LIB-34	VERIFIED	src/memspine/read/entity_leg.py:170; tests/unit/lib/test_lib_34_entity_leg.py::test_empty_index_and_empty_query	
+PLAN-LIB-35	VERIFIED	src/memspine/derive/knowledge/edges.py:128; tests/unit/lib/test_lib_35_edges.py::test_three_role_fact_has_one_assertion_node_and_three_role_edges	
+PLAN-LIB-36	VERIFIED	src/memspine/derive/knowledge/communities.py:164; tests/unit/lib/test_lib_36_communities.py::test_two_clear_clusters	Its summary_jobs plan has no caller; the stage plans summaries itself.
+PLAN-LIB-37	VERIFIED	src/memspine/derive/knowledge/reconcile.py:132; tests/unit/lib/test_lib_37_reconcile.py::test_cross_session_contest_detected	
+PLAN-LIB-38	VERIFIED	src/memspine/trust/gates.py:209; tests/unit/lib/test_lib_38_gates.py::test_instruction_positive	
+PLAN-LIB-39	VERIFIED	src/memspine/derive/wisdom/profile.py:238; tests/unit/lib/test_lib_39_profile.py::test_add_creates_cited_entry	
+PLAN-LIB-40	VERIFIED	src/memspine/derive/knowledge/session_close.py:203; tests/unit/lib/test_lib_40_session_close.py::test_plan_numbers_lines_and_is_frozen	
+PLAN-LIB-41	VERIFIED	src/memspine/trust/retention.py:88; tests/unit/lib/test_lib_41_retention.py::test_parse_duration	Its audit helpers are unused; the live chain is trust/pipeline/audit_chain.py.
+PLAN-LIB-42	VERIFIED	src/memspine/models/tiers.py:46; tests/unit/lib/test_lib_42_tiers.py::test_nothing_installed_is_pure_l0	
+PLAN-LIB-43	VERIFIED	src/memspine/read/deep.py:229; tests/unit/lib/test_lib_43_deep.py::test_met_means_zero_calls	
+PLAN-LIB-44	VERIFIED	src/memspine/derive/wisdom/feedback.py:171; tests/unit/lib/test_lib_44_feedback.py::test_inferred_channels_rejected	
+PLAN-LIB-45	VERIFIED	src/memspine/read/external.py:180; tests/unit/lib/test_lib_45_external.py::test_opt_out_plans_nothing_even_for_generic	
+PLAN-LIB-46	NOT_WIRED	src/memspine/prompts/layout.py:129; tests/unit/lib/test_lib_46_layout.py::test_build_splits_prefix_and_suffix	No src importer, docstring says unwired; prompts/base.py layout partials do the job (PLAN-W2-07).
+PLAN-LIB-47	VERIFIED	src/memspine/read/tiers.py:180; tests/unit/lib/test_lib_47_tiers.py::test_tier_default_budgets	
+PLAN-WT-01	VERIFIED	src/memspine/observability/tap.py:100; tests/unit/observability/test_tap.py::test_off_by_default_no_events_no_files	
+PLAN-WT-02	VERIFIED	src/memspine/observability/tap.py:127; tests/unit/observability/test_tap_write_derive.py::test_model_free_write_has_write_trace	
+PLAN-F-05	VERIFIED	src/memspine/store/records.py:85; tests/unit/test_import_contracts.py::test_config_parses_and_has_contracts	
+PLAN-F-06	VERIFIED	src/memspine/compose/pack.py:72; tests/unit/test_import_contracts.py::test_config_parses_and_has_contracts	
+PLAN-MOD-02	VERIFIED	src/memspine/plugins.py:74; tests/unit/test_plugins.py::test_discovered_but_not_enabled	
+PLAN-F-07	VERIFIED	src/memspine/config/flags.py:5; tests/unit/test_flag_evidence.py::test_default_on_flags_have_evidence	Retired-key registry later removed by ADR-086; old keys rejected as unknown.
+PLAN-F-08	VERIFIED	src/memspine/runtime/container.py:39; tests/unit/runtime/test_container.py::test_builds_the_default_services	
+PLAN-F-09	VERIFIED	src/memspine/ingest/write.py:138; tests/unit/test_import_contracts.py::test_config_parses_and_has_contracts	
+PLAN-F-10a	VERIFIED	src/memspine/read/pipeline/fusion.py:35; tests/unit/test_import_contracts.py::test_config_parses_and_has_contracts	
+PLAN-F-10b	VERIFIED	src/memspine/read/pipeline/gate.py:49; tests/unit/test_import_contracts.py::test_config_parses_and_has_contracts	
+PLAN-F-11	VERIFIED	src/memspine/compose/pipeline/render.py:69; tests/unit/test_import_contracts.py::test_config_parses_and_has_contracts	
+PLAN-F-12	VERIFIED	src/memspine/trust/pipeline/erasure.py:30; tests/unit/test_import_contracts.py::test_config_parses_and_has_contracts	
+PLAN-F-13a	VERIFIED	src/memspine/api/handle.py:217; tests/unit/api/test_handle.py::test_scope_binds_namespace_and_context	
+PLAN-F-13b	VERIFIED	src/memspine/api/rest/app.py:113; tests/unit/api/rest/test_scoped_handle.py::test_viewer_is_the_authenticated_principal	
+PLAN-F-13c	VERIFIED	evals/memspine_evals/systems/memspine_system.py:227; evals/tests/test_systems.py::test_bm25_ranks_the_relevant_unit_first	
+PLAN-F-15	VERIFIED	src/memspine/derive/pipeline/stages/table.py:1; tests/unit/workers/test_lifecycle_pipelines.py::test_consolidate_summarizes_closed_sessions_idempotently	
+PLAN-F-14a	VERIFIED	absent from src: core/slot_loop.py, kuzu, word vectors, decider gate; tests/unit/config/test_strict_config_inputs.py::test_standalone_model_rejects_coerced_integer	Full/compose modes and v1 headers were not retired: see RT-RQ7, RT-RQ8.
+PLAN-F-14b	PROCESS	-	Deletion deferred by coordinator 2026-10-13; unscreened flags still in place.
+PLAN-F-01	VERIFIED	src/memspine/store/keys.py:33; tests/unit/store/test_keys.py::test_base_is_normalised_and_scoped	Now base behaviour, flag gone (ADR-086).
+PLAN-F-02a	VERIFIED	src/memspine/store/records.py:33; tests/unit/store/test_envelope.py::test_layer_mapping	Upcaster part removed by ADR-086.
+PLAN-F-02b	VERIFIED	src/memspine/store/layer_registry.py:79; tests/unit/store/test_tri_temporal.py::test_turn_times_need_a_timestamp	
+PLAN-F-02c	VERIFIED	src/memspine/config/schema/storage.py:188; tests/unit/wiring/test_f_02c_edge_compiler.py::test_flag_default_off_and_stage_not_scheduled	Default off; on only in the graph template and read-graph preset, not "with a worker model".
+PLAN-F-03	PARTIAL	src/memspine/store/vector_spaces.py:696; tests/unit/store/test_vector_spaces.py::test_space_id_covers_every_component_but_not_version	Versioned spaces wired (providers/builtin/vector.py). stale_derivations/rederive_plan, the selective re-derivation, has no caller.
+PLAN-F-04	VERIFIED	src/memspine/runtime/outbox.py:315; tests/unit/runtime/test_outbox.py::test_tables_exist_and_drain_runs_items_in_order	
+PLAN-RT-01	VERIFIED	src/memspine/runtime/ taskiq transport; tests/unit/wiring/test_rt_01_transport.py::test_flag_defaults_off_and_inline_builds_the_inline_runner	Live external broker not run.
+PLAN-RT-02	VERIFIED	src/memspine/config/schema/runtime.py:158; tests/unit/wiring/test_rt_02_scheduler.py::test_flags_default_off_and_acquire_is_a_noop	
+PLAN-F-16a	VERIFIED	src/memspine/derive/write.py:42; tests/unit/store/test_lineage.py::test_write_door_writes_edges_roles_and_caps_trust	
+PLAN-F-16b	REPLACED	docs/adr/ADR-086; memspine migrate, store/migrate.py removed in 289abb94b	Event upcasters and migrate-by-replay deliberately removed (ADR-086).
+PLAN-F-16c	VERIFIED	src/memspine/config/schema/isolation.py:17; tests/unit/wiring/test_f_16c_scope.py::test_scope_identity_is_tenant_and_owner_session_is_provenance	
+PLAN-F-16d	REPLACED	docs/adr/ADR-081; tests/unit/config/test_storage_slots.py::test_required_slots_cannot_be_null	storage.profile replaced by storage slots (ADR-081); shared Alembic tree.
+PLAN-F-16e	REPLACED	docs/adr/ADR-081:137; tests/unit/wiring/test_f_16e_neo4j_outbox.py::test_bi08_bound_mention_occurrences_on_neo4j_projection	Outbox mirror removed (ADR-081 amendment); Neo4j is now the graph provider, rebuild by ADR-097.
+PLAN-F-16f	VERIFIED	tests/e2e/test_f16f_matrix.py:336; tests/e2e/test_f16f_matrix.py::test_cross_tenant_read	Server cells need live Postgres; not run by me.
+PLAN-EX-1a	VERIFIED	tests/e2e/test_ex1a_embedded.py:15; tests/e2e/test_ex1a_embedded.py::test_step1_workload_written	Step 5 now uses replay_sqlite, a helper called only by tests (ADR-086).
+PLAN-EX-1	PROCESS	-	Exit measurement on live servers; not re-run.
+PLAN-LF-A	VERIFIED	src/memspine/derive/write.py:11; tests/unit/contract/test_layer_contract.py::test_raw_turn_is_l0_and_user_fact_is_l1	
+PLAN-LF-B	VERIFIED	src/memspine/read/legs/graph.py:104; tests/unit/contract/test_layer_contract.py::test_raw_turn_is_l0_and_user_fact_is_l1	
+PLAN-LF-C	VERIFIED	src/memspine/derive/pipeline/stages/offline_common.py:64; tests/unit/contract/test_layer_contract.py::test_raw_turn_is_l0_and_user_fact_is_l1	
+PLAN-LF-D	VERIFIED	src/memspine/read/legs/episode.py:3; tests/unit/wiring/test_r3_05c_episode_leg.py::test_flag_defaults_off	
+PLAN-LF-E	VERIFIED	src/memspine/store/records.py:35; tests/unit/contract/test_layer_contract.py::test_raw_turn_is_l0_and_user_fact_is_l1	Layer always stored; v3 upcaster and Postgres backfill removed by ADR-086.
+PLAN-LF-F	VERIFIED	src/memspine/compose/pipeline/sections.py:21; tests/unit/contract/test_profile_card_read.py::test_marker_backed_card_renders_header_with_only_live_support	
+PLAN-LF-G	VERIFIED	evals/memspine_evals/memory_type_matrix.py:86; tests/unit/contract/test_layer_inventory.py::test_runtime_inventory_counts_latest_card_without_inventing_record_rows	
+PLAN-W2-01	VERIFIED	src/memspine/ingest/gateway.py:449; tests/unit/wiring/test_w2_01_intake.py::test_default_config_uses_canonical_gateway	Quota before accept has no check attached: PLAN-LIB-07.
+PLAN-W2-02	VERIFIED	src/memspine/config/schema/write.py:220; tests/unit/wiring/test_w2_02_stamping.py::test_flag_off_is_unchanged	
+PLAN-W2-03	VERIFIED	src/memspine/config/schema/write.py:238; tests/unit/wiring/test_w2_03_roles.py::test_flag_is_off_by_default	
+PLAN-W2-04	VERIFIED	src/memspine/config/schema/firewall.py:67; tests/unit/wiring/test_tw_a_trust.py::test_flags_default_off	MINJA false-positive screen not checked.
+PLAN-W2-05	VERIFIED	src/memspine/derive/run/segmenter.py:32; tests/unit/wiring/test_w2_05_segmentation.py::test_segmentation_is_base_with_configurable_parameters	
+PLAN-W2-07	VERIFIED	src/memspine/prompts/base.py:104; tests/unit/wiring/test_w2_07_prompt_layout.py::test_no_few_shot_examples_remain_in_base	
+PLAN-W2-06a	VERIFIED	src/memspine/derive/information/envelope/envelope_compiler.py:56; tests/unit/wiring/test_w2_06a_envelope.py::test_valid_items_compile_with_axes_provenance_and_evidence	
+PLAN-W2-06b	VERIFIED	src/memspine/config/schema/write.py:156; tests/unit/wiring/test_w2_06b_prompt.py::test_defaults_are_off	
+PLAN-W2-06c	VERIFIED	src/memspine/config/schema/write.py:163; tests/unit/wiring/test_w2_06c_online_extractor.py::test_flags_default_off	
+PLAN-W2-14	VERIFIED	src/memspine/derive/information/check/temporal_stage.py:83; tests/unit/wiring/test_w2_14_temporal.py::test_last_tuesday_resolves_against_the_turn_source_at	
+PLAN-W2-15	VERIFIED	src/memspine/derive/information/check/coverage_stage.py:83; tests/unit/wiring/test_w2_15_coverage.py::test_flag_off_registers_nothing_and_on_registers_one_stage_at_250_after_grounding	
+PLAN-W2-08	VERIFIED	src/memspine/derive/information/check/grounding_stage.py:130; tests/unit/wiring/test_w2_08_grounding.py::test_flag_off_registers_nothing_and_on_registers_one_stage_at_200	95% grounding gate on the labelled set not shown (plan recorded 85.5%).
+PLAN-W2-09	VERIFIED	src/memspine/derive/knowledge/resolve_stage.py:92; tests/unit/wiring/test_w2_09_resolve.py::test_flag_is_off_by_default_and_resolver_never_mutates_during_prepare	
+PLAN-W2-10	VERIFIED	src/memspine/derive/knowledge/integration_stage.py:106; tests/unit/wiring/test_w2_10_integration.py::test_flag_off_by_default	
+PLAN-W2-11	VERIFIED	src/memspine/ingest/asset_describer.py:107; tests/unit/wiring/test_w2_11_asset_describer.py::test_flag_off_is_unchanged	
+PLAN-W2-12	VERIFIED	src/memspine/economy/ledger.py:69; tests/unit/wiring/test_w2_12_cost_ledger.py::test_defaults_are_off	
+PLAN-W2-13	VERIFIED	src/memspine/derive/information/extract/prepass.py:119; tests/unit/wiring/test_w2_13_prepass.py::test_flag_default_off_and_literal	
+PLAN-MD-03	REPLACED	commit d0b65ac; docs/v2/data/md03_igpu_benchmark.md	Dropped after a negative measurement.
+PLAN-MD-01	VERIFIED	src/memspine/models/tiers.py:46; tests/unit/wiring/test_md_01_model_tiers.py::test_default_is_off_and_config_roles_resolve_as_before	Slots now in the model block (ADR-082).
+PLAN-MD-02	VERIFIED	src/memspine/models/embedding_profiles.py:47; tests/unit/wiring/test_md_02_embedding_profile.py::test_profile_identity	
+PLAN-EX-2	PROCESS	-	Exit measurement, recorded "Not started".
+PLAN-R3-01	VERIFIED	src/memspine/config/schema/read.py:1117; tests/unit/wiring/test_rw_a_read_entry.py::test_flags_off_matches_default_and_no_plan	
+PLAN-R3-02	VERIFIED	src/memspine/config/schema/read.py:1126; tests/unit/wiring/test_rw_a_read_entry.py::test_flags_off_matches_default_and_no_plan	
+PLAN-R3-03	VERIFIED	src/memspine/config/schema/read.py:1147; tests/unit/wiring/test_rw_a_read_entry.py::test_flags_off_matches_default_and_no_plan	
+PLAN-R3-04	VERIFIED	src/memspine/read/legs/core.py:175; tests/unit/wiring/test_r3_04_legs.py::test_flag_defaults_off_and_bm25_is_the_scorer	
+PLAN-R3-05a	VERIFIED	src/memspine/config/schema/read.py:756; tests/unit/wiring/test_rw_e_time_entity_neighbours.py::test_timeview_true_at_uses_event_time_and_drops_ended	
+PLAN-R3-05b	VERIFIED	src/memspine/config/schema/read.py:792; tests/unit/wiring/test_r3_05b_graph_leg.py::test_flag_defaults_off	Key read.graph_leg_k is accepted but has no reader since 289abb94b.
+PLAN-R3-05c	VERIFIED	src/memspine/config/schema/read.py:780; tests/unit/wiring/test_r3_05c_episode_leg.py::test_flag_defaults_off	
+PLAN-R3-06	VERIFIED	src/memspine/config/schema/read.py:195; tests/unit/wiring/test_rw_b_fusion_lift_rerank.py::test_defaults_off	
+PLAN-R3-07	VERIFIED	src/memspine/read/pipeline/rerank.py:23; tests/unit/wiring/test_rw_b_fusion_lift_rerank.py::test_defaults_off	Default reranker now MiniLM (ADR-093); Jina chain only in the read-core/read-graph presets.
+PLAN-R3-08	VERIFIED	src/memspine/config/schema/read.py:203; tests/unit/wiring/test_rw_b_fusion_lift_rerank.py::test_defaults_off	
+PLAN-R3-09a	VERIFIED	src/memspine/config/schema/read.py:134; tests/unit/wiring/test_rw_c_compose.py::test_flags_default_off	
+PLAN-R3-09b	PARTIAL	src/memspine/compose/pipeline/pack.py:743; tests/unit/wiring/test_rw_c_compose.py::test_flags_default_off	Bundles wired. Block shares are not: the engine builds Budget without shares and no config key exists.
+PLAN-R3-10	VERIFIED	src/memspine/compose/pipeline/windows.py:36; tests/unit/wiring/test_rw_e_time_entity_neighbours.py::test_timeview_true_at_uses_event_time_and_drops_ended	
+PLAN-R3-11	VERIFIED	src/memspine/config/schema/read.py:1015; tests/unit/wiring/test_rw_d_gate_deep.py::test_gate_contract_maps_typed_fields	
+PLAN-R3-12	VERIFIED	src/memspine/config/schema/read.py:1031; tests/unit/wiring/test_rw_d_gate_deep.py::test_gate_contract_maps_typed_fields	
+PLAN-R3-13	VERIFIED	src/memspine/read/external.py:180; tests/unit/wiring/test_rw_f_cache_external.py::test_cache_off_by_default	
+PLAN-R3-14	VERIFIED	src/memspine/read/pipeline/timeview.py:43; tests/unit/wiring/test_rw_e_time_entity_neighbours.py::test_timeview_true_at_uses_event_time_and_drops_ended	
+PLAN-R3-16	VERIFIED	src/memspine/config/schema/read.py:1036; tests/unit/wiring/test_rw_d_gate_deep.py::test_gate_contract_maps_typed_fields	
+PLAN-R3-15	PARTIAL	src/memspine/config/schema/read.py:1091; tests/unit/wiring/test_rw_f_cache_external.py::test_cache_off_by_default	Parallel legs and read cache wired. Embedding/extraction/rerank cache keys unused; no p95 test in CI (perf marker deselected).
+PLAN-EX-3	PROCESS	-	Exit measurement, recorded "Not started".
+PLAN-O4-01a	VERIFIED	src/memspine/derive/pipeline/scheduler.py:29; tests/unit/wiring/test_o4_01a_sleep.py::test_flag_default_off	
+PLAN-O4-01b	VERIFIED	src/memspine/derive/run/budget.py:61; tests/unit/wiring/test_o4_01b_budget_freshness.py::test_flags_default_off	
+PLAN-O4-02	VERIFIED	src/memspine/derive/pipeline/stages/knowledge/close.py:58; tests/unit/wiring/test_ow_a_close_call2_profile.py::test_disabled_close_skips_without_model_calls	
+PLAN-O4-03	VERIFIED	src/memspine/config/schema/offline.py:21; tests/unit/wiring/test_ow_b_reconcile_histories.py::test_flags_default_off_and_stage_not_scheduled	
+PLAN-O4-04	VERIFIED	src/memspine/config/schema/offline.py:26; tests/unit/wiring/test_ow_b_reconcile_histories.py::test_flags_default_off_and_stage_not_scheduled	
+PLAN-O4-05	VERIFIED	src/memspine/config/schema/offline.py:152; tests/unit/wiring/test_ow_c_patterns_standing.py::test_flags_default_off_and_order_unchanged	
+PLAN-O4-06	VERIFIED	src/memspine/config/schema/offline.py:58; tests/unit/wiring/test_ow_d_communities.py::test_disabled_communities_skip	
+PLAN-O4-07	VERIFIED	src/memspine/config/schema/offline.py:44; tests/unit/wiring/test_ow_a_close_call2_profile.py::test_disabled_close_skips_without_model_calls	
+PLAN-O4-08	VERIFIED	src/memspine/config/schema/offline.py:162; tests/unit/wiring/test_ow_c_patterns_standing.py::test_flags_default_off_and_order_unchanged	
+PLAN-O4-09	VERIFIED	src/memspine/config/schema/offline.py:76; tests/unit/wiring/test_ow_d_decay.py::test_disabled_decay_skips	
+PLAN-O4-10	VERIFIED	src/memspine/derive/pipeline/advisory.py:92; tests/unit/wiring/test_ow_e_advisory_feedback.py::test_policy_flags_off_by_default	
+PLAN-O4-11	VERIFIED	src/memspine/api/ops_memory.py:352; tests/unit/wiring/test_ow_e_advisory_feedback.py::test_policy_flags_off_by_default	
+PLAN-EX-4	PROCESS	-	Exit measurement, recorded "Not started".
+PLAN-T5-01	VERIFIED	src/memspine/config/schema/integrity.py:89; tests/unit/wiring/test_tw_a_trust.py::test_flags_default_off	
+PLAN-T5-02	VERIFIED	src/memspine/config/schema/read.py:161; tests/unit/wiring/test_rw_c_compose.py::test_flags_default_off	
+PLAN-T5-03	VERIFIED	src/memspine/trust/consent.py:58; tests/unit/wiring/test_tw_a_trust.py::test_flags_default_off	
+PLAN-T5-04	VERIFIED	src/memspine/trust/pipeline/erasure_state.py:112; tests/unit/wiring/test_tw_b_erasure_retention_audit.py::test_end_to_end_forget_hides_dependants_and_purges	
+PLAN-T5-05	VERIFIED	src/memspine/trust/pipeline/retention.py:53; tests/unit/wiring/test_tw_b_erasure_retention_audit.py::test_end_to_end_forget_hides_dependants_and_purges	
+PLAN-T5-06	VERIFIED	src/memspine/observability/stage_ledger.py:46; tests/unit/wiring/test_t5_06_observability.py::test_defaults_are_off	
+PLAN-T5-07	PROCESS	-	N1 attack/utility run, recorded "Not started".
+PLAN-EX-5	PROCESS	-	Exit measurement, recorded "Not started".
+PLAN-R6-01	PROCESS	-	Freeze and sealed blind runs, recorded "Not started".
+PLAN-R6-02	PROCESS	-	Release 2.0 not done: pyproject version is still 0.0.1.
+MS-EX1a-step1	REPLACED	-	see PLAN-EX-1a
+MS-EX1a-step2	REPLACED	-	see PLAN-EX-1a
+MS-EX1a-step3	REPLACED	-	see PLAN-EX-1a
+MS-EX1a-step4	REPLACED	-	see PLAN-EX-1a
+MS-EX1a-step5	REPLACED	-	see PLAN-EX-1a; migrate_sqlite removed by ADR-086
+MS-F1-F5	VERIFIED	findings fixed in read/erasure paths; tests/unit/wiring/test_fx_ex1a_findings.py::test_restrict_to_parents_never_widens	
+MS-EX-1	REPLACED	-	see PLAN-EX-1
+MS-FU-SAFE-raw-read	VERIFIED	src/memspine/derive/pipeline/stages/context.py:328; tests/unit/wiring/test_fu_safe.py::test_gate_filters_erased_hidden_and_quarantined_without_a_generation_flag	
+MS-FU-SAFE-write-door	VERIFIED	src/memspine/derive/write.py:42; tests/unit/wiring/test_fu_safe.py::test_gate_filters_erased_hidden_and_quarantined_without_a_generation_flag	
+MS-FU-SAFE-redact	VERIFIED	src/memspine/config/schema/privacy.py:107; tests/unit/wiring/test_fu_erase_rederive.py::test_flag_defaults_on_and_stage_registered	trust preset sets redact; regulated_financial relies on erasure_rederive default on (ADR-102): text leaves disk at next sleep.
+RM2-Phase-0	REPLACED	-	see PLAN-P0-*, X-*
+RM2-Phase-1	REPLACED	-	see PLAN-F-*, RT-*, EX-1a
+RM2-Phase-2	REPLACED	-	see PLAN-W2-*, MD-*
+RM2-Phase-3	REPLACED	-	see PLAN-R3-*
+RM2-Phase-4	REPLACED	-	see PLAN-O4-*
+RM2-Phase-5	REPLACED	-	see PLAN-T5-*
+RM2-Phase-6	REPLACED	-	see PLAN-R6-*
+RM2-exit-gates	REPLACED	-	see PLAN-EX-1..EX-5, R6-01
+RS-target-tree	VERIFIED	src/memspine/{ingest,derive,read,compose,store,trust,runtime,api}; tests/unit/test_import_contracts.py::test_config_parses_and_has_contracts	Later folder moves inside derive/ and memories/ keep the plan's areas.
+RS-import-contract	VERIFIED	.importlinter; tests/unit/test_import_contracts.py::test_config_parses_and_has_contracts	
+RS-S0	REPLACED	-	see PLAN-P0-04, X-02, X-03
+RS-S5	REPLACED	-	see PLAN-F-05
+RS-S6	REPLACED	-	see PLAN-F-06
+RS-S6b	REPLACED	-	see PLAN-MOD-02
+RS-S7	REPLACED	-	see PLAN-F-07
+RS-S8	REPLACED	-	see PLAN-F-08
+RS-S9	REPLACED	-	see PLAN-F-09
+RS-S10	REPLACED	-	see PLAN-F-10a, F-10b
+RS-S11	REPLACED	-	see PLAN-F-11
+RS-S12	REPLACED	-	see PLAN-F-12
+RS-S13	REPLACED	-	see PLAN-F-13a..c
+RS-S14	REPLACED	-	see PLAN-F-14a, F-14b
+RS-S15	REPLACED	-	see PLAN-F-15
+RS-S1	REPLACED	-	see PLAN-F-01
+RS-S2	REPLACED	-	see PLAN-F-02a..c
+RS-S3	REPLACED	-	see PLAN-F-03
+RS-S4	REPLACED	-	see PLAN-F-04, RT-01, RT-02
+RS-S16	REPLACED	-	see PLAN-F-16a..f
+RS-section-5-library-overlap	REPLACED	-	see PLAN-LIB-*, PLAN-F-*
+FP-gate	VERIFIED	src/memspine/config/schema/read.py:1015; tests/unit/wiring/test_rw_d_gate_deep.py::test_gate_contract_maps_typed_fields	Default off.
+FP-pool_protect_per_leg	VERIFIED	src/memspine/config/schema/read.py:169; tests/unit/test_pool_protect.py::test_helpers_pick_top_n_per_leg_and_best_rank	Default 0, not 8.
+FP-tiers	VERIFIED	src/memspine/config/schema/read.py:1117; tests/unit/wiring/test_rw_a_read_entry.py::test_flags_off_matches_default_and_no_plan	Default off.
+FP-trust_rendering	VERIFIED	src/memspine/config/schema/read.py:161; tests/unit/wiring/test_rw_c_compose.py::test_flags_default_off	Default off.
+FP-decompose	VERIFIED	src/memspine/config/schema/read.py:1104; tests/unit/wiring/test_r14_decomp.py::test_default_off	Default off.
+FP-index_view	VERIFIED	src/memspine/config/schema/write.py:255; tests/unit/wiring/test_r14_indexview.py::test_relative_dates_resolve_from_the_anchor_not_the_clock	Default off.
+FP-index_view_carry	VERIFIED	src/memspine/config/schema/write.py:269; tests/unit/wiring/test_r14_indexview.py::test_relative_dates_resolve_from_the_anchor_not_the_clock	
+FP-adopted-default	PARTIAL	evals/arms/PICK3-j.json; config/templates/base.yaml	Exists only as an eval arm. No template or preset carries the seven settings; README.md:31 names a file that no longer exists.
+FP-strict-list-column	VERIFIED	evals/r14_rescore.py:14; evals/tests/test_r14_judge.py::test_v3_credits	
+FP-graph-derived_lift	VERIFIED	src/memspine/config/schema/read.py:837; tests/unit/wiring/test_glift_derived_lift.py::test_flag_defaults_off	
+FP-graph-time_guard	VERIFIED	src/memspine/config/schema/read.py:847; tests/unit/wiring/test_gtime_graph_time_guard.py::test_default_is_off_and_keys_validate	
+FP-ladybug-fts-install	VERIFIED	src/memspine/services/graph/ladybug.py:661; tests/unit/services/test_ladybug_fts_install.py::test_fts_installed_on_first_use	
+RT-slot-loop	VERIFIED	no slot_loop or agentic_mode in src; tests/unit/config/test_strict_config_inputs.py::test_standalone_model_rejects_coerced_integer	Removal confirmed.
+RT-read-fact-chain	VERIFIED	no read.fact_chain in config/schema/read.py; tests/unit/config/test_strict_config_inputs.py::test_standalone_model_rejects_coerced_integer	Removal confirmed; write-time fact_projection kept.
+RT-word-vector-leg	VERIFIED	no word_vector in src; tests/unit/config/test_strict_config_inputs.py::test_standalone_model_rejects_coerced_integer	Removal confirmed.
+RT-decider-relevance-gate	VERIFIED	no read.relevance_gate key; tests/unit/config/test_strict_config_inputs.py::test_standalone_model_rejects_coerced_integer	Removal confirmed.
+RT-kuzu	VERIFIED	no kuzu provider in providers/builtin or extras; tests/unit/providers/test_provider_catalog.py::test_catalog_is_derived_from_registered_descriptors	Removal confirmed.
+RT-opensearch-stub	REPLACED	src/memspine/providers/builtin/opensearch.py:88; tests/unit/providers/test_remote_search_providers.py::test_remote_providers_are_lazy_registered_and_category_specific	Replaced by a real adapter (ADR-069).
+RT-RQ7	MISSING	src/memspine/config/schema/read.py:165	Retiring full/compose modes needed a list-mode replacement route first; not done, modes still present.
+RT-RQ8	MISSING	docs/v2/RETIRED.md:29	Single-pool notes block to replace the old read headers was never built; headers still present.
+RT-extras-cleanup	VERIFIED	pyproject.toml optional-dependencies; tests/unit/providers/test_provider_catalog.py::test_catalog_is_derived_from_registered_descriptors	kuzu extra gone; opensearch extra now real.
+RT-temporal-rule-ports	VERIFIED	src/memspine/read/pipeline/legs.py:301; tests/unit/wiring/test_fu_temporal_parity.py::test_absolute_date_same_ids_same_order	
+RT-neighbours-in-replay	VERIFIED	src/memspine/compose/pipeline/windows.py:36; tests/unit/wiring/test_rw_e_time_entity_neighbours.py::test_timeview_true_at_uses_event_time_and_drops_ended	
+BUG-MF-01	VERIFIED	src/memspine/derive/write.py:11; tests/unit/contract/test_layer_contract.py::test_raw_turn_is_l0_and_user_fact_is_l1	
+BUG-MF-02	VERIFIED	src/memspine/derive/pipeline/stages/offline_door.py:37; tests/unit/contract/test_layer_contract.py::test_raw_turn_is_l0_and_user_fact_is_l1	
+BUG-MF-03	VERIFIED	src/memspine/derive/write.py:145; tests/unit/contract/test_layer_contract.py::test_raw_turn_is_l0_and_user_fact_is_l1	
+BUG-MF-04	VERIFIED	src/memspine/derive/write.py:159; tests/unit/contract/test_layer_contract.py::test_raw_turn_is_l0_and_user_fact_is_l1	
+BUG-MF-05	VERIFIED	src/memspine/store/records.py:35; tests/unit/contract/test_layer_contract.py::test_raw_turn_is_l0_and_user_fact_is_l1	
+BUG-MF-06	VERIFIED	src/memspine/read/legs/episode.py:3; tests/unit/wiring/test_r3_05c_episode_leg.py::test_flag_defaults_off	
+BUG-MF-07	VERIFIED	src/memspine/read/legs/graph.py:104; tests/unit/wiring/test_r3_05b_graph_leg.py::test_flag_defaults_off	
+BUG-MF-08	REPLACED	docs/adr/ADR-086	Postgres backfill dropped: fresh current-only schema.
+BUG-MF-09	REPLACED	docs/adr/ADR-086	Legacy NULL-layer rows cannot exist in a current-only store.
+BUG-MF-10	VERIFIED	src/memspine/derive/pipeline/stages/offline_common.py:64; tests/unit/contract/test_layer_contract.py::test_raw_turn_is_l0_and_user_fact_is_l1	
+BUG-NEW-01	VERIFIED	src/memspine/derive/pipeline/stages/offline_common.py:64; tests/unit/contract/test_layer_contract.py::test_raw_turn_is_l0_and_user_fact_is_l1	
+BUG-MF-11	VERIFIED	src/memspine/read/legs/episode.py:3; tests/unit/wiring/test_r3_05c_episode_leg.py::test_flag_defaults_off	
+BUG-MF-12	VERIFIED	src/memspine/read/legs/episode.py:38; tests/unit/wiring/test_r3_05c_episode_leg.py::test_flag_defaults_off	
+BUG-MF-13	VERIFIED	src/memspine/compose/pipeline/sections.py:21; tests/unit/contract/test_profile_card_read.py::test_marker_backed_card_renders_header_with_only_live_support	
+BUG-MF-14	VERIFIED	src/memspine/store/layer_registry.py:39; tests/unit/contract/test_layer_contract.py::test_raw_turn_is_l0_and_user_fact_is_l1	
+BUG-MF-15	VERIFIED	layer asserted after session close; tests/unit/contract/test_layer_inventory.py::test_runtime_inventory_counts_latest_card_without_inventing_record_rows	
+BUG-NEW-02	VERIFIED	src/memspine/derive/write.py:11; tests/unit/contract/test_layer_contract.py::test_raw_turn_is_l0_and_user_fact_is_l1	
+BUG-MF-16	VERIFIED	evals/memspine_evals/memory_type_matrix.py:86; tests/unit/contract/test_layer_inventory.py::test_runtime_inventory_counts_latest_card_without_inventing_record_rows	
+BUG-NEW-03	VERIFIED	src/memspine/derive/write.py:159; tests/unit/contract/test_layer_contract.py::test_raw_turn_is_l0_and_user_fact_is_l1	
+DW-r1-verification-records	VERIFIED	scripts/record_verification_run.py:5; tests/unit/test_verification_ledger.py::test_appends_without_replacing_existing_evidence	
+DW-r1-local-baseline-gate	PROCESS	-	Gate procedure; the full clean run is still open (tracker RM-15, PA-039).
+DW-r1-quarantine-list	VERIFIED	tests/quarantine.txt; pyproject.toml:145; tests/unit/test_quarantine_plugin.py::test_flaky	
+DW-r1-freeze-point	PROCESS	-	Not done: tracker RM-15 and PA-039 are OPEN.
+DW-r2-evals-rewrite	VERIFIED	evals/arms (arms validated against current schema); evals/tests/test_active_configs.py::test_plan_arm_validates	
+DW-r2-semantic-envelope	VERIFIED	src/memspine/schemas/durable/semantic.py:203; tests/unit/schemas/test_durable_models.py::test_every_durable_kind_has_a_frozen_fixture_per_version	
+DW-r2-temporal-outbox	VERIFIED	src/memspine/runtime/temporal_outbox.py:43; tests/unit/runtime/test_temporal_outbox.py::test_activity_fixed_prefix_retries_only_open_holes_inside_cut	Live Temporal not run by me.
+DW-r2-naive-time-civil	REPLACED	docs/adr/ADR-102; tests/unit/test_event_time_zones.py::test_no_naive_timezone_key_and_no_sequence	ADR-102: a naive time is read in the declared zone, else +00:00.
+DW-r3-windows-keyed	VERIFIED	src/memspine/workers/windows/state.py:22; tests/unit/runtime/test_session_keyed_windows.py::test_interleaved_sessions_never_flush_or_close_each_other	
+DW-r3-strict-message	VERIFIED	src/memspine/ingest/message_schema.py:40; tests/unit/ingest/test_message_metadata.py::test_metadata_is_verbatim_and_never_interpreted	
+DW-r3-unresolved	VERIFIED	src/memspine/workers/windows/prepare.py:380; tests/unit/runtime/test_unresolved_annotations.py::test_unresolved_candidates_persist_source_bound_and_unasserted	
+DW-r3-entity-ids	VERIFIED	src/memspine/derive/knowledge/entity_registry.py:45; tests/unit/wiring/test_rm130_entity_identity.py::test_ids_are_opaque_minted_once_and_rebuild_reproduces_ids_and_index	
+DW-r4-auto-link	VERIFIED	src/memspine/memories/associative/entity_index.py:10; tests/unit/memories/associative/test_entity_identity.py::test_unique_name_links_but_stays_provisional	
+DW-r4-hard-budget	VERIFIED	src/memspine/compose/pack.py:302; tests/unit/compose/test_pack_hard_cap.py::test_text_that_fits_is_returned_unchanged	
+DW-r4-packing	VERIFIED	src/memspine/config/schema/read.py:157; tests/unit/compose/test_bundle_manifest.py::test_bundle_turns_key_defaults_to_the_constant	
+DW-r4-minilm-default	VERIFIED	src/memspine/config/templates/base.yaml:51; tests/unit/test_cli_models_fetch.py::test_fetch_template_prints_one_line_per_file	
+DW-r5-models-fetch	VERIFIED	src/memspine/cli.py:438; tests/unit/test_cli_models_fetch.py::test_fetch_template_prints_one_line_per_file	
+DW-r5-timing-host	VERIFIED	scripts/perf_protocol.py:57; tests/unit/test_perf_protocol.py::test_percentile_is_nearest_rank	
+DW-r5-pa053-budgets	PROCESS	-	Measured; budgets never set (tracker PA-053 IN_PROGRESS).
+DW-r5-model-path-parity	VERIFIED	workers/windows, derive/run (model path); tests/unit/wiring/test_ds04_model_annotations.py::test_zero_fact_window_still_annotates_every_source	
+DW-r6-push	PROCESS	-	Standing authorisation.
+DW-r6-release	PROCESS	-	PR, tag and PyPI not done (tracker PA-095, PA-096 OPEN).
+DW-r6-one-write-path	VERIFIED	src/memspine/api/engine/writing.py:46; tests/integration/test_ingest_equivalence.py::test_ingest_messages_matches_current_base_snapshot	
+DW-r6-erasure-gate	VERIFIED	trust/pipeline/erasure.py; tests/unit/wiring/test_adr095_erasure_gate.py::test_records	
+DW-r7-family-domain	VERIFIED	src/memspine/semantics/domains.py:142; tests/unit/wiring/test_rm107_family_domains.py::test_every_generic_domain_is_declared_by_a_builtin_family	
+DW-r7-family-activation	VERIFIED	src/memspine/semantics/packs.py:98; tests/unit/semantics/test_sensitivity_packs_families.py::test_every_label_combination_only_tightens	Proposed pack now empty.
+DW-r7-rm66	PROCESS	-	Closed as not applicable.
+DW-r7-rs05-natural-set	PARTIAL	evals/memspine_evals/natural_annotation_v2.py:41; evals/tests/test_natural_annotation_v2.py::test_schedule_200_balanced_strata_and_numeric_visibility	Annotation protocol code exists; no ~200-message labelled set in evals/labelled. Tracker RS-05 IN_PROGRESS.
+DW-r8-cpu-envelope	PROCESS	-	Script scripts/benchmark_onnx_envelope.py exists; measurement recorded in tracker RM-25/26.
+DW-r8-rs07-span-dedup	MISSING	-	No span-dedup experiment in src, evals or scripts; git log -S finds none. Tracker RS-07 OPEN.
+DW-r8-compose-stack	VERIFIED	infra/local-services.compose.yaml; scripts/local_services.py:26; tests/unit/test_local_services_launcher.py::test_new_state_has_isolated_project_and_ports	
+DW-r8-execution	PROCESS	-	Working method.
+DW-wave-1	REPLACED	-	see DW-r1-*, r5-models-fetch
+DW-wave-2	REPLACED	-	see DW-r2-semantic-envelope, r3-entity-ids
+DW-wave-3	REPLACED	-	see DW-r2-temporal-outbox, r3-*, r6-one-write-path
+DW-wave-4	REPLACED	-	see DW-r4-*, r5-*
+DW-wave-5	REPLACED	-	see DW-r2-evals-rewrite, r6-erasure-gate, r7-*
+DW-wave-5-F1-F12-fixtures	VERIFIED	tests/scenarios/scenario_harness.py:101; tests/scenarios/test_scenario_f01_residence.py::test_f1_residence_history_known_time_replay_and_erasure	One scenario file per F1..F12 exists; assertions of all twelve not read.
+DW-wave-6	REPLACED	-	see DW-r5-pa053-budgets, r7-rs05-natural-set, r8-*
+DW-wave-7	REPLACED	-	see DW-r1-freeze-point, r6-release
+DW-amend-surface-prefix	VERIFIED	src/memspine/memories/associative/entities.py:80; tests/unit/test_engine_p6.py::test_associate_and_related_end_to_end	
+DW-amend-stamp_default_tz-removed	VERIFIED	no stamp_default_tz in src; tests/unit/config/test_strict_config_inputs.py::test_standalone_model_rejects_coerced_integer	
+GAP-M01	VERIFIED	evals/memspine_evals/opbench.py:565; evals/tests/test_m01_m02_measurement.py::test_final_score_replaces_provisional_and_keeps_it_visible	
+GAP-M02	VERIFIED	evals/memspine_evals/evidence.py:53; evals/tests/test_m01_m02_measurement.py::test_final_score_replaces_provisional_and_keeps_it_visible	
+GAP-V01	VERIFIED	evals/memspine_evals/manifest.py:54; evals/tests/test_significance_cluster.py::test_cluster_permutation_exact_all_positive_is_minimal_p	Frozen repeat runs are measurements.
+GAP-V02	VERIFIED	src/memspine/read/pipeline/fusion.py:54; tests/unit/test_v02_leg_floor_log.py::test_floor_drops_are_logged_per_leg_with_score_and_rank	
+GAP-I77	VERIFIED	evals/memspine_evals/judge_conventions.py:928; evals/tests/test_i77_conventions.py::test_v2_credit	
+GAP-A1/A4/I13/I35	VERIFIED	evals/memspine_evals/rejudge.py:36; evals/tests/test_rejudge.py::test_vendor_prompt_renders_question_gold_and_answer	150-row hand-labelled kappa set not found in the tree.
+GAP-I16/A16	PROCESS	-	Two repeat runs per slice; estimator exists (evals/noise_floor.py).
+GAP-I24/I12	PARTIAL	evals/memspine_evals/datasets/beam.py:35; evals/tests/test_i12_date_check.py::test_not_applicable_for_non_single_day_gold	Date check built. No session-level R@k, no general stale-rank or adherence metric in the run summary.
+GAP-A03	VERIFIED	src/memspine/config/schema/read.py:685; tests/unit/test_query_contract.py::test_answer_type_and_cardinality	
+GAP-I4	VERIFIED	read.list_trigger: intent (config/schema/read.py); tests/unit/test_intent_trigger_subject_vote.py::test_intent_fires	
+GAP-I3/A08	VERIFIED	evals/memspine_evals/readers.py:390; evals/tests/test_routed_qa.py::test_routing_decision	
+GAP-I61	VERIFIED	evals/memspine_evals/premise.py:35; evals/tests/test_e03_e04_i61.py::test_loader_preserves_attachment_identity_and_keeps_text_unchanged	
+GAP-I1/I22/C10	VERIFIED	evals/memspine_evals/refusal.py:64; evals/tests/test_i1_retry_flags.py::test_cli_defaults_keep_neutral_and_no_overlap	
+GAP-I23/I25/I10/I8/I28	VERIFIED	src/memspine/config/schema/read.py:223; tests/unit/test_i7_i8_i23_dates_language.py::test_i7_defaults_off	
+GAP-A01	VERIFIED	src/memspine/config/schema/read.py:183; tests/unit/test_perspective.py::test_defaults_off	
+GAP-I40-I46	VERIFIED	src/memspine/config/schema/read.py:651; tests/unit/test_perspective_axes.py::test_i54_kin_resolves_against_the_speaker	
+GAP-I47-I55	VERIFIED	src/memspine/compose/pipeline/sections.py:626; tests/unit/test_perspective_open_items.py::test_i43_hearsay_is_weaker_evidence_about_its_source	
+GAP-I52/I45	VERIFIED	src/memspine/config/schema/read.py:1051; tests/unit/test_governance_labels.py::test_everything_is_off_by_default	
+GAP-A02	PARTIAL	src/memspine/core/event_ledger.py:119; tests/unit/test_event_ledger.py::test_status_aliases_and_unknown	Read-time ledger wired. Write-time event tuples and identity (write.event_ledger) never built.
+GAP-E01	VERIFIED	src/memspine/core/fact_chain.py:75; tests/unit/test_fact_chain.py::test_normalisation_is_exact_not_fuzzy	Write-time projection only; read-time chain retired (RT-read-fact-chain).
+GAP-A07	VERIFIED	src/memspine/core/reference_edges.py:47; tests/unit/test_reference_edges.py::test_antecedent_kind	
+GAP-I5/I7/I21/I19	VERIFIED	src/memspine/config/schema/read.py:214; tests/unit/test_i7_i8_i23_dates_language.py::test_i7_defaults_off	
+GAP-R02	VERIFIED	src/memspine/config/schema/read.py:186; tests/unit/test_pool_protect.py::test_helpers_pick_top_n_per_leg_and_best_rank	
+GAP-R01	VERIFIED	src/memspine/config/schema/read.py:955; tests/unit/test_agentic_read.py::test_defaults_are_off	
+GAP-R03	VERIFIED	src/memspine/compose/bundles.py:260; tests/unit/compose/test_bundle_manifest.py::test_bundle_turns_key_defaults_to_the_constant	
+GAP-rerank-pool/I9	VERIFIED	src/memspine/config/schema/model.py:346; tests/unit/test_rerank_chunkmax.py::test_split_windows_short_text_is_single	
+GAP-P01	REPLACED	src/memspine/config/schema/read.py:1015; tests/unit/test_relevance_gate_calibrated.py::test_probe_set_is_fixed_and_generic	read.relevance_gate replaced by read.gate (ADR-086, RETIRED.md); off by default.
+GAP-I59/I60/I63	VERIFIED	src/memspine/config/schema/read.py:667; tests/unit/test_owner_check.py::test_defaults_off	
+GAP-P02	VERIFIED	src/memspine/config/schema/read.py:696; tests/unit/test_owner_check.py::test_defaults_off	
+GAP-I33	VERIFIED	src/memspine/config/schema/read.py:334; tests/unit/test_assembly_window_dedupe.py::test_new_keys_default_to_todays_behaviour	
+GAP-I11	VERIFIED	src/memspine/config/schema/read.py:943; tests/unit/test_list_mode_round2.py::test_wide_trigger_fires	Rule gate only; the decider-task variant was closed as not adopted.
+GAP-E02	REPLACED	docs/v2/RETIRED.md:17	Slot loop retired after net -3.
+GAP-E03	VERIFIED	src/memspine/config/schema/read.py:1071; tests/unit/test_external_wikipedia.py::test_search_then_summary_with_citations_and_user_agent	
+GAP-E04	VERIFIED	src/memspine/ingest/assets.py:1; tests/unit/test_assets.py::test_parse_attachments_keeps_identity_and_skips_garbage	
+GAP-I68	MISSING	-	agent_gated read mode never built: git log -S finds nothing in src; no drop decision found.
+GAP-E06	VERIFIED	evals/memspine_evals/slot_verify.py:68; evals/tests/test_slot_verify.py::test_wrong_type_is_caught_and_repaired_with_cost_in_meta	
+GAP-E05	VERIFIED	evals/memspine_evals/milestones.py:103; evals/tests/test_e05_milestones.py::test_how_long_did_it_take_start_and_end_of_one_event	
+GAP-A05	VERIFIED	evals/memspine_evals/duration_solve.py:212; evals/tests/test_i76_i79_duration_and_prompts.py::test_months_between_two_named_events	
+GAP-A04	VERIFIED	evals/memspine_evals/evidence_table.py:87; evals/tests/test_a04_evidence_table.py::test_numbered_lines_and_gate	
+GAP-A06	VERIFIED	evals/memspine_evals/count_verify.py:120; evals/tests/test_i56_i57_i58_post_steps.py::test_prompts_format	
+GAP-G01	VERIFIED	evals/memspine_evals/defect_diagnosis.py:151; evals/tests/test_g01_diagnosed_retry.py::test_unsupported_claims_names_only_phrases_the_context_lacks	
+GAP-P03	VERIFIED	evals/memspine_evals/assertion_check.py:127; evals/tests/test_p03_assertion_check.py::test_detects_past_recall_and_habit_claims	
+GAP-C1-C10	PROCESS	-	Prompt-only screens, closed.
+GAP-C11	PROCESS	-	Larger reader blocked by VRAM; options only.
+GAP-I65	VERIFIED	src/memspine/api/tools.py:8; tests/unit/api/test_agent_tools.py::test_five_tools_with_closed_schemas	
+GAP-I66	VERIFIED	src/memspine/api/mcp.py:47; tests/unit/api/test_mcp_server.py::test_stdio_roundtrip_initialize_list_write_search	
+GAP-I69	VERIFIED	src/memspine/services/llm/structured.py:9; tests/unit/services/llm/test_structured_retry.py::test_counts_clean_repaired_and_failed	
+GAP-I70	PROCESS	-	On hold by owner; no framework adapters exist.
+GAP-I71	PROCESS	-	On hold by owner; no write.mode key. Durable background derivation came later (ADR-091).
+GAP-I72	VERIFIED	parent-liveness recheck; tests/unit/test_forget_miner_race.py::test_forget_during_mining_leaves_no_derived_fact	
+GAP-I73	VERIFIED	src/memspine/api/engine/lifecycle.py:916; tests/unit/test_write_timers.py::test_off_by_default	
+GAP-I38	PARTIAL	src/memspine/clients/weights/opendecider.py:109; tests/unit/services/decider/test_decider_cpu_knobs.py::test_knob_defaults_are_the_evaluated_configuration	Decider threads/dtype/backend done and tested. Planned pytest -n cap absent.
+GAP-I80	VERIFIED	evals/memspine_evals/readers.py:137; evals/tests/test_answer_prompt_leakage.py::test_answer_prompt_reads_only_context_question_and_date	
+GAP-I81	VERIFIED	evals/memspine_evals/spinetune.py:107; evals/tests/test_spinetune.py::test_split_is_deterministic_and_disjoint	
+GAP-I82	VERIFIED	evals/gliner2_planner_eval.py:66; evals/tests/test_gliner2_planner_eval.py::test_label_rules	
+GAP-I83	VERIFIED	evals/sweep_wrapper_threshold.py:66; evals/tests/test_sweep_wrapper_threshold.py::test_decision_rule_picks_lowest_threshold_with_minimal_pass_through	
+GAP-E1-E4	VERIFIED	evals/bench_http.py:35; evals/tests/test_e1_e3_tooling.py::test_measure_counts_successes_and_failures	
+GAP-D1-D7/F1-F5/G1-G4/H1-H8	PROCESS	-	Appendix items the plan itself closed; not re-audited one by one.
+GAP-A2-A15/B1-B16/R2-*/J1-J18	PROCESS	-	Appendix items the plan itself closed; not re-audited one by one.
+GAP-wave-0	PROCESS	-	Ordering of rows above plus GPU runs.
+GAP-wave-1	PROCESS	-	Ordering of rows above plus GPU runs.
+GAP-wave-2	PROCESS	-	Ordering of rows above plus GPU runs.
+GAP-wave-3	PROCESS	-	Ordering of rows above plus GPU runs.
+GAP-wave-4	PROCESS	-	Blind confirmation runs; results not opened.
+GAP-protocol-section-3	PROCESS	-	Evaluation rules, not code.
+GAP-reader-options-6.4	PROCESS	-	Options, not commitments.
+GAP-G-W4	PARTIAL	src/memspine/schemas/durable/semantic.py:233; tests/unit/wiring/test_w2_10_integration.py::test_flag_off_by_default	change_hint feeds the ladder and known entity names are shown. Top-10 live facts are not put in the extraction prompt.
+GAP-G-W26	MISSING	prompts/defaults/window_extract.yaml sections: facts, edges, episode	No window summary section attached to each fact; the optional episode section is a separate record.
+GAP-G-W27	VERIFIED	src/memspine/runtime/outbox.py:315; tests/unit/runtime/test_outbox_windows.py::test_the_flag_is_off_by_default	
+GAP-G-W36	PARTIAL	src/memspine/schemas/steps/insert.py:138; tests/unit/wiring/test_w2_06b_prompt.py::test_defaults_are_off	Turns are cited by line number, but AliasMap fields exist only in schemas; no code fills them.
+GAP-G-W31	MISSING	-	Transcript compression before call 1 not built; plan put it in wave D ("later").
+GAP-G-CALL2	REPLACED	-	see PLAN-O4-02
+GAP-G-W30	REPLACED	-	see PLAN-O4-07
+GAP-G-W1	REPLACED	-	see PLAN-R3-05c
+GAP-G-W29	REPLACED	-	see PLAN-O4-04, O4-05
+GAP-G-W38	REPLACED	-	see PLAN-O4-01a
+GAP-G-W39	REPLACED	-	see PLAN-O4-08
+GAP-G-W40	VERIFIED	src/memspine/services/storage/projector.py:221; tests/unit/test_reinforcement_on_read.py::test_retrieval_bumps_utility_and_clamps	Reinforcement on read and corroboration count exist; separate ranking boost from repeats not found.
+GAP-G-W25	REPLACED	-	see PLAN-R3-09b (block shares not wired)
+GAP-G-W28	VERIFIED	src/memspine/config/schema/model.py:340; tests/unit/test_rerank_blend_context.py::test_keys_are_off_by_default	
+GAP-G-W33	VERIFIED	src/memspine/config/schema/read.py:83; tests/unit/test_temporal_relative_leg.py::test_temporal_relative_defaults_off	
+GAP-G-W6	REPLACED	-	see PLAN-R3-05a
+GAP-G-W8	REPLACED	-	see PLAN-R3-08, R3-06
+GAP-G-W41	REPLACED	-	see PLAN-R3-01
+GAP-G-W45	PARTIAL	src/memspine/prompts/base.py:104; tests/unit/wiring/test_w2_07_prompt_layout.py::test_no_few_shot_examples_remain_in_base	Stable prefix done. Cache hints for hosted providers absent.
+GAP-G-W13	REPLACED	-	see PLAN-W2-12
+GAP-G-W46	VERIFIED	src/memspine/ingest/intake.py:346; tests/unit/wiring/test_w2_01_intake.py::test_reingest_edit_retires_and_repoints_through_lineage	
+GAP-G-W47	MISSING	-	Implicit feedback not built; plan says "not now". Only explicit feedback exists.
+GAP-G-W48	REPLACED	-	see PLAN-O4-11
+GAP-G-P1	VERIFIED	src/memspine/prompts/defaults/window_extract.yaml:39; tests/unit/wiring/test_w2_07_prompt_layout.py::test_no_few_shot_examples_remain_in_base	
+GAP-G-P2	REPLACED	-	see PLAN-W2-06a (envelope modality, provenance class)
+GAP-G-P3	MISSING	prompts/defaults/window_extract.yaml:39-55	No length bound per fact in prompt or validator; only episode text is bounded.
+GAP-G-P4	REPLACED	-	see PLAN-W2-06a
+GAP-G-P5	REPLACED	-	see PLAN-P0-09
+GAP-G-P6	VERIFIED	src/memspine/prompts/defaults/window_extract.yaml:35; tests/unit/wiring/test_w2_14_temporal.py::test_last_tuesday_resolves_against_the_turn_source_at	
+GAP-G-P7	MISSING	src/memspine/store/records.py:10	No importance label asked for at write time; plan put it in wave D ("later").
+GAP-G-W49	REPLACED	-	see PLAN-W2-06c
+GAP-G-W50	REPLACED	-	see PLAN-F-01
+GAP-G-E1	REPLACED	-	see PLAN-P0-01, P0-03
+GAP-BD-1	VERIFIED	read decider optional (model.decider.read unset); tests/unit/services/decider/test_decision.py::test_parse_choice_shapes	Design exclusion kept.
+GAP-BD-2	VERIFIED	src/memspine/memories/procedural/lessons.py:73; tests/unit/memories/procedural/test_lessons.py::test_failure_lesson_has_fixed_fields	Design exclusion kept: fixed-field lessons.
+GAP-BD-3	NOT_WIRED	src/memspine/store/export_view.py:17	Optional export view exists; no Engine, CLI or test uses it.
+GAP-BD-4	VERIFIED	src/memspine/core/policies/conflict.py:53; tests/unit/memories/semantic/test_interval_order.py::test_out_of_order_arrival_ends_in_the_correct_state	Design exclusion kept: history retained.
+GAP-BD-5	PROCESS	-	Policy: local extraction only.
+GAP-BD-6	PROCESS	-	Policy statement; anticipation cues exist separately (test_anticipate.py).
+GAP-BD-7	PROCESS	-	KV-cache memory excluded by design.
+GAP-BD-8	VERIFIED	src/memspine/ingest/asset_describer.py:107; tests/unit/wiring/test_w2_11_asset_describer.py::test_flag_off_is_unchanged	Off by default.
+V02-DEC-1	REPLACED	-	see V02-A0
+V02-DEC-2	PROCESS	-	Decision not to add a prompt library.
+V02-DEC-3	REPLACED	-	see V02-A2
+V02-DEC-4	REPLACED	docs/adr/ADR-071	DBOS removed; Temporal is the durable runner.
+V02-DEC-5	REPLACED	docs/adr/ADR-086	Leiden replaced by built-in label propagation.
+V02-A0	VERIFIED	src/memspine/services/cache/cashews.py:25; tests/unit/services/cache/test_cashews_cache.py::test_round_trip_and_delete	
+V02-A1	REPLACED	docs/adr/ADR-085	litellm reranker removed, so the validator bug is moot.
+V02-A2	VERIFIED	src/memspine/providers/rerank.py:73; tests/unit/services/rerank/test_factory.py::test_rerank_modes_is_off_plus_registry	litellm entry gone (ADR-085).
+V02-A3	VERIFIED	src/memspine/config/schema/read.py:66; tests/unit/test_engine_hybrid.py::test_hybrid_off_builds_no_lexical_store_or_projector	
+V02-A4	REPLACED	docs/adr/ADR-071; tests/combinations/test_template_boots.py::test_all_shipped_templates_are_in_the_matrix	Server templates use Temporal, not DBOS.
+V02-A5	VERIFIED	src/memspine/services/storage/projector.py:221; tests/unit/test_reinforcement_on_read.py::test_retrieval_bumps_utility_and_clamps	
+V02-A6	REPLACED	docs/adr/ADR-086	Leiden knobs removed with Leiden; compression settings kept.
+V02-B1	VERIFIED	src/memspine/prompts/env.py:4; tests/unit/prompts/test_partials.py::test_prompts_including_partials_carry_a_version_suffix	
+V02-B2	VERIFIED	src/memspine/prompts/registry.py:193; tests/unit/prompts/test_selection.py::test_base_wins_when_no_scenario_is_requested	
+V02-B3	VERIFIED	src/memspine/prompts/defaults/extract.yaml:5; tests/unit/prompts/test_prompts.py::test_shipped_pack_covers_every_role	
+V02-B4	VERIFIED	tests/unit/prompts/goldens; tests/unit/prompts/test_harness.py::test_render_matches_golden	
+V02-C1	VERIFIED	src/memspine/derive/pipeline/builders.py:415; tests/unit/workers/test_extract_graph.py::test_disabled_without_extract_edges_callable	
+V02-C2	VERIFIED	src/memspine/derive/pipeline/stages/knowledge/extract_graph.py:87; tests/unit/workers/test_extract_graph.py::test_disabled_without_extract_edges_callable	
+V02-C3	VERIFIED	src/memspine/memories/semantic/write_pipeline.py:78; tests/unit/memories/semantic/test_write_pipeline.py::test_single_mode_writes_only_the_primary_record	
+V02-C4	REPLACED	src/memspine/api/engine/writing.py:367; tests/unit/test_engine_write_messages.py::test_ingest_messages_makes_one_episodic_record_per_turn	write_messages replaced by ingest_messages (ADR-090); write_episode kept.
+V02-D1	VERIFIED	src/memspine/workers/scheduler.py:39; tests/unit/test_engine_scheduler.py::test_scheduler_off_by_default	
+V02-D2	VERIFIED	src/memspine/store/records.py:250; tests/unit/test_engine_group_tags.py::test_write_persists_group_id_and_tags	
+V02-E1	VERIFIED	src/memspine/memories/associative/store.py:47; tests/unit/memories/associative/test_related_strategies.py::test_ppr_is_the_default_strategy	Port method walk_neighbors itself is no longer called; bfs uses its own walk.
+V02-F1	VERIFIED	src/memspine/compose/compression.py:124; tests/unit/core/policies/test_compression_assembly.py::test_assembly_stage_is_off_by_default	
+V02-F2	VERIFIED	src/memspine/compose/compression.py:135; tests/unit/core/policies/test_compression_assembly.py::test_assembly_stage_is_off_by_default	
+V02-F3	VERIFIED	src/memspine/compose/compression.py:104; tests/unit/core/policies/test_compression_assembly.py::test_assembly_stage_is_off_by_default	
+V02-F4	VERIFIED	src/memspine/compose/compression.py:347; tests/unit/core/policies/test_compression_assembly.py::test_assembly_stage_is_off_by_default	
+V03-DEC-1	REPLACED	src/memspine/api/engine/reading.py:285; tests/unit/test_engine_read_modes.py::test_full_mode_when_it_fits_is_chronological	read() exists; add() became ingest_messages (ADR-090).
+V03-DEC-2	PROCESS	-	Choice of reference architecture.
+V03-DEC-3	VERIFIED	src/memspine/api/engine/reading.py:285; tests/unit/test_engine_read_modes.py::test_full_mode_when_it_fits_is_chronological	
+V03-DEC-4	REPLACED	src/memspine/ingest/message_schema.py:45; tests/unit/ingest/test_message_identity.py::test_assigns_ids_and_one_session_with_new_conversation_per_root	Conversation, session, message and reply ids (ADR-090).
+V03-DEC-4b	MISSING	src/memspine/api/engine/reading.py:71	group_id to thread_id rename never done; thread_id never existed in src history; no decision found.
+V03-DEC-5	PARTIAL	src/memspine/config/schema/write.py:238; tests/unit/wiring/test_w2_03_roles.py::test_flag_is_off_by_default	Role-aware derivation exists, opt-in. producer_role/produced_for fields and system-to-persona routing absent.
+V03-DEC-6	REPLACED	docs/adr/ADR-032; tests/unit/config/test_assistant_template.py::test_assistant_template_settings	"agent" profile became the assistant template.
+V03-DEC-7	VERIFIED	src/memspine/api/engine/writing.py:185; tests/unit/test_reply_links.py::test_write_reply_to_tags_the_reply_and_refuses_unknown_targets	Linked by reply/conversation id.
+V03-DEC-8	MISSING	src/memspine/api/engine/background.py:65	Single write and read verb never done: reflect, write, ingest_*, search, assemble all still public.
+V03-DEC-9	VERIFIED	src/memspine/config/schema/firewall.py:12; tests/unit/core/test_firewall_signals.py::test_signal_defaults_reproduce_the_old_firewall	
+V03-DEC-10	MISSING	-	Firewall still runs inline before the write; PENDING_FIREWALL never existed in src history.
+V03-DEC-11	VERIFIED	src/memspine/config/schema/firewall.py:67; tests/unit/wiring/test_tw_a_trust.py::test_flags_default_off	Opt-in.
+V03-DEC-12	PARTIAL	src/memspine/core/policies/trust.py:29	Both roles exist but have the same trust (0.9) and are treated alike.
+V03-DEC-13	REPLACED	docs/adr/ADR-081	kuzu dropped; graph "auto" picks LadybugDB or sql_adjacency, which was kept.
+V03-DEC-14	REPLACED	docs/adr/ADR-071	DBOS replaced by Temporal; taskiq kept.
+V03-DEC-15	MISSING	-	"Chronicle" rename never done; no occurrence in src. Naming only.
+V03-DEC-16	REPLACED	-	see V03-DEC-18 (superseded inside the plan)
+V03-DEC-17	PARTIAL	src/memspine/compose/pack.py:135; tests/unit/compose/test_bundle_manifest.py::test_bundle_turns_key_defaults_to_the_constant	Context-only read done. Missing: synthesize=True, [i:record_id] citation handles, typed per-type envelopes; trust shown only via trust_rendering.
+V03-DEC-18	PARTIAL	src/memspine/memories/associative/store.py:558; tests/unit/memories/associative/test_rel_walk.py::test_walk_follows_only_the_rels_in_their_direction	Assertion nodes, causal walk, symmetric/inverse predicate flags exist. Missing: four edge categories steering PPR, epistemic axis.
+V03-DEC-19	PARTIAL	src/memspine/derive/wisdom/profile.py:115; tests/unit/lib/test_lib_39_profile.py::test_add_creates_cited_entry	Profile card built. Confidence ladder (pref_class), strength, situational and expiry fields absent.
+V03-DEC-20a-node-model-lock	PARTIAL	src/memspine/derive/knowledge/edges.py:137; tests/unit/lib/test_lib_35_edges.py::test_three_role_fact_has_one_assertion_node_and_three_role_edges	Entity and assertion nodes projected. Episode, Reflection and Profile graph nodes absent.
+V03-DEC-20b-node-reconciliation	REPLACED	-	see V03-DEC-20a
+V03-DEC-21a-per-type-processing	PARTIAL	src/memspine/derive/decay.py:103; tests/unit/wiring/test_ow_d_decay.py::test_disabled_decay_skips	Units precomputed, read fused. Category decay multiplier for graph weight and typed envelopes absent.
+V03-DEC-21b-scope-boundary	PROCESS	-	Scope exclusion; no code promised.
+V03-FORK-A4	REPLACED	docs/adr/ADR-090, ADR-091	Raw first, derivation in durable background jobs.
+V03-FORK-A6	VERIFIED	src/memspine/core/policies/conflict.py:216; tests/unit/memories/semantic/test_store.py::test_plain_add_annotates_sketches	
+V03-FORK-R8	REPLACED	docs/adr/ADR-093	MiniLM reranker on by default.
+V03-FORK-SURFACE	VERIFIED	src/memspine/api/handle.py:31; tests/unit/api/test_handle.py::test_scope_binds_namespace_and_context	Specialised verbs stayed distinct, as leaned.
+V03-FORK-GRAPH	REPLACED	-	see V03-DEC-13
+V03-FORK-META	REPLACED	src/memspine/ingest/message_schema.py:40; tests/unit/ingest/test_message_metadata.py::test_metadata_is_verbatim_and_never_interpreted	metadata bag (ADR-090); tags and group_id kept.
+V03-lower-query_rewrite	VERIFIED	src/memspine/read/pipeline/request.py:262; tests/unit/test_compose_rewrites.py::test_rewrites_become_extra_probes	
+V03-lower-graph-leg-fusion	REPLACED	-	see PLAN-R3-05b
+V03-lower-buffer-then-flush	VERIFIED	src/memspine/workers/windows/state.py:47; tests/unit/test_window_write.py::test_records_without_conversation_metadata_keep_session_windowing	
+V03-B1	REPLACED	-	see V03-DEC-4b
+V03-B2	REPLACED	-	see V03-DEC-1
+V03-B3	REPLACED	-	see V03-DEC-5
+V03-B4	REPLACED	-	see V03-DEC-6
+V03-B5	REPLACED	-	see V03-FORK-*
+V03-B6	REPLACED	-	see V03-DEC-21a
+V03-B7-reflect-invalidate_edge	VERIFIED	src/memspine/derive/pipeline/stages/wisdom/reflect.py:12; tests/unit/test_reflect_profile.py::test_insights_are_stored_once_with_evidence	
+V03-B8	REPLACED	-	see V03-DEC-20a
+V03T-semantic	REPLACED	-	see PLAN-W2-06a..W2-10
+V03T-episodic	VERIFIED	memories/episodic; tests/unit/memories/episodic/test_sessions_timeops.py::test_detect_sessions_splits_on_silence_gaps	
+V03T-working	VERIFIED	src/memspine/memories/working/manager.py:15; tests/unit/memories/working/test_working.py::test_select_page_out_evicts_oldest_beyond_capacity	
+V03T-resource	VERIFIED	src/memspine/memories/resource/store.py:63; tests/unit/memories/resource/test_extraction.py::test_plain_text_reads_without_the_ingest_extra	
+V03T-resource-typed-document-chunk	MISSING	-	No typed Document/Chunk hierarchy; chunks are flat records. Listed as optional/deferred.
+V03T-procedural	VERIFIED	memories/procedural; tests/unit/memories/procedural/test_skills.py::test_skills_enter_at_draft_and_plans_at_staged	
+V03T-procedural-skill-mining	MISSING	-	Background skill mining never built (git log -S finds nothing). Listed as optional/deferred.
+V03T-reflective	REPLACED	-	see V03-B7
+V03T-associative	REPLACED	-	see PLAN-F-02c, V03-DEC-18
+V03T-associative-invalidate_edge	REPLACED	-	see V03-B7
+V03T-prospective	VERIFIED	memories/prospective; tests/unit/memories/prospective/test_watches.py::test_due_watch_rides_valid_from	
+V03T-shared	VERIFIED	memories/shared; tests/unit/memories/shared/test_grants.py::test_grant_record_shape_and_parse_round_trip	
+V03T-preference-overlay	REPLACED	-	see V03-DEC-19
+V03T-working-KV-activation	REPLACED	-	see GAP-BD-7 (excluded by design)
+V03T-section-5-spec	REPLACED	-	see V03-DEC-21a

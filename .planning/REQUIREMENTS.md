@@ -1,163 +1,175 @@
-# Requirements: memspine
+# Requirements: memspine v0.4 Core Memory
 
-**Defined:** 2026-07-10
-**Core Value:** Every store (vector / graph / cache / SQL storage / LLM / embedding / secrets) is
-pluggable behind a capability port — a developer swaps backends by config alone, zero code change,
-with `profile="simple"` byte-identical.
+**Defined:** 2026-12-26
+**Core Value:** An agent remembers what is true now, knows what was true before, and forgets what it is told to forget: on the user's own machine, with every store and model replaceable by configuration.
 
-> **Provenance:** DOC/ADR-derived (the ingest set contained no PRD or SPEC). Requirements are
-> extracted from the authoritative blueprint (`docs/memspine-structure-plan.md` §5 phase plan +
-> Part B enhancement program) and the ADR-021…025 ports-completion effort. Acceptance baseline for
-> every capability is the C6 combination matrix (§6): clean startup, one write→read round-trip per
-> enabled memory type, clean shutdown, `describe()` schema, `config validate` golden tests, runner
-> tests (dbos crash-resume, inline flush-on-exit, dead-letter). Treat these as capability
-> requirements, not formal PRD acceptance contracts.
+Task status lives only in [docs/PROVIDER_TODO.md](../docs/PROVIDER_TODO.md); the boxes here are ticked when a phase is verified.
+Finished v0.1 requirements: [archive](archive/before-v0.4/REQUIREMENTS.md), checked again in [audit](audit-2026-12-26/README.md).
 
 ## v1 Requirements
 
-### Core Substrate (CORE)
+### Base
 
-- [x] **CORE-01**: Append-only `memory_events` log is the sole source of truth; vector/graph/FTS/cache are rebuildable projectors that `Engine.rebuild()` reconstructs
-- [x] **CORE-02**: Event-log retention is configurable (full/rolling/ephemeral) with optional zstd payload compression; pruning never passes projector high-water marks and degrades via audit taint on loss
-- [x] **CORE-03**: Config resolves deterministically (schema defaults → template `extends:` → user YAML → env → kwargs) with per-key source tracking and `extends` cycle rejection
-- [x] **CORE-04**: A missing capability raises `MissingServiceError` naming the extra to install (unless `strict_services: false`)
-- [x] **CORE-05**: P0 DDL carries firewall (trust/quarantined/instruction_flag), provenance/lifecycle (status/version/history/evolve_to/source), and xxhash/fastuuid/orjson fingerprint/id/payload fields
+- [ ] **BASE-01**: The small local model decides unclear home and job changes in the default template; it downloads by itself on first use, from pinned and checksum-verified files (RM-166)
+- [ ] **BASE-02**: A new user can copy the README quickstart and the guide examples and they run (RM-215)
+- [ ] **BASE-03**: Every accepted setting does something: unused ones are connected or rejected with a clear message (`namespaces.<ns>.policies`, `read.graph_leg_k`, usage limits, unused cache keys and helpers) (RM-216)
+- [ ] **BASE-04**: The full check covers the integration folder, the stale storage contract test passes, formatting is clean and every skipped test has a current reason (RM-217)
+- [ ] **BASE-05**: No crowded module mixes several jobs, and the import rules hold without an exception (RM-212)
 
-### Memory Types (MEM)
+### Privacy and Forgetting
 
-- [x] **MEM-01**: Working-memory write→read round-trip through the real write pipeline
-- [x] **MEM-02**: Semantic memory with two-stage dedup (MinHash-LSH → cosine confirm) and optional gliner2 entity resolution
-- [x] **MEM-03**: Episodic memory with a consolidate→decay→compress lifecycle
-- [x] **MEM-04**: Resource memory with multi-format ingest (markitdown + chonkie; docx/pdf/pptx smoke)
-- [x] **MEM-05**: Procedural (skill/plan) memory advancing a staged→active lifecycle ladder via RESOLVING
-- [x] **MEM-06**: Reflective memory that carries caller trust
-- [x] **MEM-07**: Associative memory — LINK events project to graph edges with an enforced link budget (ConflictError) and weight-0 tombstone pruning
-- [x] **MEM-08**: Prospective memory — watches fire over existing event-log columns (no new EventKind/DDL)
-- [x] **MEM-09**: Shared memory — cross-namespace grants with trust capping
+- [ ] **PRIV-01**: A request to forget something never counts as support for it; the matching memories are found and offered or removed (RM-187)
+- [ ] **PRIV-02**: Erasing a person removes their own messages as well as the facts about them, in every store (RM-187)
+- [ ] **PRIV-03**: Passwords, keys and card numbers are not kept or shown as plain text by default (RM-177)
+- [ ] **PRIV-04**: Text that tries to give memspine orders is isolated and never becomes a fact or an instruction (RM-177)
+- [ ] **PRIV-05**: Two users who share a memory space do not see each other's private messages (RM-204)
+- [ ] **PRIV-06**: A user can view, correct or remove a memory, and a corrected fact still takes part in later changes (RM-210)
 
-### Retrieval & Assembly (RET)
+### Changing Facts
 
-- [x] **RET-01**: Cache-friendly stability-sorted context assembly (persona → skills/rules → semantic facts → [cache boundary] → episodic/working/query) with `cached_tokens` metrics
-- [x] **RET-02**: Embedding and extraction/judge caches keyed by embedder-id + prompt-version
-- [x] **RET-03**: Opt-in hybrid retrieval fusing a BM25 lexical leg with the vector leg via RRF (default off; v0.2 flip intended)
-- [x] **RET-04**: Opt-in rerank + MMR retrieval-quality stages (default off)
-- [x] **RET-05**: Two-stage quantized-prefilter/float-rescore vector search with Matryoshka truncation; default OFF (simple profile byte-identical)
+- [ ] **CHG-01**: A claim is stored once; memory types, layers and tags are labels on it (RM-213)
+- [ ] **CHG-02**: One method decides every kind of fact change: words, then dates, then the small local model, else keep both and flag (RM-166)
+- [ ] **CHG-03**: A new value replaces the old one for every single-valued kind of fact, in many wordings; the old value stays as history (RM-167)
+- [ ] **CHG-04**: A correction ('Actually X', 'Correction: X') closes the wrong value (RM-168)
+- [ ] **CHG-05**: A fact can end without a new value ('I no longer live in X', 'I quit my job', 'I no longer like X') (RM-169)
+- [ ] **CHG-06**: Late, repeated and edited messages lead to the same result as messages in order (RM-175)
+- [ ] **CHG-07**: Two statements that conflict are both kept and flagged, for every kind of fact and between speakers (RM-199)
+- [ ] **CHG-08**: The step that reads a new message is shown the related facts already known (RM-166)
 
-### Governance & Firewall (GOV)
+### What Counts as a Fact
 
-- [x] **GOV-01**: Memory Firewall trust scoring at write (retrieved/external content capped low) with a quarantine tier excluded from consolidation/promotion until corroborated
-- [x] **GOV-02**: Write-path anomaly detection (embedding-outlier + MINJA heuristics) and instruction-shaped-content flagging
-- [x] **GOV-03**: M7 hard erasure — `forget` + `verify_forget` + blast-radius audit taint
+- [ ] **FACT-01**: Plans, wishes, guesses and jokes are not stored as facts (RM-170)
+- [ ] **FACT-02**: A fact is stored about the right person: the speaker, a relative, a group or 'we' (RM-171)
+- [ ] **FACT-03**: Two people with one name stay apart; nicknames of one person are joined (RM-172)
+- [ ] **FACT-04**: The same fact said in other words is stored once (RM-173)
+- [ ] **FACT-05**: 'Yes, exactly' turns what the assistant said into the user's fact; without agreement it does not (RM-176)
+- [ ] **FACT-06**: Small talk is not kept as a fact, and sensitive facts are labelled (RM-178)
+- [ ] **FACT-07**: One-off events, habits and lasting preferences are told apart (RM-179)
+- [ ] **FACT-08**: 'They', 'it' and 'there' point to the right person, thing or place, across messages (RM-209)
+- [ ] **FACT-09**: Fact types that are defined in the vocabulary are really picked up from messages, or removed from it (RM-216)
 
-### Learning Dynamics (LRN)
+### Time
 
-- [x] **LRN-01**: Background pipelines are runner-agnostic idempotent step functions decorated by inline/DBOS/taskiq runners (no runner imports inside pipeline code)
-- [x] **LRN-02**: A sleep cycle runs consolidate→decay→compress with a reserved fourth (E7) sleep-compute hook (no-op default)
-- [x] **LRN-03**: The durable runner survives crash-resume and routes failures to a dead-letter path
+- [ ] **TIME-01**: Every fact and event keeps when it happened and when it was said, including visits and trips (RM-174)
+- [ ] **TIME-02**: Order of events and the time between them are answered correctly (RM-191)
+- [ ] **TIME-03**: A question about an earlier date gets what was true then, without the caller passing a date (RM-202)
 
-### Prompts (PRM)
+### Finding the Answer
 
-- [x] **PRM-01**: Every internal LLM call resolves a named, versioned prompt from a YAML pack via the registry, with config-layered overrides and pydantic output-model pairing
+- [ ] **ANS-01**: The kind of question (one fact, list, time, several steps) is recognised (RM-182)
+- [ ] **ANS-02**: Only memories that help are returned, and memspine knows when there is not enough (RM-183)
+- [ ] **ANS-03**: When the answer is not in memory, the result says so clearly (RM-184)
+- [ ] **ANS-04**: Facts from several sessions are joined to answer one question (RM-189)
+- [ ] **ANS-05**: Lists and counts are complete, or marked as incomplete (RM-190)
+- [ ] **ANS-06**: Conclusions that follow from memory but were never said can be reached and are marked as concluded (RM-192)
+- [ ] **ANS-07**: The default search settings are chosen by measurement on development data, and the docs name the real default (RM-219)
 
-### Composable Stores / Ports (PORT) — headline metric
+### Release
 
-- [x] **PORT-01**: LanceDB is the sole core vector store; no SQLite brute-force fallback; E4 rescore is LanceDB-native
-- [x] **PORT-02**: The KV cache backend is swappable (memory/LMDB/Redis/Valkey) by config, shared across embedding and extractor caches
-- [x] **PORT-03**: The secrets resolver is swappable (env/chained/AWS Secrets Manager), selected by env during bootstrap
-- [x] **PORT-04**: LLM/embedding/rerank run through one litellm gateway so local↔cloud providers swap by config
-- [x] **PORT-05**: The lexical provider swaps (SQLite FTS5 ↔ Tantivy) with identical round-trip behavior
-- [x] **PORT-06**: A dialect-neutral `SqlStorage` base runs the event log + read model identically on SQLite↔Postgres by config alone
-
-### Protocols & Infra (API)
-
-- [x] **API-01**: A no-authn REST protocol exposes the Engine, with the `/write` path treated as an untrusted external channel
-- [x] **API-02**: A taskiq brokered runner provides per-scope queues with priority labels
-
-### Release Hardening (REL) — open
-
-- [ ] **REL-01**: USAGE.md / FEATURES.md / README document the shipped Engine/CLI/REST surface, verified against the code
-- [ ] **REL-02**: Live-backend contract tests pass against a real Postgres (plus swappable cache/secrets/LLM round-trips), not just SQLite/in-memory
-- [ ] **REL-03**: Alembic migration history is squashed to a clean v0.1 baseline
+- [ ] **REL-04**: The same tests pass on live Postgres, MongoDB, Neo4j, Redis and Temporal (RM-49, RM-152, RM-165)
+- [ ] **REL-05**: One full recorded run on a clean commit has no failures (RM-15)
+- [ ] **REL-06**: Speed and memory use are measured on the defaults and the owner approves the limits (PA-053)
+- [ ] **REL-07**: Benchmarks are measured once with the final code, on local models, without tuning on held-out questions (RM-219)
 
 ## v2 Requirements
 
-Deferred to a future release. Tracked, not in the current roadmap.
+Milestone v0.5, planned after v0.4.
 
-### Security / Access (SEC)
+### Using memory well
 
-- **SEC-01**: REST authentication + authorization (v0.1 ships no-authn by design — ADR-018)
-- **SEC-02**: Certified-defense integration for the Memory Firewall (research-grade hook reserved)
+- RM-193 preferences in advice (with strength and end date)
+- RM-194 standing instructions
+- RM-195 stay relevant
+- RM-196 do not agree with false claims about the past
+- RM-197 do not repeat a topic
+- RM-198 what the assistant said earlier
 
-### Protocols (PROTO)
+### Memory over time
 
-- **PROTO-01**: WS / gRPC / MCP protocol adapters (seats reserved in `protocols/`)
+- RM-180 session summary
+- RM-181 update derived memory when facts change (redo only affected facts)
+- RM-185 context budget (works today)
+- RM-186 fading (works today)
+- RM-200 long summary
+- RM-201 long or noisy history
 
-### Scope Expansion (EXP)
+### Wider coverage
 
-- **EXP-01**: Per-namespace memory-type enablement (config key reserved)
-- **EXP-02**: Third-party memory plugins (interfaces provisional)
-- **EXP-03**: Additional production store adapters (Weaviate / Neo4j) beyond stubs
+- RM-188 other languages
+- RM-203 repeated false claims
+- RM-205 goals and reminders
+- RM-206 learned skills
+- RM-207 images and documents
+- RM-208 crash and retry (works on SQLite today)
+
+### Later ideas
+
+- Prompt optimisation (`prompts/optimize.py`, `ingest/timeparse.py` and `store/export_view.py` are kept for later work)
+- Prompt `diff`, `set` and `rollback` commands
+- WebSocket and gRPC
 
 ## Out of Scope
 
-Explicitly excluded for v0.1. Documented to prevent scope creep.
-
 | Feature | Reason |
 |---------|--------|
-| REST authn/authz | `/write` is an untrusted external channel behind the operator boundary; no-authn is the deliberate v0.1 deployment contract (ADR-018) |
-| File-native / Markdown profile | D-30 skipped |
-| torch / transformers in core | Slim-core invariant — only behind `[st]` extra (ADR-002) |
-| Benchmark leaderboard claims | Harness-first; the (accuracy, tokens, latency) triplet rule |
-| WS / gRPC / MCP protocols | Seats reserved; not built in v0.1 |
+| Renaming `group_id` to `thread_id`, or a layer to "Chronicle" | Names only; no benefit to users |
+| One single read verb and one write verb | Breaks callers without adding an ability |
+| Safety checks running beside the write | Checking before storing is safer |
+| Separate storage types for documents and their parts | Labels on one claim (CHG-01) cover it |
+| Deciding privacy, permission or deletion with a model | Owner rule: always deterministic |
+| Tuning on held-out or blind benchmark questions | Solutions stay generic |
 
 ## Traceability
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| CORE-01 | Phase 1 | Complete |
-| CORE-02 | Phase 1 | Complete |
-| CORE-03 | Phase 1 | Complete |
-| CORE-04 | Phase 1 | Complete |
-| CORE-05 | Phase 1 | Complete |
-| MEM-01 | Phase 2 | Complete |
-| RET-01 | Phase 2 | Complete |
-| RET-02 | Phase 2 | Complete |
-| MEM-02 | Phase 3 | Complete |
-| PRM-01 | Phase 3 | Complete |
-| MEM-03 | Phase 4 | Complete |
-| LRN-01 | Phase 4 | Complete |
-| LRN-02 | Phase 4 | Complete |
-| LRN-03 | Phase 4 | Complete |
-| MEM-04 | Phase 5 | Complete |
-| GOV-01 | Phase 5 | Complete |
-| GOV-02 | Phase 5 | Complete |
-| GOV-03 | Phase 5 | Complete |
-| MEM-05 | Phase 6 | Complete |
-| MEM-06 | Phase 6 | Complete |
-| MEM-07 | Phase 7 | Complete |
-| RET-05 | Phase 7 | Complete |
-| MEM-08 | Phase 8 | Complete |
-| MEM-09 | Phase 8 | Complete |
-| RET-03 | Phase 8 | Complete |
-| RET-04 | Phase 8 | Complete |
-| API-01 | Phase 8 | Complete |
-| API-02 | Phase 8 | Complete |
-| PORT-01 | Phase 9 | Complete |
-| PORT-02 | Phase 10 | Complete |
-| PORT-03 | Phase 11 | Complete |
-| PORT-04 | Phase 12 | Complete |
-| PORT-05 | Phase 13 | Complete |
-| PORT-06 | Phase 14 | Complete |
-| REL-01 | Phase 15 | In Progress |
-| REL-02 | Phase 16 | Pending |
-| REL-03 | Phase 17 | Pending |
+| BASE-01 | Phase 18 | Pending |
+| BASE-02 | Phase 18 | Pending |
+| BASE-03 | Phase 18 | Pending |
+| BASE-04 | Phase 18 | Pending |
+| BASE-05 | Phase 18 | Pending |
+| PRIV-01 | Phase 19 | Pending |
+| PRIV-02 | Phase 19 | Pending |
+| PRIV-03 | Phase 19 | Pending |
+| PRIV-04 | Phase 19 | Pending |
+| PRIV-05 | Phase 19 | Pending |
+| PRIV-06 | Phase 19 | Pending |
+| CHG-01 | Phase 20 | Pending |
+| CHG-02 | Phase 20 | Pending |
+| CHG-03 | Phase 20 | Pending |
+| CHG-04 | Phase 20 | Pending |
+| CHG-05 | Phase 20 | Pending |
+| CHG-06 | Phase 20 | Pending |
+| CHG-07 | Phase 20 | Pending |
+| CHG-08 | Phase 20 | Pending |
+| FACT-01 | Phase 21 | Pending |
+| FACT-02 | Phase 21 | Pending |
+| FACT-03 | Phase 21 | Pending |
+| FACT-04 | Phase 21 | Pending |
+| FACT-05 | Phase 21 | Pending |
+| FACT-06 | Phase 21 | Pending |
+| FACT-07 | Phase 21 | Pending |
+| FACT-08 | Phase 21 | Pending |
+| FACT-09 | Phase 21 | Pending |
+| TIME-01 | Phase 22 | Pending |
+| TIME-02 | Phase 22 | Pending |
+| TIME-03 | Phase 22 | Pending |
+| ANS-01 | Phase 23 | Pending |
+| ANS-02 | Phase 23 | Pending |
+| ANS-03 | Phase 23 | Pending |
+| ANS-04 | Phase 23 | Pending |
+| ANS-05 | Phase 23 | Pending |
+| ANS-06 | Phase 23 | Pending |
+| ANS-07 | Phase 23 | Pending |
+| REL-04 | Phase 24 | Pending |
+| REL-05 | Phase 24 | Pending |
+| REL-06 | Phase 24 | Pending |
+| REL-07 | Phase 24 | Pending |
 
 **Coverage:**
-- v1 requirements: 37 total
-- Mapped to phases: 37
-- Unmapped: 0 ✓
-- Complete: 34 · Open (Phases 15–17): 3
+- v1 requirements: 42 total
+- Mapped to phases: 42
+- Unmapped: 0
 
 ---
-*Requirements defined: 2026-07-10*
-*Last updated: 2026-07-10 after ingest bootstrap*
+*Requirements defined: 2026-12-26, after the full check of old plans and code*

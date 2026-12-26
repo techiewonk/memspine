@@ -1,0 +1,129 @@
+RM-70	VERIFIED	src/memspine/providers/shared.py:248; tests/unit/providers/test_shared_multi_engine.py::test_results_and_caches_never_cross_engines_namespaces_or_tenants	Umbrella item; children RM-71..78 and RM-80 checked separately. RM-79 deferred.
+RM-71	VERIFIED	src/memspine/providers/shared.py:248; tests/unit/providers/test_shared_registry.py	No gap found.
+RM-72	VERIFIED	tests/unit/providers/test_shared_connections.py::test_one_sync_engine_per_database_across_purposes,test_weaviate_vector_and_lexical_share_one_client,test_taskiq_runners_of_one_engine_share_one_broker; tests/unit/services/lexical/test_tantivy_shared_defer.py	Neo4j and cashews are now shared too (later work).
+RM-73	VERIFIED	src/memspine/clients/weights/shared.py:155; tests/unit/providers/test_shared_model_weights.py	fastembed/flashrank adapters since replaced by onnx (ADR-084).
+RM-74	VERIFIED	src/memspine/api/engine/lifecycle.py:763; tests/unit/runtime/test_warmup.py	No gap found.
+RM-75	VERIFIED	src/memspine/observability/bindings.py:61; tests/unit/observability/test_bindings_followups.py	No gap found.
+RM-76	VERIFIED	src/memspine/api/process.py:95; tests/unit/api/test_process.py	Real-fork test runs only on POSIX; skipped here.
+RM-77	VERIFIED	tests/unit/providers/test_shared_multi_engine.py	Fork case skipped on Windows. Separate processes still do not see each other (by design).
+RM-78	VERIFIED	src/memspine/config/schema/runtime.py:93; tests/unit/config/test_shared_resources_config.py; tests/unit/providers/test_shared_retention.py	No gap found.
+RM-80	PROCESS	docs/provider_verification/rm80-shared-resources-decisions-2026-10-22.json; src/memspine/config/constants.py:907	Defaults are in constants; measurements not repeated. HTTP pool defaults never measured.
+RM-81	VERIFIED	tests/unit/test_flag_evidence.py::test_registry_agrees_with_class_discovery	models.profiles path replaced by model slots (ADR-082).
+RM-82	VERIFIED	tests/unit/wiring/test_rm93_graph_filter.py::test_naive_times_are_rejected	No gap found.
+RM-83	VERIFIED	tests/unit/wiring/test_rm93_graph_filter.py::test_erased_edges_never_pass_any_filter	No gap found.
+RM-84	VERIFIED	src/memspine/services/graph/qualifiers.py:451; tests/unit/services/graph/test_qualifiers_contract.py::test_malformed_qualifiers_are_dropped_with_a_warning	Used by all three graph stores.
+RM-85	VERIFIED	src/memspine/derive/pipeline/stages/knowledge/edge_compiler.py:188; tests/unit/services/graph/test_qualifiers.py::test_semantics_types_are_the_only_definition	No gap found.
+RM-86	VERIFIED	src/memspine/services/graph/qualifiers.py:565; tests/unit/services/graph/test_qualifier_exclusions.py	No gap found.
+RM-87	VERIFIED	src/memspine/services/graph/qualifiers.py:286; tests/unit/services/graph/test_qualifier_exclusions.py	No gap found.
+RM-88	VERIFIED	src/memspine/read/pipeline/legs.py:395; tests/unit/wiring/test_rm88_rm91_graph_caller.py	No gap found.
+RM-89	VERIFIED	src/memspine/config/constants.py:440; tests/unit/wiring/test_rm89_rm100_edge_qualifiers.py::test_evidence_erasure_contests_then_tombstones_and_survives_replay	No gap found.
+RM-90	VERIFIED	src/memspine/derive/pipeline/stages/knowledge/edge_compiler.py:788; tests/unit/services/graph/test_qualifiers.py::test_binding_status_filter	No gap found.
+RM-91	VERIFIED	src/memspine/semantics/domains.py:96; tests/unit/semantics/test_domains.py	No gap found.
+RM-92	VERIFIED	tests/unit/wiring/test_rm89_rm100_edge_qualifiers.py::test_compiled_edges_carry_the_new_qualifiers; tests/unit/wiring/test_f_02c_edge_compiler.py::test_reprojection_is_idempotent	Edge compiler is off by default (graph.edge_compiler); on in the graph template.
+RM-93	VERIFIED	src/memspine/api/engine/reading.py:131; tests/unit/wiring/test_rm93_graph_filter.py	REST field also present (api/rest/models.py).
+RM-94	VERIFIED	src/memspine/services/graph/neo4j.py:216; tests/unit/services/graph/test_qualifiers_contract.py	Ran on the fake Neo4j; live Neo4j cases skipped here (Docker is down).
+RM-95	VERIFIED	tests/unit/services/graph/test_qualifiers_contract.py	LadybugDB is installed and its cases ran.
+RM-96	VERIFIED	src/memspine/services/graph/ladybug.py:73; tests/unit/services/graph/test_rm96_pushdown_walk.py; docs/provider_verification/rm96-single-query-walks-2026-10-23.json	Behaviour checked; timings not re-measured. Live Neo4j cases skipped.
+RM-97	VERIFIED	src/memspine/services/graph/qualifiers.py:419; tests/unit/services/graph/test_qualifier_precision_domains.py	No gap found.
+RM-98	PROCESS	docs/SENSITIVITY_LABELLING_PROPOSAL.md	Research document; the layer itself is RM-99.
+RM-99	VERIFIED	src/memspine/derive/information/check/sensitivity.py:368; tests/unit/derive/test_sensitivity.py; tests/unit/wiring/test_rm99_sensitivity_edges.py	Moved from derive/sensitivity.py.
+RM-100	VERIFIED	src/memspine/cli.py:367; tests/unit/wiring/test_rm89_rm100_edge_qualifiers.py::test_cli_graph_requalify,test_sleep_cycle_backfills_edges_without_qualifiers	No gap found.
+RM-101	VERIFIED	src/memspine/api/tools.py:151; tests/unit/api/test_mcp_graph_filter.py	No gap found.
+RM-102	VERIFIED	src/memspine/config/constants.py:431; tests/unit/services/graph/test_qualifiers.py::test_trust_tier_boundaries	No gap found.
+RM-103	PROCESS	docs/adr/ADR-080-typed-edge-qualifiers-and-sensitivity-layer.md	Decision record exists.
+RM-104	VERIFIED	src/memspine/read/pipeline/legs.py:553; tests/unit/wiring/test_rm104_graph_leg_frontier.py	Same results proven; timings not re-measured.
+RM-105	VERIFIED	tests/e2e/test_f16f_matrix.py; tests/e2e/test_ex1a_embedded.py	Server-profile cases need Postgres; skipped here.
+RM-106	VERIFIED	src/memspine/api/engine/models.py:253; tests/unit/wiring/test_rm106_topic_tagger.py	Off unless a topic slot is set; stub model only. gliner2 not installed; threshold 0.5 never measured.
+RM-107	VERIFIED	tests/unit/wiring/test_rm107_family_domains.py	No gap found.
+RM-108	PROCESS	docs/adr/ADR-081-storage-slots-and-deployment.md	Decision only; the fix is RM-111.
+RM-109	PROCESS	grep set_neo4j_executor_factory in src: no match	Removal; confirmed gone.
+RM-110	VERIFIED	src/memspine/memories/associative/entity_cache.py:145; tests/unit/wiring/test_rm110_graph_seeds.py	Timings not re-measured.
+RM-111	VERIFIED	src/memspine/config/schema/storage.py:188; tests/unit/config/test_storage_slots.py; tests/unit/providers/test_locality.py; tests/unit/store/test_side_tables.py	Side-file import, codemod and "use new key" hints removed by ADR-086; old keys now fail generically. Postgres cases skipped here.
+RM-112	VERIFIED	src/memspine/providers/builtin/mongodb.py:86; tests/e2e/test_mongodb_engine.py; tests/unit/services/documents/test_documents_conformance.py	Wired; live tests exist but skip without servers (not run). Sleep and persistent cost ledger still refused on MongoDB.
+RM-113	VERIFIED	tests/unit/baselines/connection_constructors.txt (empty); tests/unit/test_connection_constructors.py; tests/unit/test_import_contracts.py	import_asset_dir and codemod later removed (ADR-086).
+RM-114	VERIFIED	src/memspine/services/graph/base.py:137; tests/unit/services/graph/test_qualifiers_contract.py	No gap found.
+RM-115	VERIFIED	src/memspine/services/storage/sql_base/records.py:217; tests/unit/wiring/test_rm115_batch_records.py	No gap found.
+RM-116	VERIFIED	src/memspine/config/constants.py:415; tests/unit/services/graph/test_rm116_ladybug_frontier.py	Threshold measured on LadybugDB 0.21.2, not on the current version.
+RM-117	VERIFIED	src/memspine/config/schema/model.py:625; tests/unit/config/test_model_slots.py; tests/unit/wiring/test_rm117_model_slots.py	Key hints and codemod removed by ADR-086. One test fails only because of the uncommitted local_files_only field.
+RM-118	VERIFIED	tests/unit/config/test_model_slots.py::test_placement_thinking_only_for_judge_and_reflect; tests/unit/services/decider/test_decision.py::test_route_min_confidence_is_the_decider_floor	Row says (c), gliner2 as read decider, was not scheduled.
+RM-119	VERIFIED	src/memspine/clients/mongodb/launcher.py:1; tests/unit/clients/test_mongodb_launcher.py; tests/unit/providers/test_mongodb_managed.py	Unit tests use fakes; real mongod start not run here. macOS/Linux download never run live.
+RM-120	VERIFIED	src/memspine/config/schema/storage.py:113; tests/unit/config/test_storage_slots.py::test_no_graph_provider_declares_a_mirror_capability	Key rejected (checked by loading it), but the error no longer names storage.graph (ADR-086).
+RM-121	VERIFIED	tests/unit/wiring/test_rm110_graph_seeds.py::test_engine_search_identical_with_cache_and_scan	Never reproduced, so no root cause is known.
+RM-122	PROCESS	docs/provider_verification/rm122-graph-filter-remeasure-2026-11-01.json	Measured on LadybugDB 0.21.2; not re-measured since the upgrade.
+RM-123	VERIFIED	src/memspine/services/embedding/onnx.py:22; tests/unit/services/embedding/test_onnx_parity.py; tests/unit/clients/test_onnx_weights.py	Parity test skipped here: pinned exports are not cached.
+RM-124	VERIFIED	src/memspine/clients/openai_compat.py:35; tests/unit/clients/test_model_http_clients.py	Mock transports and stubs only; no live provider call.
+RM-125	VERIFIED	no fastembed/litellm import in src or pyproject.toml; tests/unit/services/vector/test_current_embedding_identity.py	No gap found.
+RM-126	VERIFIED	docs/adr/ADR-086-first-cycle-base-implementations.md; tests/unit/test_flag_evidence.py::test_removed_fields_use_strict_schema_errors	No gap found.
+RM-127	VERIFIED	src/memspine/memories/associative/entities.py:80; tests/unit/memories/associative/test_entity_identity.py	No gap found.
+RM-128	VERIFIED	scripts/record_verification_run.py; tests/unit/test_verification_ledger.py; tests/unit/test_quarantine_plugin.py	Tool works, but runs.jsonl has no record since 2026-10-18 (see RM-15).
+RM-129	VERIFIED	src/memspine/schemas/durable/semantic.py:203; tests/unit/wiring/test_rm129_claim_axes.py	AssertionEnvelope is gone from src.
+RM-130	VERIFIED	src/memspine/memories/associative/entity_index.py:632; tests/unit/wiring/test_rm130_entity_identity.py; tests/unit/memories/associative/test_entity_index_freshness.py	No gap found.
+RM-131	VERIFIED	tests/unit/runtime/test_session_keyed_windows.py; tests/unit/runtime/test_unresolved_annotations.py; tests/unit/ingest/test_message_metadata.py	No gap found.
+RM-132	VERIFIED	src/memspine/runtime/temporal_outbox.py:189; tests/unit/runtime/test_temporal_outbox.py	Live Temporal server not run here.
+RM-133	VERIFIED	src/memspine/compose/pack.py:358; tests/unit/compose/test_pack_hard_cap.py; tests/unit/compose/test_bundle_manifest.py; tests/unit/compose/test_packer_parity.py	No gap found.
+RM-135	VERIFIED	tests/unit/wiring/test_adr095_erasure_gate.py::test_every_copy_class_has_a_gate_test	No xfails remain.
+RM-136	VERIFIED	infra/local-services.compose.yaml; scripts/local_services.py; tests/unit/test_local_services_launcher.py	Launcher tests only; stack is not running (Docker daemon down).
+RM-137	VERIFIED	src/memspine/ingest/gateway.py:401; tests/unit/services/storage/test_intake_ledger_conformance.py; tests/unit/test_import_contracts.py	"MongoDB unsupported" is outdated: Mongo now has the ledger (RM-152).
+RM-138	PARTIAL	tests/unit/trust/pipeline/test_audit_chain.py; tests/unit/services/storage/test_baseline.py; path count over src and tests/unit	Named files exist. 1:1 mirroring does not hold: 96 of 696 modules have a same-path test; derive 2 of 89.
+RM-139	VERIFIED	src/memspine/config/constants.py:80; grep LEIDEN|REORGANIZE_MIN in src: no match	Constants move confirmed; docstring wording only sampled.
+RM-140	VERIFIED	src/memspine/api/engine/rebuild.py:138; tests/unit/store/test_rebuild.py; tests/unit/observability/test_tap_sinks.py	No gap found.
+RM-141	VERIFIED	tests/unit/runtime/test_outbox_fence.py::test_erase_cannot_commit_between_authorize_check_and_write,test_an_erased_source_is_not_reactivated	Postgres path not run live here.
+RM-142	VERIFIED	tests/unit/ingest/test_discovery.py::test_intent_applied_out_of_creation_order_is_still_discovered,test_applied_intent_without_records_does_not_stall_the_scope	No gap found.
+RM-143	VERIFIED	tests/unit/runtime/test_window_crash_safety.py	No gap found.
+RM-144	VERIFIED	tests/quarantine.txt (empty); tests/unit/wiring/test_rm104_graph_leg_frontier.py::test_search_results_identical_with_and_without_frontier; tests/unit/wiring/test_rm115_batch_records.py	One pass each here; not looped for flakiness.
+RM-146	VERIFIED	grep intake_derivation_cursor in src: no match; evals/memspine_evals/systems/memspine_system.py:64; tests/unit/wiring/test_rm129_claim_axes.py	Eval tests not run by me.
+RM-147	VERIFIED	tests/unit/runtime/test_outbox_fence.py::test_a_deterministic_divergence_in_one_scope_never_starves_another	No gap found.
+RM-148	VERIFIED	tests/unit/wiring/test_adr095_identity_copy_classes.py::test_hard_erase_leaves_no_entity_name_or_name_fingerprint,test_hard_erase_of_alias_evidence_scrubs_the_alias	No gap found.
+RM-149	VERIFIED	tests/unit/ingest/test_rm137_discovery_safety.py::test_discovery_scan_uses_the_index,test_a_discovery_failure_does_not_fail_the_write	No gap found.
+RM-150	VERIFIED	src/memspine/runtime/container.py:1850; tests/unit/runtime/test_temporal_outbox_transport.py; tests/unit/test_cli_outbox.py	Live Temporal server test not run here.
+RM-151	VERIFIED	src/memspine/api/engine/writing.py:569; tests/unit/runtime/test_window_staging_recovery.py; tests/scenarios/test_f03_window_compensation.py	Atomic within one Engine only; multi-process not proven.
+RM-153	VERIFIED	tests/unit/runtime/test_window_crash_safety.py::test_forgetting_one_completed_window_source_rederives_survivors_after_restart; tests/unit/memories/associative/test_known_entities.py	No gap found.
+RM-154	VERIFIED	tests/unit/compose/test_read_path_budget_fixes.py::test_dated_gapped_about_prefixed_untrusted_note_keeps_its_closing_marker,test_relevance_gate_drop_updates_manifest_and_boundary	No gap found.
+RM-155	VERIFIED	src/memspine/config/loader.py:348; tests/unit/providers/test_validation.py	No gap found.
+RM-156	VERIFIED	src/memspine/trust/pipeline/erasure.py:361; tests/unit/wiring/test_adr095_erasure_gate.py::test_mention_projection_ladybug_file,test_kv_disk_cache_files	No gap found.
+RM-157	VERIFIED	src/memspine/derive/pipeline/stages/knowledge/edge_compiler.py:149; tests/unit/derive/test_rm157_role_edges.py	No gap found.
+RM-159	VERIFIED	tests/unit/runtime/test_outbox_job_store.py::test_per_write_job_store_work_is_constant_as_the_store_grows,test_two_claimers_on_two_engines_exactly_one_wins	Timings not re-measured.
+RM-160	VERIFIED	src/memspine/services/vector/lancedb_store.py:211; tests/unit/services/vector/test_lancedb_deferred_writes.py	Timings not re-measured.
+RM-161	VERIFIED	tests/unit/services/storage/test_shared_listing.py	Timings not re-measured.
+RM-162	VERIFIED	tests/unit/services/storage/test_sqlite_lease_isolation.py; tests/quarantine.txt (empty)	Windows Tantivy locks under parallel load not stress-tested by me.
+RM-163	VERIFIED	tests/unit/runtime/test_window_draft_incremental.py	Throughput not re-measured (PA-053).
+RM-164	PROCESS	evals/analysis/dataset_pattern_audit_2026_11_09.json	Audit document; superseded in part by newer scenario rows RM-167 and later.
+PA-039	PARTIAL	scripts/record_verification_run.py; docs/provider_verification/runs.jsonl (last record 2026-10-18)	Left: one recorded full run on a clean frozen commit. Session log shows 759 files, 0 failed on 2026-12-25, but no ledger record.
+PA-053	PARTIAL	scripts/benchmark_engine_read_ingest.py; tests/unit/test_benchmark_engine_read_ingest_protocol.py	Harness ready. Left: measure 1/10/50 msgs/s on current defaults, quiet host; then owner approves budgets.
+PA-056	PROCESS	docs/PROVIDER_DEPLOYMENT_RUNBOOK.md	Not executed. Left: name the deployment, owner and runbook.
+PA-057	PROCESS	docs/PROVIDER_DEPLOYMENT_RUNBOOK.md	Not executed. Left: pin real service and model versions.
+PA-058	PROCESS	docs/PROVIDER_DEPLOYMENT_RUNBOOK.md	Not executed. Left: test credentials, TLS and network on target.
+PA-059	PROCESS	src/memspine/providers/http_service_changes.py	Not executed. Left: connect a real service-change controller; repo has only the HTTP client side.
+PA-060	PROCESS	src/memspine/providers/http_service_changes.py	Not executed. Left: prove remote fencing and idempotency in that controller.
+PA-061	PROCESS	src/memspine/providers/service_changes.py	Not executed. Left: change an LLM/reranker revision live.
+PA-062	PROCESS	src/memspine/providers/service_changes.py	Not executed. Left: change a cache revision live.
+PA-063	PROCESS	docs/PROVIDER_DEPLOYMENT_RUNBOOK.md	Not executed. Left: hand over live workers.
+PA-064	PROCESS	src/memspine/providers/recovery.py:68	Not executed. Left: supply a real quiescence guard; repo has only the interface.
+PA-065	PROCESS	tests/unit/providers/test_provider_recovery.py	Not executed. Left: kill a worker and recover it on target.
+PA-066	PROCESS	docs/PROVIDER_DEPLOYMENT_RUNBOOK.md	Not executed. Left: check tenant isolation on target.
+PA-067	PROCESS	docs/PROVIDER_DEPLOYMENT_RUNBOOK.md	Not executed. Left: separate bootstrap and serving permissions on target.
+PA-068	PROCESS	docs/PROVIDER_DEPLOYMENT_RUNBOOK.md	Not executed. Left: run a real backup and restore.
+PA-069	PROCESS	docs/PROVIDER_DEPLOYMENT_RUNBOOK.md	Not executed. Left: run outage and reconnect drills.
+PA-070	PROCESS	docs/PROVIDER_DEPLOYMENT_RUNBOOK.md	Not executed. Left: check retention and deletion including WAL, replicas and backups.
+PA-071	PROCESS	src/memspine/providers/inspection.py	Not executed. Left: route and test alerts; no alert rules found in src.
+PA-072	PROCESS	docs/PROVIDER_DEPLOYMENT_RUNBOOK.md	Not executed. Left: run the authorised production workload.
+PA-073	PROCESS	src/memspine/providers/deployment.py	Not executed. Left: owner sign-off after the other gates.
+PA-082	PROCESS	src/memspine/workers/schedule.py:63; tests/unit/memories/prospective/test_watches.py	Local watches work and are tested. Left: duplicate and scope checks with real workers in a deployment.
+PA-088	PROCESS	tracker row only	Deferred by owner: no paid quality budget. Left: local-only evaluation if chosen.
+PA-095	PROCESS	git: 63 commits ahead of origin/restructure	Left: review packet and PR, after RM-15 and RM-30. Current work is on an integration branch, not restructure.
+PA-096	PROCESS	git: HEAD is on no remote branch	Left: merge integration into restructure, push, open the PR, tag, PyPI approval.
+RM-15	PARTIAL	scripts/record_verification_run.py; docs/provider_verification/runs.jsonl	Same gap as PA-039: no revision-bound chunked run is recorded on a clean commit.
+RM-27	PROCESS	docs/PROVIDER_DEPLOYMENT_RUNBOOK.md	Left: old DBOS job check, volume failover drill, canary; all need a real cluster. Nothing executed.
+RM-44	VERIFIED	.github/workflows/ci.yml:37; tests/integration/test_rm49_real_default_embedder.py::test_real_default_embedding_public_write_search_reopen_and_forget	Works for core and simple. Left: CI run evidence; test fails when run first (guard counts urllib3's local ::1 bind, no outside call).
+RM-49	VERIFIED	tests/integration/test_rm49_nine_surface_continuity.py; tests/integration/rm49_acceptance_map.json	Nine-surface test passes here. Left: final F1-F13 acceptance on current source and review reconciliation.
+RM-52	VERIFIED	tests/scenarios/test_rm52_semantic_retention_caps.py; tests/integration/test_rm52_native_semantic_cap.py	Implemented, optional. Left: the two Temporal reopen checks on current source. Native test skips here.
+RM-55	VERIFIED	tests/integration/test_rm55_f13_contract.py; tests/integration/test_rm55_assertion_consent.py	Implemented; F13 contract test passes here. Left: reconcile reviews after later Engine and erasure changes.
+RM-79	PROCESS	src/memspine/config/schema/runtime.py:111	Deferred by owner. Only the reserved setting exists; any value but off is refused.
+RM-134	VERIFIED	src/memspine/config/templates/base.yaml:51; src/memspine/cli.py:438; tests/unit/test_cli_models_fetch.py	MiniLM is already the base default and fetch works. Left: only the PA-053 latency measurement.
+RM-145	PARTIAL	src/memspine/api/engine/identity.py:36; tests/unit/wiring/test_rm145_public_entity_identity.py; tests/unit/wiring/test_rm145_subject_pin.py	Merge, alias and subject pins done. Left: unify resolver EntityRegistry with entity index; native Postgres/Mongo race tests never passed.
+RM-152	VERIFIED	src/memspine/providers/builtin/mongodb.py:86; tests/unit/services/storage/test_intake_mongo.py; tests/unit/runtime/test_outbox_mongo.py	Row is outdated: implemented and wired. Left: rerun live replica-set tests, accept ADR-098, add missing D-122 row.
+RM-158	PARTIAL	src/memspine/trust/pipeline/erasure.py:361; tests/unit/runtime/test_window_crash_safety.py	Local fixes done. Left: measure hard-erase compaction cost on large stores (no record found); process-failover test.
+RM-165	VERIFIED	src/memspine/api/engine/rebuild.py:186; tests/integration/test_rm165_engine_graph_rebuild.py; tests/integration/test_rm165_graph_rebuild_scale.py	Implemented and wired; rebuild tests all skipped here (need live servers). Left: live 39,999-node/120k-edge acceptance and final reviews.
+RS-05	PARTIAL	evals/memspine_evals/natural_annotation_v2.py; evals/analysis/rs05_annotation_protocol_dev_v2.md	Annotation tooling exists. Left: hand-labelled set of about 200 messages and the quality run; no labelled set found.
+RS-07	MISSING	grep span dedup in src and evals: no read-time implementation	Left: the selected read-time span-dedup experiment; blocked in practice by the RS-05 set.
+RS-09	PARTIAL	src/memspine/config/templates/base.yaml:51; src/memspine/config/constants.py:187	Reranker configurable, MiniLM default already on. Left: evidence budget has no config key (call argument only); 2K/3K choice.

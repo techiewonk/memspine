@@ -1,0 +1,102 @@
+id	verdict	evidence	note
+BI-01	VERIFIED	src/memspine/api/engine/writing.py:569; tests/unit/ingest/test_discovery.py:114 test_explicit_policy_activation_requeues_only_unfinished	
+BI-02	VERIFIED	tests/unit/ingest/test_message_store.py:153 test_identity_conflict_rolls_back_the_entire_acceptance; tests/unit/wiring/test_w2_01_intake.py:513 test_crash_at_commit_boundary_then_restart_is_exactly_once	
+BI-03	VERIFIED	src/memspine/workers/windows/types.py:24; tests/unit/ingest/test_discovery.py:89 test_discovery_crash_rolls_back_item_and_cursor	
+BI-04	VERIFIED	src/memspine/workers/windows/drafts.py:26; tests/unit/runtime/test_session_keyed_windows.py:117 test_restart_after_each_turn_restores_the_open_windows	
+BI-05	VERIFIED	src/memspine/schemas/durable/ingestion.py:85; tests/unit/runtime/test_annotation_artifact.py:205 test_annotation_artifact_cannot_omit_an_authorized_source	
+BI-06	VERIFIED	src/memspine/workers/windows/prepare.py:506; tests/unit/derive/test_non_generative_facts.py:115 test_candidate_is_registry_validated_and_compiled_to_canonical_envelope	
+BI-07	VERIFIED	tests/unit/runtime/test_window_crash_safety.py:989 test_a_forget_during_the_commit_leaves_no_fact_of_the_fenced_projection; tests/unit/runtime/test_temporal_outbox.py:398 test_duplicate_steps_from_two_workers_never_double_commit	
+BI-08	VERIFIED	src/memspine/memories/associative/projector.py:320; tests/unit/services/graph/test_parity.py:300 test_bound_mention_occurrences_project_identically	Neo4j covered only by a fake backend here; live Neo4j tests skipped.
+BI-09	VERIFIED	src/memspine/api/engine/writing.py:289; tests/unit/wiring/test_w2_01_intake.py:239 test_engine_exposes_namespace_scoped_message_readiness	Engine API only; not found in REST, MCP tools or CLI.
+BI-10	VERIFIED	src/memspine/ingest/windows.py:120; tests/unit/ingest/test_cold_source_grounding.py:19 test_cold_source_is_inflated_exactly_before_grounding	Test calls the private loader; no whole-Engine cold-to-grounding test found.
+BI-11	VERIFIED	src/memspine/derive/pipeline/stages/knowledge/consolidate.py:169; tests/unit/workers/test_session_summary_incremental.py:233 test_extractive_only_disables_full_and_incremental_model_calls	Opt-in; the policy default is false.
+BI-12	VERIFIED	src/memspine/config/templates/base.yaml:62; tests/unit/wiring/test_w2_06c_online_extractor.py:221 test_base_profile_defaults_to_durable_rules_only_ingestion	Default confirmed; the full-suite counts were not rerun.
+DS-01	VERIFIED	tests/unit/runtime/test_window_staging_recovery.py:86 test_failed_stage_write_keeps_memory_batch_for_retry	
+DS-02	VERIFIED	src/memspine/runtime/runner.py:1497; tests/unit/runtime/test_outbox.py:822 test_barrier_returns_partial_after_the_timeout	
+DS-03	VERIFIED	tests/unit/wiring/test_w2_06c_online_extractor.py:141 test_no_model_online_extractor_deposits_grounded_rule_fact	
+DS-04	VERIFIED	src/memspine/workers/windows/jobs.py:128; tests/unit/wiring/test_ds04_model_annotations.py (3 passed)	Cited commit 8a92770e is not in this history; same change is aa54715e8.
+DS-05	VERIFIED	tests/unit/runtime/test_outbox_windows.py:298 test_direct_write_with_a_failed_observe_reaches_its_window_after_restart	
+DS-06	VERIFIED	tests/unit/runtime/test_session_keyed_windows.py:117 test_restart_after_each_turn_restores_the_open_windows	
+DS-07	VERIFIED	tests/unit/runtime/test_session_keyed_windows.py:61 test_interleaved_sessions_never_flush_or_close_each_other	
+DS-08	REPLACED	src/memspine/ingest/message_identity.py:127; tests/unit/ingest/test_message_identity.py:194 test_naive_and_date_only_times_are_read_as_utc	ADR-102: zoneless times now become +00:00, marked "default". Old civil-text comments and errors remain (gateway.py, write.py).
+DS-09	VERIFIED	src/memspine/ingest/message_identity.py:138; tests/unit/ingest/test_message_identity.py:165 test_unknown_fields_are_refused_by_name_and_metadata_is_verbatim	
+DS-10	VERIFIED	tests/unit/wiring/test_rm130_entity_identity.py:100 test_same_named_people_stay_distinct_and_search_still_works	
+DS-11	VERIFIED	src/memspine/ingest/windows.py:524; tests/unit/memories/associative/test_known_entities.py:110 test_known_entities_carry_source_version_known_time_and_visibility	Used by the model extraction path only.
+DS-12	VERIFIED	src/memspine/memories/associative/known_entities.py:137; tests/unit/memories/associative/test_known_entities.py:302 test_refresh_is_incremental_past_its_cursor	Used by the model extraction path only.
+DS-13	VERIFIED	src/memspine/compose/pipeline/pack.py:717; tests/unit/compose/test_bundle_manifest.py:68 test_cut_needed_turn_marks_the_fact_partial	Default is still two turns, now configurable.
+DS-14	VERIFIED	src/memspine/read/tiers.py:439; tests/unit/compose/test_packer_parity.py:111 test_bundle_packer_matches_fit_units	By design fit_units stays test/eval only; parity is what is proven.
+DS-15	VERIFIED	src/memspine/compose/pipeline/render.py:399; tests/unit/compose/test_budget_guard.py:220 test_read_never_exceeds_the_budget_with_every_extra_on	
+DS-16	VERIFIED	tests/unit/wiring/test_adr095_erasure_gate.py:825 test_every_copy_class_has_a_gate_test; tests/unit/wiring/test_adr095_window_copy_classes.py:191 test_copied_excerpts	
+DS-17	VERIFIED	src/memspine/runtime/container.py:1845; tests/unit/runtime/test_temporal_outbox.py:748 test_drain_workflow_runs_steps_until_done	Tested against the SDK test environment; no live Temporal server used.
+DS-18	VERIFIED	src/memspine/memories/semantic/entities.py:139; tests/unit/wiring/test_ds18_gliner_fact_extractor.py (2 passed)	Opt-in; fake model only. gliner2 is not installed, so real extraction is unproven.
+DS-19	VERIFIED	src/memspine/schemas/durable/semantic.py:251; tests/unit/wiring/test_rm129_claim_axes.py:78 test_a_model_path_claim_validates_as_semantic_envelope	AssertionEnvelope no longer exists in src.
+DS-20	VERIFIED	docs/provider_verification/checkpoints/2026-11-15-wave/index.json	Doc record; hashes not recomputed.
+DS-21	VERIFIED	tests/unit/derive/test_non_generative_facts.py:61 test_quoted_reported_conditional_and_uncertain_text_yield_no_facts	
+RS-01	VERIFIED	docs/LOCOMO_NO_LLM_FEASIBILITY.md; docs/NON_LLM_GAP_REGISTER.md (52 NL rows)	Research record.
+RS-02	VERIFIED	docs/schema_review/validation.json (41/15/12)	Research record; counts match.
+RS-03	VERIFIED	docs/CPU_NON_LLM_BENCHMARK_RESULTS.md	One-off record exists; not rerun.
+RS-04	VERIFIED	docs/schema_review/cpu_evidence_budget_validation.json (288/1728)	One-off record exists; not rerun.
+RS-06	VERIFIED	docs/provider_verification/perf-rs06-packer-token-counting-2026-11-02.json	One-off record exists; not rerun.
+RS-08	VERIFIED	tests/unit/semantics/test_semantic_registry.py:22 test_selected_catalog_is_packaged_without_extraction_activation; tests/unit/config/test_model_slots.py:484 test_required_model_slots_cannot_be_null	Catalogue has grown to 105 predicates, 76 keys, 35 roles.
+RM-01	VERIFIED	git: 5f8f60d0, d32e8f7d, f17e476b are ancestors of HEAD	Process item.
+RM-02	VERIFIED	pyproject.toml:109	uv pip check clean. PATH still finds uv 0.8.0 first; justfile setup runs unlocked "uv sync --all-extras". Outdated check not run.
+RM-03	PARTIAL	git: 5f8f60d0 in HEAD; ruff format --check run today	Commit exists, but the claimed repo-wide pass is false today: 10 evals/tests files need formatting.
+RM-04	VERIFIED	docs/provider_verification (354 tracked files)	Process item.
+RM-05	VERIFIED	evals/bench; docs/schema_review	Both paths clean; repo-wide ruff check now has one error: docs/examples/provider_wheel_smoke.py:3 I001.
+RM-06	VERIFIED	CLAUDE.md:9	Doc, read. Pipeline path, Cache and entities rows are current.
+RM-07	VERIFIED	STATUS.md:3	Doc, read.
+RM-08	PARTIAL	README.md:31; README.md:84	Extras fixed. ADR count stale (76; 103 exist); quickstart uses removed keys and start() raises ConfigError; fastembed/LiteLLM still advertised.
+RM-09	VERIFIED	CHANGELOG.md:12	Doc, read; all seven ADRs listed.
+RM-10	VERIFIED	docs/adr/ADR-068-provider-contracts-and-controlled-changes.md:3; docs/memspine-structure-plan.md:115	Doc, read. ADR-071 status still calls Temporal outbox work pending, though RM-132 delivered it.
+RM-11	VERIFIED	docs/PROVIDER_ARCHITECTURE_PLAN.md:94	Doc, read; stale sections are labelled historical.
+RM-12	VERIFIED	git: 7956e1af; docs/ENGINE_PERFORMANCE_AUDIT.md:5	Doc; spot-checked only, not every section 6 entry.
+RM-13	VERIFIED	docs/v2/areas/govern.md:539	Doc; remaining DBOS mentions mostly annotated. Two TaskiqDrainer/DbosDrainer sketch lines carry no note.
+RM-14	VERIFIED	docs/CPU_NON_LLM_BENCHMARK_RESULTS.md (0 mojibake matches)	Doc, pattern scan.
+RM-16	VERIFIED	docs/provider_verification/checkpoints/2026-11-15-binding-temporal/manifest.json	Record for 49421c8e only; live services not rerun, and code was restructured since.
+RM-17	VERIFIED	tests/integration/test_storage_backends.py:65; docs/v2/data/test_build_plan.py:96	Plan test passes; live Postgres branch read only. Current skip audit failure is under RM-65.
+RM-18	VERIFIED	tests/unit/wiring/test_rm18_alias_scope.py:57 test_alias_learned_in_a_is_not_known_prompt_context_in_b	
+RM-19	VERIFIED	evals/tests/test_active_configs.py:87 test_launcher_extras_exist	Original script deleted; docs/v2/TUNING_STUDIO.md still tells users to run it.
+RM-20	VERIFIED	evals/memspine_evals/multiagent/constructions.py:47; evals/tests/test_multiagent_constructions.py	
+RM-21	VERIFIED	evals/tests/test_active_configs.py:62 test_plan_arm_validates	One-time rewrite script since deleted (289abb94b); its result still validates.
+RM-22	VERIFIED	tests/scenarios/test_scenario_f05_later_evidence.py:274 test_f5_two_source_binding_resolves_sweden; tests/scenarios/test_scenario_f01_residence.py	F1-F5 modules all pass, no xfails.
+RM-23	VERIFIED	src/memspine/semantics/registry.py:455; tests/unit/semantics/test_semantic_registry.py (23 passed)	
+RM-24	VERIFIED	tests/unit/wiring/test_rm129_claim_axes.py:183 test_claim_axes_round_trip_through_storage_onto_edges	
+RM-25	VERIFIED	docs/provider_verification/perf-rm25-onnx-clean-cache-2026-11-02.json	One-off record exists; not rerun.
+RM-26	VERIFIED	docs/provider_verification/perf-rm26-onnx-cpu-envelope-2026-11-02.json	One-off record; not rerun. int8 parity was never run (no int8 catalogue entry).
+RM-28	VERIFIED	scripts/refresh_tracker.py --check passed (391 tasks)	Process item.
+RM-29	VERIFIED	docs/provider_verification/rm29-lifecycle-soak-300-2026-10-22.json (300 cycles)	One-off record exists; not rerun.
+RM-31	VERIFIED	docs/provider_verification/rm31-native-pool-soak-20261115T101113Z.json full_gate_passed; tests/unit/test_remote_provider_resource_soak.py (15 passed)	Harness tests pass; live soak not rerun.
+RM-32	VERIFIED	scripts/refresh_tracker.py --check passed	Process item.
+RM-33	VERIFIED	src/memspine/config/schema/model.py:102; tests/unit/services/decider/test_decision.py:130	
+RM-34	VERIFIED	tests/unit/wiring/test_rm130_entity_identity.py:123 test_public_write_ignores_large_other_namespace_backlog	
+RM-35	VERIFIED	tests/unit/config/test_storage_slots.py:44 test_required_slots_cannot_be_null	Null embedding/vector refusal confirmed by direct load_config; test run.
+RM-36	VERIFIED	tests/unit/ingest/test_message_identity.py:42 test_existing_reply_inherits_parent_or_starts_cross_session_conversation; tests/unit/test_reply_links.py:370 test_concurrent_parent_forget_never_strands_reply_intent	
+RM-37	VERIFIED	docs/provider_verification/rm37-bm25s-vs-tantivy-2026-10-22.json	One-off record exists; not rerun.
+RM-38	VERIFIED	src/memspine/providers/builtin/models.py:200; tests/unit/services/embedding/test_static_local.py:119 test_offline_missing_artifact_fails_visibly_without_fetching	Stubbed loader; real model2vec test skipped (not installed).
+RM-39	VERIFIED	src/memspine/services/vector/lancedb_store.py:63; tests/unit/services/vector/test_lancedb_version_cleanup.py:36 test_concurrent_reads_survive_zero_age_cleanup	
+RM-40	VERIFIED	tests/unit/clients/test_postgres_client.py:73 test_connect_timeout_is_one_overall_deadline	Tested with a silent socket, not a live server.
+RM-41	VERIFIED	src/memspine/services/graph/qualifiers.py:237; tests/unit/services/graph/test_qualifiers_contract.py:267 test_qualified_neighbors_contract	Postgres and live Neo4j parameters skipped here.
+RM-42	VERIFIED	src/memspine/api/engine/writing.py:556; tests/unit/runtime/test_unresolved_annotations.py:113 test_unresolved_candidates_persist_source_bound_and_unasserted	
+RM-43	VERIFIED	tests/unit/ingest/test_discovery.py:189 test_erased_excluded_or_revoked_item_is_never_requeued; tests/unit/runtime/test_unresolved_annotations.py:195 test_activation_re_resolves_the_unresolved_candidates	
+RM-45	VERIFIED	src/memspine/store/claim_cardinality.py:50; tests/unit/wiring/test_rm45_scoped_cardinality.py:23 test_public_rules_path_keeps_two_supported_measurements	Original semantics.detect_cardinality_conflicts now has no src caller.
+RM-46	VERIFIED	src/memspine/read/graph_views.py:598; tests/scenarios/test_rm46_public_inverse_read.py:186 test_public_typed_intake_inverse_survives_rebuild_and_reopen	Cited closure JSON is absent; semantics.edge_views is test-only.
+RM-47	VERIFIED	tests/scenarios/test_scenario_role_edges.py:274 test_role_bindings_compile_to_qualified_edges; tests/unit/semantics/test_roles_lifecycle_types.py:48 test_general_roles_registered_with_types_cardinality_and_evidence	
+RM-48	VERIFIED	src/memspine/ingest/message_ingestion.py:200; tests/unit/ingest/test_rm48_canonical_provenance.py:37 test_public_ingestion_routes_special_origins_and_persists_axes	Cited closure JSON is absent from this tree.
+RM-50	VERIFIED	tests/scenarios/test_scenario_role_families.py:431 test_family2_decisions_and_work; tests/scenarios/test_scenario_role_families.py:607 test_family3_documents	
+RM-51	VERIFIED	tests/scenarios/test_rm51_typed_projection.py:18 test_four_explicit_types_reach_claims_registry_and_public_graph_read	Cited closure JSON is absent from this tree.
+RM-53	PARTIAL	src/memspine/semantics/registry.py:460; tests/unit/semantics/test_sensitivity_packs_families.py:118 test_config_pack_loads_with_pin_and_rejects_bad_pin	Built-in pack is wired. Plugin/config pack loaders, load_registry and upgrade check have no src caller or config key.
+RM-54	VERIFIED	tests/scenarios/test_scenario_f11_numeric.py:191 test_f11_typed_measurement_compiles_end_to_end; tests/unit/wiring/test_rm88_rm91_graph_caller.py:156 test_f13_grantee_merge_is_never_visible_to_the_grantor	F6-F13 tests run and pass.
+RM-56	VERIFIED	docs/provider_verification/bi01-generic-review-2026-10-22.json	Doc review record.
+RM-57	PARTIAL	src/memspine/semantics/lifecycle.py:65; tests/unit/wiring/test_rm129_claim_axes.py:133 test_claim_axes_compile_onto_edges	Status/outcome fields are wired. validate_transition, is_achieved and RescheduleLink are used only by unit tests.
+RM-58	VERIFIED	tests/unit/semantics/test_sensitivity_packs_families.py:364 test_social_family_symmetry_and_mixed_objects	Registration only; no built-in rule extracts these predicates.
+RM-59	VERIFIED	src/memspine/core/claim_classification.py:144; tests/unit/derive/test_rm59_directive_isolation.py:184 test_asserted_canonical_directive_is_not_a_user_fact	Cited closure JSON is absent from this tree.
+RM-60	PARTIAL	src/memspine/memories/prospective/goals.py:382; tests/scenarios/test_rm60_goal_fulfilment.py:154 test_explicit_relation_only_and_idempotent_watch	Goal watches wired. record_fulfilment/goal_state lack Engine, REST or CLI callers; guide names a removed module path. Closure JSON absent.
+RM-61	VERIFIED	tests/unit/semantics/test_sensitivity_packs_families.py:385 test_contact_keys_are_subject_attributes_not_qualifiers	Registration only; no built-in rule extracts these predicates.
+RM-62	VERIFIED	tests/unit/semantics/families/test_family_d.py and e,f,h,i,j,l (6 passed each)	Active in the default catalogue; no built-in rule extracts them.
+RM-63	VERIFIED	tests/unit/semantics/families/test_family_m.py (8 passed); tests/unit/semantics/families/test_family_n.py (6 passed)	Active in the default catalogue; no built-in rule extracts them.
+RM-64	REPLACED	docs/USAGE.md:1350; docs/USAGE.md:1795	ADR-082: models.profiles/bindings/escalation became model.* slots, documented. Worker rows remain.
+RM-65	PARTIAL	docs/TEST_SKIP_REVIEW.md:278	Skip audit no longer exits 0: 218 unreviewed and 69 stale sites, excluding ignored scratch files.
+RM-66	VERIFIED	tests/unit/test_audit_learned_alias_events.py:59 test_names_from_another_namespace_are_hits	Closed by the owner as not applicable; diagnostic script kept.
+RM-67	VERIFIED	docs/v2/data/stage_params_manual.json (no dbos key); tests/unit/test_stage_params.py (5 passed)	
+RM-68	VERIFIED	tests/unit/wiring/test_t5_06_observability.py (29 passed)	Installed api and sdk are both 1.45.2.
+RM-69	VERIFIED	docs/memspine-structure-plan.md:117	Doc, read.

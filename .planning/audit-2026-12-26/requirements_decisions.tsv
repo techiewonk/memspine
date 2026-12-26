@@ -1,0 +1,302 @@
+id	verdict	evidence	note
+CORE-01	VERIFIED	src/memspine/store/events.py:51; tests/unit/test_engine.py:40 test_rebuild_reproduces_identical_read_model; tests/integration/test_persistence_lifecycle.py:53	
+CORE-02	VERIFIED	src/memspine/services/storage/sql_base/events.py:156 prune_events; tests/integration/test_event_log_modes.py:49,104; tests/unit/core/test_replay.py:45	
+CORE-03	VERIFIED	src/memspine/config/loader.py; tests/combinations/test_config_validate_golden.py:143,174,191 (layers), :244,251 (cycles)	Per-namespace policy overrides are not applied; see D-14.
+CORE-04	VERIFIED	tests/combinations/test_config_validate_golden.py:71,94,112; tests/unit/test_engine.py:420 test_strict_services_hard_fails_with_extra_name	
+CORE-05	VERIFIED	src/memspine/store/records.py; src/memspine/services/storage/sqlite/schema.py; tests/unit/services/storage/test_baseline.py	
+MEM-01	VERIFIED	tests/unit/test_engine.py:136 test_working_memory_pages_out_to_episodic; tests/unit/memories/working/test_working.py:23; tests/combinations/test_single_type_boots.py:136	
+MEM-02	VERIFIED	src/memspine/core/policies/dedup.py; tests/combinations/test_dedup_and_ingest_smoke.py:19,43; tests/unit/derive/test_gliner_mentions.py:17	gliner2 is not installed here; its real model was not exercised.
+MEM-03	VERIFIED	tests/unit/workers/test_lifecycle_pipelines.py:88; tests/unit/test_engine_p3.py:55,117	
+MEM-04	PARTIAL	src/memspine/memories/resource/extraction.py:33; tests/combinations/test_dedup_and_ingest_smoke.py:87	The extra-present smoke ingests only a .md file and skips here; no test reads a real docx, pdf or pptx.
+MEM-05	VERIFIED	src/memspine/memories/procedural/; tests/unit/memories/procedural/test_lifecycle.py:17,33; tests/unit/test_engine_p5.py:39	
+MEM-06	VERIFIED	src/memspine/memories/reflective/guards.py; tests/unit/test_engine_p5.py:82,211 test_reflection_trust_capped_by_least_trusted_parent	
+MEM-07	VERIFIED	src/memspine/memories/associative/links.py; tests/unit/memories/associative/test_links.py:28,38; tests/unit/test_engine_p6.py:60	
+MEM-08	VERIFIED	src/memspine/memories/prospective/watches.py; tests/unit/test_engine_p7.py:54,65; tests/unit/memories/prospective/test_watches.py:76	
+MEM-09	VERIFIED	src/memspine/memories/shared/grants.py; src/memspine/config/constants.py:109; tests/unit/test_engine_p7.py:140,160,173	
+RET-01	PARTIAL	src/memspine/compose/pack.py:38-42; tests/unit/test_engine.py:125 test_assemble_places_persona_first_and_marks_boundary	Ordering and cache boundary work; no cached_tokens metric in src (only in evals/harness/accounting.py).
+RET-02	VERIFIED	src/memspine/services/cache/semantic.py; src/memspine/runtime/container.py:139; tests/unit/services/cache/test_extraction_cache.py	
+RET-03	VERIFIED	src/memspine/services/lexical/base.py:86 rrf_fuse; src/memspine/config/schema/read.py:66; tests/unit/services/lexical/test_rrf_fuse.py; tests/unit/test_engine_hybrid.py	Now on by default, as the planned v0.2 flip (ADR-019 amended); "default off" wording is old.
+RET-04	VERIFIED	src/memspine/config/schema/model.py:320; src/memspine/read/pipeline/rerank.py; tests/unit/test_engine_p7b.py:63,83; tests/unit/test_rerank_blend_context.py:123	Base template now turns the reranker on (D-117/ADR-093); "default off" is old.
+RET-05	VERIFIED	src/memspine/services/vector/lancedb_store.py:561; tests/unit/services/vector/test_lancedb_rescore.py:45,64; tests/unit/test_engine_e4.py:119	
+GOV-01	VERIFIED	src/memspine/trust/firewall.py; tests/unit/test_engine_p4.py:35,61,215	
+GOV-02	VERIFIED	tests/unit/core/test_firewall.py:18,49,64; tests/unit/test_engine_p4.py:296,326	
+GOV-03	VERIFIED	src/memspine/trust/pipeline/erasure.py; tests/unit/test_engine_p4.py:94,265; tests/integration/test_erasure_persistence.py	
+LRN-01	VERIFIED	src/memspine/derive/pipeline/stages/table.py; .importlinter; tests/unit/test_import_contracts.py	DBOS runner replaced by Temporal/Resonate (ADR-071).
+LRN-02	VERIFIED	src/memspine/workers/schedule.py:42; src/memspine/derive/pipeline/stages/upkeep/maintenance.py:146; tests/unit/test_engine_p3.py:55	
+LRN-03	VERIFIED	src/memspine/workers/temporal_runner.py; src/memspine/workers/step_journal.py; tests/integration/test_temporal_resonate_recovery.py:75; tests/unit/test_temporal_resonate_journal.py:98	DBOS replaced by Temporal/Resonate (ADR-071). No live Temporal server run by me.
+PRM-01	VERIFIED	src/memspine/prompts/registry.py; src/memspine/prompts/defaults/; tests/unit/prompts/test_prompts.py; tests/unit/test_engine.py:294	
+PORT-01	VERIFIED	src/memspine/services/vector/lancedb_store.py; tests/unit/services/vector/test_lancedb_rescore.py:64	LanceDB is still the core default; pgvector and Weaviate are now optional adapters (ADR-069).
+PORT-02	VERIFIED	src/memspine/services/cache/cashews.py; tests/unit/services/cache/test_cashews_cache.py; tests/unit/services/cache/test_cache_wiring.py	LMDB replaced by cashews disk (ADR-022 amendment). Redis/Valkey not run live by me.
+PORT-03	VERIFIED	src/memspine/services/secrets/{env,chained,aws}.py; src/memspine/runtime/container.py:737; tests/unit/services/secrets/test_secrets.py	
+PORT-04	REPLACED	src/memspine/clients/openai_compat.py; src/memspine/clients/bedrock.py; tests/unit/clients/test_model_http_clients.py:173	litellm gateway replaced by own HTTP client and model slots: D-109/ADR-085, D-106/ADR-082.
+PORT-05	REPLACED	src/memspine/services/lexical/; tests/unit/providers/test_remote_search_providers.py:28	SQLite FTS5 leg removed; Tantivy default, swaps with OpenSearch/Weaviate (ADR-019 amendment, ADR-069).
+PORT-06	UNCLEAR	src/memspine/services/storage/sql_base/; src/memspine/services/storage/postgres/; tests/unit/services/storage/test_records_conformance.py; tests/integration/test_storage_backends.py:87	SQLite conformance passes; Postgres variants skipped (no server). test_storage_backends.py contract test FAILS: its event lacks a now-required record ID.
+API-01	VERIFIED	src/memspine/api/rest/app.py:93,361; tests/unit/api/rest/test_app.py:322,339	Still no auth by default; optional auth modes since ADR-041.
+API-02	VERIFIED	src/memspine/workers/taskiq_runner.py:127; tests/unit/workers/test_taskiq_runner.py	
+REL-01	PARTIAL	README.md:85,187,216,235,431; tests/unit/test_docs_config_surface.py	README is outdated: quickstart passes the removed "embedding" key (load_config raises ConfigError); still names LiteLLM and fastembed.
+REL-02	PARTIAL	tests/integration/test_storage_backends.py:87; tests/integration/providers/test_provider_live_contracts.py:161,214,279	The Postgres contract test is stale (its SQLite variant fails today). Other live tests need servers and skipped here.
+REL-03	VERIFIED	src/memspine/migrations 0001_baseline, 0002_graph_rebuild_route, 0003_inplace_rebuild; tests/unit/services/storage/test_baseline.py	Squashed under ADR-086; two later revisions added on top.
+SEC-01	VERIFIED	src/memspine/api/rest/auth.py; tests/unit/api/rest/test_auth.py:92,123,180; test_auth_hardening.py:235	Built as optional reference middleware (D-66/ADR-041); default is none.
+SEC-02	MISSING	no hit in src/memspine for a certified-defence hook	v2 item, still not built; the firewall is heuristic only.
+PROTO-01	PARTIAL	src/memspine/api/mcp.py; src/memspine/cli.py:293; tests/unit/api/test_mcp_server.py:44	MCP is built; WebSocket and gRPC are absent (v2 item).
+EXP-01	MISSING	src/memspine/config/schema/root.py:239; tests/combinations/test_config_validate_golden.py:215,223	v2 item; the key is deliberately rejected as reserved.
+EXP-02	VERIFIED	src/memspine/plugins.py; tests/unit/test_plugins.py:84,94	Plug-ins cover pinned providers; custom memory types by plug-in were not confirmed.
+EXP-03	VERIFIED	src/memspine/services/graph/neo4j.py; src/memspine/services/vector/weaviate_store.py; tests/unit/providers/test_remote_search_providers.py:286	Proved with fakes here; live server tests not run by me.
+E1	VERIFIED	src/memspine/trust/firewall.py; tests/unit/core/test_firewall.py:18,49,64; tests/unit/test_engine_p4.py:35	
+E2	PARTIAL	src/memspine/compose/pack.py:38-42; tests/unit/test_engine.py:125	No cached_tokens metric and no prompt_cache_ttl_tiers in the LLM manifest.
+E3	VERIFIED	src/memspine/services/cache/semantic.py; src/memspine/read/pipeline/request.py:347; tests/unit/services/cache/test_extraction_cache.py; tests/unit/wiring/test_rw_f_cache_external.py	
+E4	VERIFIED	src/memspine/services/vector/lancedb_store.py:561; src/memspine/runtime/container.py:700; tests/unit/test_engine_e4.py:64,151	Built on LanceDB, not the SQLite store the text describes. model2vec is not installed here.
+E5	VERIFIED	src/memspine/compose/compression.py:56; tests/unit/core/policies/test_compression_assembly.py; tests/unit/test_engine_p7b.py:154	Provider compaction is a no-op seam (tested as such); llmlingua not installed here.
+E6	VERIFIED	src/memspine/api/ops_memory.py:132; tests/unit/test_engine_p5.py:63,250; tests/unit/test_procedural_v32.py:118	
+E7	VERIFIED	src/memspine/derive/pipeline/stages/upkeep/maintenance.py:146; tests/unit/test_engine_p3.py:55	No-op hook only, as promised.
+E8	PARTIAL	src/memspine/read/pipeline/rerank.py; tests/unit/test_engine_p7b.py:83,131	Rerank, prefilter, RRF and MMR work; HyDE query rewriting was never built, and no drop decision found.
+E9	VERIFIED	src/memspine/prompts/base.py (format enum); src/memspine/prompts/defaults/*.yaml; tests/unit/prompts/test_prompts.py	
+D-01	VERIFIED	src/memspine/api/engine/lifecycle.py:1233; tests/unit/test_engine.py:354,374	
+D-02	VERIFIED	pyproject.toml requires-python	
+D-03	VERIFIED	pyproject.toml extras; tests/unit/test_import_contracts.py	Core now also carries tantivy, onnxruntime and dishka by later decisions.
+D-04	VERIFIED	pyproject.toml; justfile; mkdocs.yml	
+D-05	VERIFIED	src/memspine/clients/; tests/unit/clients/test_connectors.py:61	
+D-06	REPLACED	src/memspine/api/rest/app.py; src/memspine/api/mcp.py; tests/unit/api/test_mcp_server.py:44	"REST only" outgrown: MCP server shipped. WebSocket/gRPC still absent. No amending ADR identified.
+D-07	VERIFIED	src/memspine/clients/openai_compat.py; src/memspine/clients/bedrock.py; tests/unit/clients/test_model_http_clients.py:173	
+D-08	REPLACED	src/memspine/clients/weights/onnx.py; tests/unit/services/embedding/test_onnx_parity.py:25	ONNX/CPU stays; the fastembed implementation was replaced by D-108/ADR-084.
+D-09	REPLACED	src/memspine/services/; tests/unit/services/cache/test_cashews_cache.py	LMDB gone (ADR-022 amendment), FTS5 gone (Tantivy); LanceDB and SQLite stay; slots now ADR-081.
+D-10	VERIFIED	tests/combinations/test_config_validate_golden.py:71,94,112; tests/unit/test_engine.py:420	
+D-11	VERIFIED	src/memspine/config/loader.py; tests/combinations/test_config_validate_golden.py:143,174,191	
+D-12	VERIFIED	src/memspine/cli.py:109; tests/combinations/test_config_validate_golden.py:244,251; tests/combinations/test_template_boots.py	
+D-13	VERIFIED	tests/combinations/test_config_validate_golden.py:39,47; tests/unit/core/test_registry.py:17	
+D-14	PARTIAL	src/memspine/config/schema/root.py:58-63,104; src/memspine/runtime/container.py:631 memory_policy	Overrides NOT_WIRED: namespaces.<ns>.policies is accepted and documented (USAGE.md:1386), but no code reads it.
+D-15	REPLACED	src/memspine/plugins.py; tests/unit/test_plugins.py:94	Pinned third-party plug-ins now exist (MOD-02); the memory-type registry itself stays internal.
+D-16	VERIFIED	src/memspine/workers/{inline,temporal_runner,taskiq_runner}.py; tests/combinations/test_runner_boots.py:33	DBOS removed as the amended row says (ADR-071).
+D-17	VERIFIED	src/memspine/derive/pipeline/stages/table.py; .importlinter; tests/unit/test_import_contracts.py	
+D-18	PRESENT_UNTESTED	src/memspine/trust/pipeline/erasure.py:325,591 (_log.error); src/memspine/workers/inline.py:37 (_log.warning)	Both severities are in code; I found no test asserting the levels.
+D-19	VERIFIED	evals/ at repo root; pyproject.toml build targets	
+D-20	VERIFIED	mkdocs.yml; docs/adr/	
+D-21	PROCESS	pyproject.toml; CHANGELOG.md	Audience posture. ADR-086 has since dropped backward compatibility for the first cycle.
+D-22	VERIFIED	src/memspine/services/; src/memspine/clients/; .importlinter; tests/unit/test_import_contracts.py	
+D-23	VERIFIED	see rows E1-E9	Programme adopted; E2 and E8 are partial.
+D-24	VERIFIED	src/memspine/clients/{sqlite,lancedb,ladybug,tantivy}; tests/unit/clients/test_connectors.py:61	lmdb client gone; stubs became real adapters.
+D-25	REPLACED	src/memspine/services/lexical/base.py:86; tests/unit/test_engine_hybrid.py	FTS5 default and ILIKE fallback replaced by Tantivy in core (ADR-019 amendment, ADR-069).
+D-26	REPLACED	src/memspine/services/graph/; tests/unit/services/graph/test_parity.py:99	Default is now graph auto (D-88/ADR-064, D-105/ADR-081); kuzu alias removed.
+D-27	VERIFIED	src/memspine/core/policies/dedup.py; tests/unit/core/policies/test_dedup.py:85; tests/combinations/test_dedup_and_ingest_smoke.py:19	
+D-28	VERIFIED	src/memspine/memories/semantic/entities.py; tests/unit/derive/test_gliner_mentions.py:17	Selected by model.extraction slots now (ADR-082). Real model not exercised.
+D-29	PRESENT_UNTESTED	src/memspine/memories/resource/extraction.py:1-36; tests/combinations/test_dedup_and_ingest_smoke.py:67,87	Libraries not installed; only the plain-text fallback ran. See MEM-04.
+D-30	VERIFIED	no file-native profile in src/memspine/config/templates	
+D-31	REPLACED	src/memspine/services/llm/structured.py; src/memspine/services/llm/base.py:19; tests/unit/services/llm/test_structured*.py	instructor removed for own schema recovery; json-repair kept. No ADR found recording it (only CLAUDE.md).
+D-32	VERIFIED	src/memspine/derive/pipeline/stages/upkeep/maintenance.py; tests/unit/workers/test_lifecycle_pipelines.py	
+D-33	REPLACED	src/memspine/clients/openai_compat.py	D-109/ADR-085: own client; litellm removed.
+D-34	VERIFIED	pyproject.toml has no [cjk] extra	Skipped as decided.
+D-35	REPLACED	pyproject.toml	deepeval removed by D-92/ADR-070.
+D-36	VERIFIED	src/memspine/services/storage/sql_base/; tests/unit/test_alembic_single_head.py	
+D-37	VERIFIED	src/memspine/core/policies/dedup.py:76; src/memspine/store/records.py; tests/unit/core/policies/test_dedup.py:114	
+D-38	VERIFIED	src/memspine/store/; src/memspine/api/rest/app.py; tests/unit/api/rest/test_app.py:67	
+D-39	VERIFIED	src/memspine/clients/openai_compat.py; src/memspine/clients/weights/llama_cpp.py; tests/unit/providers/test_model_slot_descriptors.py:121,132	Now via D-109/ADR-085. llama_cpp not installed here.
+D-40	REPLACED	src/memspine/derive/knowledge/communities.py	Leiden replaced by built-in label propagation: D-110/ADR-086.
+D-41	VERIFIED	pyproject.toml dev extra (fakeredis); tests/unit/workers/test_taskiq_runner.py	
+D-42	PARTIAL	src/memspine/workers/taskiq_runner.py; src/memspine/store/records.py; src/memspine/read/pipeline/rerank.py	MemCube container and "uninitialized" backend marker not found in src; the other four patterns exist.
+D-43	PARTIAL	src/memspine/prompts/registry.py; src/memspine/cli.py; tests/unit/prompts/test_prompts.py	CLI has list, show, resolve only; no diff, set or rollback. Self-optimise hook has no caller. instructor replaced.
+D-44	VERIFIED	src/memspine/clients/sqlite/connector.py; tests/unit/test_engine.py:374	
+D-45	VERIFIED	tests/integration/test_event_log_modes.py:49,104; tests/unit/test_engine.py:449	
+D-46	VERIFIED	src/memspine/clients/openai_compat.py; tests/unit/clients/test_model_http_clients.py	
+D-47	VERIFIED	tests/unit/test_engine_p4.py:138,283,358; tests/unit/core/test_erasure.py:9	
+D-48	VERIFIED	tests/unit/test_engine_p5.py:63,131,225; tests/unit/memories/procedural/test_skills.py:59	
+D-49	VERIFIED	src/memspine/memories/associative/projector.py; tests/unit/test_engine_p6.py:60; tests/unit/memories/associative/test_ppr.py:13	Its sqlite_adjacency default is now graph auto (D-88/D-105).
+D-50	VERIFIED	tests/unit/test_engine_p7.py:54,65,140,173	
+D-51	VERIFIED	tests/unit/api/rest/test_app.py:67; tests/unit/workers/test_taskiq_runner.py; tests/unit/test_engine_p7b.py:83,154	
+D-52	VERIFIED	tests/unit/test_engine_p7.py:255,281,292,313,341	
+D-53	VERIFIED	src/memspine/services/lexical/base.py:86; tests/unit/services/lexical/test_rrf_fuse.py	FTS5 store part replaced by Tantivy (ADR-019 amendment).
+D-54	VERIFIED	tests/unit/services/vector/test_lancedb_rescore.py:64; tests/unit/test_engine_e4.py:64	
+D-55	REPLACED	src/memspine/derive/knowledge/communities.py	No register row of its own; it is ADR-028, replaced via D-68 by D-110/ADR-086.
+D-56	VERIFIED	src/memspine/core/integrity.py; tests/unit/test_engine_integrity.py:63,78,101	Built and wired although the row still says Proposed.
+D-57	VERIFIED	src/memspine/services/decider/; tests/unit/services/decider/test_decider.py:127; tests/unit/services/test_llm_call_counting.py	Key decision.provider replaced by model.decider (ADR-082). Row still says Proposed.
+D-58	VERIFIED	src/memspine/config/constants.py:563; tests/unit/config/test_assistant_template.py	
+D-59	VERIFIED	src/memspine/config/templates/base.yaml, core.yaml; tests/unit/config/test_assistant_template.py; tests/combinations/test_template_boots.py	
+D-60	VERIFIED	src/memspine/services/graph/ladybug.py; tests/unit/services/graph/test_ladybug.py:31	Default moved to auto (D-88); version pin is now >=0.22.1, not <0.22.
+D-61	VERIFIED	src/memspine/clients/sqlite/connector.py:168,204; tests/unit/clients/test_sqlite_encryption.py:88,161	sqlcipher3 not installed: the real encrypted-file test (:214) could not run here.
+D-62	VERIFIED	tests/unit/test_feedback.py:20,36; tests/unit/api/rest/test_feedback_route.py:38	
+D-63	VERIFIED	src/memspine/memories/episodic/lifecycle.py:59; tests/unit/memories/test_session_lifecycle.py:113,158	
+D-64	VERIFIED	tests/unit/test_erasure_reach.py:77,84,121,146	residual_risks field (erasure.py:766) has no test.
+D-65	VERIFIED	tests/unit/api/rest/test_app.py:438,475	
+D-66	VERIFIED	src/memspine/api/rest/auth.py; tests/unit/api/rest/test_auth.py:92,123,134	
+D-67	VERIFIED	tests/unit/test_privacy_verbs.py:69,110,176,279,346	
+D-68	REPLACED	src/memspine/derive/knowledge/communities.py	graspologic and community.algorithm removed by D-110/ADR-086; benchmark.yaml:22 and USAGE.md:48,1897 still name them.
+D-69	VERIFIED	tests/unit/test_list_cards.py:100,137,168	
+D-70	VERIFIED	src/memspine/core/read_filters.py:216; tests/unit/test_wave3_read.py:161,215,348	planner_version switch removed by ADR-086; the person/time leg stays.
+D-71	VERIFIED	tests/unit/test_wave3_read.py:411,536,629	
+D-72	VERIFIED	tests/unit/test_predict_calibrate.py:147; src/memspine/derive/pipeline/stages/knowledge/consolidate.py	
+D-73	VERIFIED	tests/unit/test_predict_calibrate.py:83,218,255	
+D-74	VERIFIED	tests/unit/test_query_encoder.py:90,126,182	
+D-75	VERIFIED	tests/unit/test_read_determinism.py:112,130,145	
+D-76	VERIFIED	src/memspine/services/decider/; tests/unit/services/decider/test_decision.py:113	Provider key is now model.decider (ADR-082). Real gliner2 model not exercised.
+D-77	VERIFIED	tests/unit/services/vector/test_lancedb_memory_bound.py:40	
+D-78	VERIFIED	src/memspine/prompts/registry.py:49; tests/unit/prompts/test_chat_by_shape.py:58,132	
+D-79	VERIFIED	tests/unit/test_routed_read_gates.py:225,256	
+D-80	VERIFIED	evals/tests/test_screen_cache.py:427,472	
+D-81	VERIFIED	tests/unit/test_raw_turn_floor.py:110; tests/unit/test_routed_read_gates.py:639	
+D-82	VERIFIED	tests/unit/core/test_firewall_signals.py:49,82; tests/unit/core/test_redaction_extended.py:41	
+D-83	PARTIAL	src/memspine/config/schema/read.py:924,929; tests/unit/test_rule_miner.py; tests/unit/test_as_of_read.py:58; tests/unit/test_prf_expansion.py:46	All keys exist; read.second_round and read.multi_intent_split are wired but no test names them.
+D-84	VERIFIED	tests/unit/test_procedural_v32.py:61,118,163,221	
+D-85	VERIFIED	tests/unit/test_rule_edges_engine.py:63,123	causal_walk_hops has no test of its own.
+D-86	VERIFIED	src/memspine/config/templates/base.yaml; tests/unit/test_current_state.py:114	
+D-87	VERIFIED	tests/unit/core/test_temporal_leg.py:46,63; tests/unit/clients/test_onnx_weights.py:159; tests/unit/test_wave_b_legs.py	Some keys moved into model/storage slots. Spot-checked, not every N-item.
+D-88	VERIFIED	src/memspine/services/graph/; tests/unit/test_graph_semantic_entities.py:48,74,136	
+D-89	VERIFIED	tests/unit/test_wave_c_legs.py:24; tests/unit/services/vector/test_per_namespace_store.py; tests/unit/test_brief.py:13	Per-namespace tables are now a LanceDB slot setting. Spot-checked, not all 30 items.
+D-90	VERIFIED	src/memspine/providers/{registry,changes}.py; tests/unit/providers/test_provider_changes.py:143,168	
+D-91	VERIFIED	src/memspine/providers/recovery.py; tests/unit/providers/test_provider_recovery.py:171; tests/unit/providers/test_remote_search_providers.py:148	
+D-92	VERIFIED	scripts/audit_dependencies.py; .github/workflows/ci.yml	Audit script not re-run by me.
+D-93	VERIFIED	tests/unit/workers/test_temporal_runner.py:337; tests/integration/test_temporal_resonate_recovery.py:75	
+D-94	VERIFIED	tests/unit/derive/test_gliner_structured.py:114,178,231	
+D-95	VERIFIED	src/memspine/core/policies/dedup.py:76; tests/unit/core/policies/test_dedup.py:128	
+D-96	REPLACED	src/memspine/clients/weights/shared.py	models.gliner replaced by D-97 then D-106; sharing moved to ADR-079. The bounded RRF part stays.
+D-97	REPLACED	src/memspine/config/schema/model.py; tests/unit/config/test_model_slots.py:271	Named profiles replaced by D-106/ADR-082; bounded escalation kept.
+D-98	VERIFIED	tests/unit/derive/test_gliner_mentions.py:17,91; tests/unit/memories/semantic/test_gliner_annotations.py:88,138	
+D-99	VERIFIED	src/memspine/ingest/gateway.py; src/memspine/runtime/outbox.py; tests/unit/runtime/test_outbox.py	Implemented; ADR-077 header still says design in review.
+D-100	VERIFIED	tests/unit/memories/associative/test_entity_identity.py:84; tests/scenarios/test_scenario_change_residence.py:45	Built with later amendments ADR-089/099/102. Merge and alias follow-ups (RM-145) open.
+D-101	VERIFIED	src/memspine/ingest/windows.py; tests/unit/runtime/test_session_keyed_windows.py:61	Row says off by default; base now turns window extraction on.
+D-102	VERIFIED	src/memspine/providers/shared.py; tests/unit/providers/test_shared_registry.py:41,68; tests/unit/providers/test_shared_multi_engine.py:75	
+D-103	VERIFIED	src/memspine/ (single tree); tests/unit/schemas/test_durable_models.py:113	Restructure holds; the migration-time upcaster was dropped by D-110/ADR-086.
+D-104	VERIFIED	src/memspine/services/graph/qualifiers.py:552; tests/unit/derive/test_sensitivity.py:55; tests/unit/wiring/test_rm93_graph_filter.py	
+D-105	VERIFIED	src/memspine/config/schema/storage.py; tests/unit/config/test_storage_slots.py:44,103; tests/unit/providers/test_locality.py:138	
+D-106	VERIFIED	src/memspine/config/schema/model.py; tests/unit/config/test_model_slots.py:54,126	One test there fails now (test_weights_settings_drop_consumer_fields), caused by the uncommitted decision-model work.
+D-107	VERIFIED	src/memspine/clients/mongodb/launcher.py; tests/unit/providers/test_mongodb_managed.py:36,70	Real server launch not run by me.
+D-108	VERIFIED	src/memspine/clients/weights/onnx_catalogue.py; tests/unit/clients/test_onnx_weights.py:159; tests/unit/services/embedding/test_onnx_parity.py:25	Numeric parity test skipped here: pinned model files are not in the local cache.
+D-109	VERIFIED	src/memspine/clients/openai_compat.py; tests/unit/clients/test_model_http_clients.py:133,173	
+D-110	VERIFIED	src/memspine/derive/knowledge/communities.py; tests/unit/services/storage/test_baseline.py	
+D-111	VERIFIED	scripts/record_verification_run.py; tests/quarantine.txt; tests/unit/test_quarantine_plugin.py	
+D-112	VERIFIED	src/memspine/schemas/durable/semantic.py; tests/unit/wiring/test_rm129_claim_axes.py	
+D-113	VERIFIED	src/memspine/memories/associative/entities.py:112; tests/unit/memories/associative/test_entity_identity.py:84,96	Public merge/alias/pin follow-ups open (RM-145).
+D-114	VERIFIED	tests/unit/runtime/test_session_keyed_windows.py:61; tests/unit/ingest/test_message_ingestion.py:105	Clause "naive times stay civil text" was replaced by D-126/ADR-102.
+D-115	VERIFIED	src/memspine/runtime/temporal_outbox.py; tests/unit/runtime/test_temporal_outbox.py:133,277	
+D-116	VERIFIED	tests/unit/compose/test_budget_guard.py; tests/unit/compose/test_bundle_manifest.py:68; tests/unit/compose/test_packer_parity.py:111	
+D-117	VERIFIED	src/memspine/config/templates/base.yaml; src/memspine/cli.py:438; tests/unit/test_cli_models_fetch.py:81	
+D-118	VERIFIED	src/memspine/semantics/domains.py; tests/unit/semantics/test_domains.py:50,74	
+D-119	VERIFIED	tests/unit/wiring/test_adr095_erasure_gate.py:205,229	
+D-120	PROCESS	infra/local-services.compose.yaml; tests/unit/test_local_services_launcher.py	Release workflow and timing-host rule; only the local service stack is code.
+D-121	VERIFIED	src/memspine/providers/graph_rebuild.py:510; tests/unit/services/storage/test_graph_route_sql.py	Built; original-scale native acceptance (RM-165) still open.
+D-122	PARTIAL	src/memspine/services/storage/intake_mongo.py; src/memspine/runtime/outbox_mongo.py; tests/unit/runtime/test_outbox_mongo.py	No register row; ADR-098 is only Proposed. All 11 tests skipped (need MongoDB); RM-152 open.
+D-123	VERIFIED	src/memspine/derive/information/extract/discourse_rules.py:861; tests/scenarios/test_scenario_change_residence.py:45,86,153	
+D-124	MISSING	docs/adr/ADR-100-one-claim-many-labels.md (status line)	Accepted direction, not implemented; stored contract still needs review (RM-213).
+D-125	PARTIAL	src/memspine/derive/knowledge/claim_change.py; tests/scenarios/test_scenario_claim_change.py:103	Followed only for home and job changes; not a general layer (RM-166).
+D-126	PARTIAL	tests/scenarios/test_scenario_event_dates.py:29,51,111; tests/unit/test_event_time_zones.py	Both dates are kept; "newest is current" applies only to homes and jobs, rest is RM-166.
+D-127	VERIFIED	src/memspine/derive/knowledge/claim_change.py; src/memspine/trust/claim_disputes.py; tests/scenarios/test_scenario_claim_change.py:103,120,131	
+D-128	VERIFIED	src/memspine/services/decider/jev.py; tests/unit/services/decider/test_jev.py:63,105,120	Tested against a fake server only.
+ADR-000	PROCESS	docs/adr/ADR-000-template.md	Template, not a decision.
+ADR-001	VERIFIED	src/memspine/store/events.py:51; tests/unit/test_engine.py:40	
+ADR-002	VERIFIED	pyproject.toml extras; tests/unit/test_import_contracts.py	Core now also carries tantivy, onnxruntime and dishka by later decisions.
+ADR-003	REPLACED	src/memspine/services/; tests/unit/services/cache/test_cashews_cache.py	LMDB gone (ADR-022 amendment), FTS5 gone (Tantivy); LanceDB and SQLite stay; slots now ADR-081.
+ADR-004	VERIFIED	src/memspine/services/; src/memspine/clients/; .importlinter; tests/unit/test_import_contracts.py	
+ADR-005	REPLACED	src/memspine/workers/; tests/combinations/test_runner_boots.py:33	DBOS runner replaced by Temporal/Resonate (D-93/ADR-071); the seam and dead-letter rule remain.
+ADR-006	PARTIAL	src/memspine/config/schema/root.py:58-63,104; src/memspine/runtime/container.py:631 memory_policy	Overrides NOT_WIRED: namespaces.<ns>.policies is accepted and documented (USAGE.md:1386), but no code reads it.
+ADR-007	PROCESS	pyproject.toml; CHANGELOG.md	Audience posture. ADR-086 has since dropped backward compatibility for the first cycle.
+ADR-008	PARTIAL	src/memspine/core/policies/dedup.py; src/memspine/store/records.py	Mixed: dedup, hashing, orjson followed; instructor, graspologic, deepeval replaced; MemCube never built.
+ADR-009	PARTIAL	src/memspine/prompts/registry.py; src/memspine/cli.py; tests/unit/prompts/test_prompts.py	CLI has list, show, resolve only; no diff, set or rollback. Self-optimise hook has no caller. instructor replaced.
+ADR-010	VERIFIED	src/memspine/clients/sqlite/connector.py; tests/unit/test_engine.py:374	
+ADR-011	VERIFIED	tests/integration/test_event_log_modes.py:49,104; tests/unit/test_engine.py:449	
+ADR-012	VERIFIED	src/memspine/clients/openai_compat.py; tests/unit/clients/test_model_http_clients.py	
+ADR-013	VERIFIED	tests/unit/test_engine_p4.py:138,283,358; tests/unit/core/test_erasure.py:9	
+ADR-014	VERIFIED	tests/unit/test_engine_p5.py:63,131,225; tests/unit/memories/procedural/test_skills.py:59	
+ADR-015	VERIFIED	src/memspine/memories/associative/projector.py; tests/unit/test_engine_p6.py:60; tests/unit/memories/associative/test_ppr.py:13	Its sqlite_adjacency default is now graph auto (D-88/D-105).
+ADR-016	VERIFIED	tests/unit/test_engine_p7.py:54,65,140,173	
+ADR-017	VERIFIED	tests/unit/api/rest/test_app.py:67; tests/unit/workers/test_taskiq_runner.py; tests/unit/test_engine_p7b.py:83,154	
+ADR-018	VERIFIED	tests/unit/test_engine_p7.py:255,281,292,313,341	
+ADR-019	VERIFIED	src/memspine/services/lexical/base.py:86; tests/unit/services/lexical/test_rrf_fuse.py	FTS5 store part replaced by Tantivy (ADR-019 amendment).
+ADR-020	VERIFIED	tests/unit/services/vector/test_lancedb_rescore.py:64; tests/unit/test_engine_e4.py:64	
+ADR-021	VERIFIED	src/memspine/services/vector/lancedb_store.py; tests/unit/services/vector/test_lancedb_rescore.py:45	
+ADR-022	VERIFIED	src/memspine/services/cache/cashews.py; tests/unit/services/cache/test_cashews_cache.py	As amended: cashews replaced LMDB. No live Redis/Valkey run by me.
+ADR-023	VERIFIED	src/memspine/services/secrets/aws.py; tests/unit/services/secrets/test_secrets.py	
+ADR-024	REPLACED	src/memspine/clients/openai_compat.py	D-109/ADR-085: own client; litellm removed.
+ADR-025	VERIFIED	src/memspine/services/storage/postgres/; tests/unit/services/storage/test_records_conformance.py	FTS5 part gone. Live Postgres not run; the older contract test fails, see PORT-06.
+ADR-026	VERIFIED	src/memspine/derive/pipeline/stages/knowledge/extract_graph.py; tests/unit/workers/test_extract_graph.py:104,111; tests/unit/test_reflexion_ablation.py:67	Leiden step it feeds is now label propagation (ADR-086).
+ADR-027	VERIFIED	src/memspine/store/records.py:255; tests/unit/test_engine_group_tags.py:31,55	
+ADR-028	REPLACED	src/memspine/derive/knowledge/communities.py	Replaced by ADR-043, then ADR-086.
+ADR-029	VERIFIED	src/memspine/core/integrity.py; tests/unit/test_engine_integrity.py:63,78,101	Built although status is still proposed.
+ADR-030	VERIFIED	src/memspine/core/policies/scoring.py; tests/unit/core/policies/test_scoring.py	Built and default in base (ADR-033), although status still says proposed.
+ADR-031	VERIFIED	src/memspine/services/decider/; tests/unit/services/decider/test_decider.py:127; tests/unit/services/test_llm_call_counting.py	Built although still proposed; key is now model.decider (ADR-082).
+ADR-032	VERIFIED	src/memspine/config/constants.py:563; tests/unit/config/test_assistant_template.py	
+ADR-033	VERIFIED	src/memspine/config/templates/base.yaml, core.yaml; tests/unit/config/test_assistant_template.py; tests/combinations/test_template_boots.py	
+ADR-034	VERIFIED	src/memspine/services/graph/ladybug.py; tests/unit/services/graph/test_ladybug.py:31	Default moved to auto (D-88); version pin is now >=0.22.1, not <0.22.
+ADR-035	VERIFIED	src/memspine/clients/sqlite/connector.py:168,204; tests/unit/clients/test_sqlite_encryption.py:88,161	sqlcipher3 not installed: the real encrypted-file test (:214) could not run here.
+ADR-036	VERIFIED	tests/unit/test_feedback.py:20,36; tests/unit/api/rest/test_feedback_route.py:38	
+ADR-037	VERIFIED	src/memspine/memories/episodic/lifecycle.py:59; tests/unit/memories/test_session_lifecycle.py:113,158	
+ADR-038	PROCESS	no file in docs/adr	Number never assigned.
+ADR-039	VERIFIED	tests/unit/test_erasure_reach.py:77,84,121,146	residual_risks field (erasure.py:766) has no test.
+ADR-040	VERIFIED	tests/unit/api/rest/test_app.py:438,475	
+ADR-041	VERIFIED	src/memspine/api/rest/auth.py; tests/unit/api/rest/test_auth.py:92,123,134	
+ADR-042	VERIFIED	tests/unit/test_privacy_verbs.py:69,110,176,279,346	
+ADR-043	REPLACED	src/memspine/derive/knowledge/communities.py	graspologic and community.algorithm removed by D-110/ADR-086; benchmark.yaml:22 and USAGE.md:48,1897 still name them.
+ADR-044	VERIFIED	tests/unit/test_list_cards.py:100,137,168	
+ADR-045	PROCESS	no file in docs/adr	Number never assigned.
+ADR-046	VERIFIED	src/memspine/core/read_filters.py:216; tests/unit/test_wave3_read.py:161,215,348	File still says proposed, register says accepted. planner_version removed by ADR-086.
+ADR-047	VERIFIED	tests/unit/test_wave3_read.py:411,536,629	File still says proposed; register says accepted.
+ADR-048	VERIFIED	tests/unit/test_predict_calibrate.py:147; src/memspine/derive/pipeline/stages/knowledge/consolidate.py	
+ADR-049	VERIFIED	tests/unit/test_predict_calibrate.py:83,218,255	
+ADR-050	VERIFIED	tests/unit/test_query_encoder.py:90,126,182	
+ADR-051	VERIFIED	tests/unit/test_read_determinism.py:112,130,145	
+ADR-052	VERIFIED	src/memspine/services/decider/; tests/unit/services/decider/test_decision.py:113	Provider key is now model.decider (ADR-082). Real gliner2 model not exercised.
+ADR-053	VERIFIED	tests/unit/services/vector/test_lancedb_memory_bound.py:40	
+ADR-054	VERIFIED	src/memspine/prompts/registry.py:49; tests/unit/prompts/test_chat_by_shape.py:58,132	
+ADR-055	VERIFIED	tests/unit/test_routed_read_gates.py:225,256	
+ADR-056	VERIFIED	evals/tests/test_screen_cache.py:427,472	
+ADR-057	VERIFIED	tests/unit/test_raw_turn_floor.py:110; tests/unit/test_routed_read_gates.py:639	
+ADR-058	VERIFIED	tests/unit/core/test_firewall_signals.py:49,82; tests/unit/core/test_redaction_extended.py:41	
+ADR-059	PARTIAL	src/memspine/config/schema/read.py:924,929; tests/unit/test_rule_miner.py; tests/unit/test_as_of_read.py:58; tests/unit/test_prf_expansion.py:46	All keys exist; read.second_round and read.multi_intent_split are wired but no test names them.
+ADR-060	VERIFIED	tests/unit/test_procedural_v32.py:61,118,163,221	
+ADR-061	VERIFIED	tests/unit/test_rule_edges_engine.py:63,123	causal_walk_hops has no test of its own.
+ADR-062	VERIFIED	src/memspine/config/templates/base.yaml; tests/unit/test_current_state.py:114	
+ADR-063	VERIFIED	tests/unit/core/test_temporal_leg.py:46,63; tests/unit/clients/test_onnx_weights.py:159; tests/unit/test_wave_b_legs.py	Some keys moved into model/storage slots. Spot-checked, not every N-item.
+ADR-064	VERIFIED	src/memspine/services/graph/; tests/unit/test_graph_semantic_entities.py:48,74,136	
+ADR-065	VERIFIED	tests/unit/test_wave_c_legs.py:24; tests/unit/services/vector/test_per_namespace_store.py; tests/unit/test_brief.py:13	Per-namespace tables are now a LanceDB slot setting. Spot-checked, not all 30 items.
+ADR-066	VERIFIED	src/memspine/ingest/windows.py; tests/unit/runtime/test_session_keyed_windows.py:61	Row says off by default; base now turns window extraction on.
+ADR-067	VERIFIED	src/memspine/ (single tree); tests/unit/schemas/test_durable_models.py:113	Restructure holds; the migration-time upcaster was dropped by D-110/ADR-086.
+ADR-068	VERIFIED	src/memspine/providers/{registry,changes}.py; tests/unit/providers/test_provider_changes.py:143,168	Deployment controller for real production switching not proven here.
+ADR-069	VERIFIED	src/memspine/providers/recovery.py; tests/unit/providers/test_provider_recovery.py:171; tests/unit/providers/test_remote_search_providers.py:148	
+ADR-070	VERIFIED	scripts/audit_dependencies.py; .github/workflows/ci.yml	Audit script not re-run by me.
+ADR-071	VERIFIED	tests/unit/workers/test_temporal_runner.py:337; tests/integration/test_temporal_resonate_recovery.py:75	
+ADR-072	VERIFIED	tests/unit/derive/test_gliner_structured.py:114,178,231	
+ADR-073	VERIFIED	src/memspine/core/policies/dedup.py:76; tests/unit/core/policies/test_dedup.py:128	
+ADR-074	REPLACED	src/memspine/clients/weights/shared.py	models.gliner replaced by D-97 then D-106; sharing moved to ADR-079. The bounded RRF part stays.
+ADR-075	REPLACED	src/memspine/config/schema/model.py; tests/unit/config/test_model_slots.py:271	Named profiles replaced by D-106/ADR-082; bounded escalation kept.
+ADR-076	VERIFIED	tests/unit/derive/test_gliner_mentions.py:17,91; tests/unit/memories/semantic/test_gliner_annotations.py:88,138	
+ADR-077	VERIFIED	src/memspine/ingest/gateway.py; src/memspine/runtime/outbox.py; tests/unit/runtime/test_outbox.py	Implemented; ADR-077 header still says design in review.
+ADR-078	VERIFIED	tests/unit/memories/associative/test_entity_identity.py:84; tests/scenarios/test_scenario_change_residence.py:45	Built with later amendments ADR-089/099/102. Merge and alias follow-ups (RM-145) open.
+ADR-079	VERIFIED	src/memspine/providers/shared.py; tests/unit/providers/test_shared_registry.py:41,68; tests/unit/providers/test_shared_multi_engine.py:75	
+ADR-080	VERIFIED	src/memspine/services/graph/qualifiers.py:552; tests/unit/derive/test_sensitivity.py:55; tests/unit/wiring/test_rm93_graph_filter.py	
+ADR-081	VERIFIED	src/memspine/config/schema/storage.py; tests/unit/config/test_storage_slots.py:44,103; tests/unit/providers/test_locality.py:138	
+ADR-082	VERIFIED	src/memspine/config/schema/model.py; tests/unit/config/test_model_slots.py:54,126	One test there fails now (test_weights_settings_drop_consumer_fields), caused by the uncommitted decision-model work.
+ADR-083	VERIFIED	src/memspine/clients/mongodb/launcher.py; tests/unit/providers/test_mongodb_managed.py:36,70	Real server launch not run by me.
+ADR-084	VERIFIED	src/memspine/clients/weights/onnx_catalogue.py; tests/unit/clients/test_onnx_weights.py:159; tests/unit/services/embedding/test_onnx_parity.py:25	Numeric parity test skipped here: pinned model files are not in the local cache.
+ADR-085	VERIFIED	src/memspine/clients/openai_compat.py; tests/unit/clients/test_model_http_clients.py:133,173	
+ADR-086	VERIFIED	src/memspine/derive/knowledge/communities.py; tests/unit/services/storage/test_baseline.py	
+ADR-087	VERIFIED	scripts/record_verification_run.py; tests/quarantine.txt; tests/unit/test_quarantine_plugin.py	
+ADR-088	VERIFIED	src/memspine/schemas/durable/semantic.py; tests/unit/wiring/test_rm129_claim_axes.py	
+ADR-089	VERIFIED	src/memspine/memories/associative/entities.py:112; tests/unit/memories/associative/test_entity_identity.py:84,96	Public merge/alias/pin follow-ups open (RM-145).
+ADR-090	VERIFIED	tests/unit/runtime/test_session_keyed_windows.py:61; tests/unit/ingest/test_message_ingestion.py:105	Clause "naive times stay civil text" was replaced by D-126/ADR-102.
+ADR-091	VERIFIED	src/memspine/runtime/temporal_outbox.py; tests/unit/runtime/test_temporal_outbox.py:133,277	
+ADR-092	VERIFIED	tests/unit/compose/test_budget_guard.py; tests/unit/compose/test_bundle_manifest.py:68; tests/unit/compose/test_packer_parity.py:111	
+ADR-093	VERIFIED	src/memspine/config/templates/base.yaml; src/memspine/cli.py:438; tests/unit/test_cli_models_fetch.py:81	
+ADR-094	VERIFIED	src/memspine/semantics/domains.py; tests/unit/semantics/test_domains.py:50,74	
+ADR-095	VERIFIED	tests/unit/wiring/test_adr095_erasure_gate.py:205,229	
+ADR-096	PROCESS	infra/local-services.compose.yaml; tests/unit/test_local_services_launcher.py	Release workflow and timing-host rule; only the local service stack is code.
+ADR-097	VERIFIED	src/memspine/providers/graph_rebuild.py:510; tests/unit/services/storage/test_graph_route_sql.py	Built; original-scale native acceptance (RM-165) still open.
+ADR-098	PARTIAL	src/memspine/services/storage/intake_mongo.py; src/memspine/runtime/outbox_mongo.py; tests/unit/runtime/test_outbox_mongo.py	No register row; ADR-098 is only Proposed. All 11 tests skipped (need MongoDB); RM-152 open.
+ADR-099	VERIFIED	src/memspine/derive/information/extract/discourse_rules.py:861; tests/scenarios/test_scenario_change_residence.py:45,86,153	
+ADR-100	MISSING	docs/adr/ADR-100-one-claim-many-labels.md (status line)	Accepted direction, not implemented; stored contract still needs review (RM-213).
+ADR-101	PARTIAL	src/memspine/derive/knowledge/claim_change.py; tests/scenarios/test_scenario_claim_change.py:103	Followed only for home and job changes; not a general layer (RM-166).
+ADR-102	PARTIAL	tests/scenarios/test_scenario_event_dates.py:29,51,111; tests/unit/test_event_time_zones.py	Both dates are kept; "newest is current" applies only to homes and jobs, rest is RM-166.
+ADR-103	VERIFIED	src/memspine/derive/knowledge/claim_change.py; src/memspine/trust/claim_disputes.py; tests/scenarios/test_scenario_claim_change.py:103,120,131	
+ADR-104	VERIFIED	src/memspine/services/decider/jev.py; tests/unit/services/decider/test_jev.py:63,105,120	Tested against a fake server only.
+RM-59-directive-isolation	VERIFIED	docs/adr/RM-59-directive-isolation.md; tests/unit/derive/test_rm59_directive_isolation.py:459,714	A note in docs/adr, not a numbered ADR.
+PROJECT.md:17	REPLACED	.planning/PROJECT.md says: litellm cloud swap	litellm removed; own HTTP client (ADR-085). Also lines 36, 72, 85, 121, 133, 143.
+PROJECT.md:17b	REPLACED	.planning/PROJECT.md says: LMDB cache	LMDB removed; cashews disk cache (ADR-022 amendment). Also lines 112, 131.
+PROJECT.md:18	REPLACED	.planning/PROJECT.md says: simple profile byte-identical	No longer held: base settings changed by ADR-033, 062, 086 and 093. Also line 90.
+PROJECT.md:47	REPLACED	.planning/PROJECT.md says: REL-03 still open	Baseline squashed under ADR-086 (migration 0001_baseline). Migration 0009 (line 129) no longer exists.
+PROJECT.md:53	REPLACED	.planning/PROJECT.md says: no REST auth, deferred to v2	Optional auth modes exist (ADR-041); default is still none.
+PROJECT.md:56	REPLACED	.planning/PROJECT.md says: MCP not built; seats in protocols/	MCP server is built; the folder is now api/ (WebSocket and gRPC still absent).
+PROJECT.md:57	REPLACED	.planning/PROJECT.md says: third-party plugins provisional	Pinned third-party plug-ins are supported (plugins.py).
+PROJECT.md:59	REPLACED	.planning/PROJECT.md says: Weaviate and Neo4j only stubs	Real adapters exist, plus OpenSearch, pgvector, MongoDB and S3 (ADR-069, ADR-081).
+PROJECT.md:66	REPLACED	.planning/PROJECT.md says: register to D-54, 25 ADRs	Register now runs to D-128 and ADR files to ADR-104. Also line 73.
+PROJECT.md:85	REPLACED	.planning/PROJECT.md says: allowed core additions list	Core now also has onnxruntime, tokenizers, tantivy and others (ADR-084, ADR-019 amendment).
+PROJECT.md:89	REPLACED	.planning/PROJECT.md says: runners inline/DBOS/taskiq	DBOS replaced by Temporal with Resonate (ADR-071). Also line 114.
+PROJECT.md:91	REPLACED	.planning/PROJECT.md says: hybrid RRF and ladybug default off	Hybrid is on by default; graph auto uses LadybugDB when installed (ADR-019 amendment, ADR-064).
+PROJECT.md:96	REPLACED	.planning/PROJECT.md says: sqlite_adjacency default, kuzu opt-in	Now sql_adjacency under graph auto; kuzu removed (ADR-064, ADR-081). Also lines 112 and 124.
+PROJECT.md:117	REPLACED	.planning/PROJECT.md says: ADR-008 library list	instructor, litellm and graspologic are gone (ADR-085, ADR-086).
+PROJECT.md:128	REPLACED	.planning/PROJECT.md says: FTS5 lexical port	SQLite FTS5 leg removed; Tantivy is the core lexical store. Also lines 112 and 134.

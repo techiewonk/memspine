@@ -2,284 +2,196 @@
 
 ## Overview
 
-memspine grew from an event-sourced substrate into a full cognitive-memory engine (all nine memory
-types over an append-only log, Phases 1–8 / P0–P7), then proved its headline promise — composable,
-swappable stores — by rewiring every backend behind a capability port (Phases 9–14 / ADR-021…025:
-LanceDB-sole vector, pluggable cache, pluggable secrets, litellm gateway, lexical parity,
-dialect-neutral Postgres storage). Both efforts are landed and green. What remains is a short v0.1
-release-hardening tail (Phases 15–17): finalize the user-facing docs, run the swappable backends
-under live contract tests, and squash migrations to a clean baseline.
+The engine, its nine memory types and its replaceable stores are built and were checked again on 2026-12-26
+([audit](audit-2026-12-26/README.md)). The weak part is the behaviour people notice: of 44 memory
+scenarios, 3 work fully. v0.4 finishes the base and makes the core of memory reliable (26 scenarios);
+v0.5 covers the other 18.
 
 ## Milestones
 
-- ✅ **Cognitive Memory Engine v0.1 (P0–P7)** — Phases 1–8 (landed & green)
-- ✅ **Composable & Swappable Stores** — Phases 9–14 (landed & green)
-- 🚧 **v0.1 Release Hardening** — Phases 15–17 (in progress)
+- ✅ **v0.1 Engine, Stores and Release Hardening** - Phases 1-17 (closed; [history](archive/before-v0.4/ROADMAP.md))
+- 🚧 **v0.4 Core Memory** - Phases 18-24 (in progress)
+- 📋 **v0.5 Wider Memory** - planned after v0.4
+
+v0.2 and v0.3 were plan names, not releases; their open items were checked and moved here or dropped.
+
+## How Every Phase Runs
+
+1. **Agree:** the owner chooses the expected behaviour from examples (`/gsd-discuss-phase`).
+2. **Today:** what exists, what is switched off, what is missing (start from the audit).
+3. **Plan:** exact files in the current structure (`/gsd-plan-phase`).
+4. **Build:** rules, then a small local model, else keep both and flag. A language model is optional.
+   A model never decides privacy, permission or deletion.
+5. **Prove:** invented examples in several wordings, including cases where memory must not change;
+   the full check with 0 new failures; a separate review; one local commit per step.
 
 ## Phases
 
-<details>
-<summary>✅ Cognitive Memory Engine v0.1 — Phases 1–8 (P0–P7, COMPLETE)</summary>
+### 🚧 v0.4 Core Memory (In Progress)
 
-### Phase 1: Substrate
-**Goal**: An event-sourced core others build on — the append-only log, config, storage, secrets, and firewall-ready schema.
-**Depends on**: Nothing (first phase)
-**Requirements**: CORE-01, CORE-02, CORE-03, CORE-04, CORE-05
+- [ ] **Phase 18: Finish the Base** - The base is clean: the local model is finished, examples work, no setting is silently ignored, and one check covers everything.
+- [ ] **Phase 19: Privacy and Forgetting** - A request to forget works, erasing a person is complete, secrets stay hidden and users are kept apart.
+- [ ] **Phase 20: One Method for Changing Facts** - The method that works for homes and jobs works for every kind of fact.
+- [ ] **Phase 21: What Counts as a Fact** - The right facts are stored about the right person, in many wordings.
+- [ ] **Phase 22: Time** - Dates, order, duration and earlier states are answered correctly.
+- [ ] **Phase 23: Finding the Answer** - The right memories come back, complete, and memspine says when it does not know.
+- [ ] **Phase 24: Release Check** - v0.4 is proven on real services and measured once.
+
+## Phase Details
+
+### Phase 18: Finish the Base
+**Goal**: The base is clean: the local model is finished, examples work, no setting is silently ignored, and one check covers everything.
+**Depends on**: Nothing
+**Requirements**: BASE-01, BASE-02, BASE-03, BASE-04, BASE-05
+**Scenarios**: none
+**Code**: `config/`, `runtime/`, `providers/`, `docs/`, `tests/integration/`
 **Success Criteria** (what must be TRUE):
-  1. A write appends to `memory_events` and `Engine.rebuild()` reconstructs every projector from the log alone
-  2. Retention modes (full/rolling/ephemeral, optional zstd) honor projector high-water marks; loss surfaces as audit taint
-  3. Config resolves through the full layering order with per-key source tracking; `extends` cycles are rejected
-  4. A missing capability raises `MissingServiceError` naming the extra to install
-  5. The P0 DDL carries firewall + provenance/lifecycle columns and xxhash/fastuuid/orjson fields
-**Plans**: Landed (P0)
+  1. In a default setup, 'I live in Lisbon now' after 'I live in Porto' is decided by the local model, or both facts stay flagged
+  2. The README quickstart runs as written in a fresh folder
+  3. A setting that has no effect is rejected with a message that says why
+  4. The full check, including the integration folder, ends with 0 failures
+**Plans**: 5 plans (refined when the phase is planned)
 
 Plans:
-- [x] 01: Substrate — core/*, config, SQLite storage (SQLAlchemy Core + Alembic, aiosqlite), secrets, observability, CLI config, retention
+- [ ] 18-01: Finish, test, document and commit the local model (ADR-105) (code started, not committed)
+- [ ] 18-02: Fix the README quickstart and guide examples, with a test that runs them
+- [ ] 18-03: Connect or reject settings and helpers that do nothing
+- [ ] 18-04: Repair the storage contract test, formatting and skip review; add the integration folder to the full check
+- [ ] 18-05: Split the remaining large modules and remove the import exception
 
-### Phase 2: Working Memory + Retrieval
-**Goal**: The first memory type round-trips through the real pipeline with cache-friendly retrieval.
-**Depends on**: Phase 1
-**Requirements**: MEM-01, RET-01, RET-02
+### Phase 19: Privacy and Forgetting
+**Goal**: A request to forget works, erasing a person is complete, secrets stay hidden and users are kept apart.
+**Depends on**: Phase 18
+**Requirements**: PRIV-01, PRIV-02, PRIV-03, PRIV-04, PRIV-05, PRIV-06
+**Scenarios**: 11, 21, 38, 44
+**Code**: `trust/`, `workers/windows/forget.py`, `ingest/`, `api/engine/erasure.py`, `api/engine/writing.py`, `read/pipeline/scope_guard.py`
 **Success Criteria** (what must be TRUE):
-  1. A working-memory write→read round-trips end to end
-  2. Assembly places context in stability-sorted order with a cache boundary and reports `cached_tokens`
-  3. Embedding + extraction caches hit on repeat content, keyed by embedder-id + prompt-version
-**Plans**: Landed (P1)
+  1. After 'Forget that I live in X' and a hard forget, no store returns X
+  2. After erasing a person, no message, fact, summary or search hit from them is left
+  3. A spoken password is not readable in any read result
+  4. One user's private message is not returned to another user of the same space
+  5. A fact corrected by hand is replaced by a later move
+**Plans**: 5 plans (refined when the phase is planned)
 
 Plans:
-- [x] 02: Working memory, services/llm (local providers), embedding/vector/cache defaults, scoring+assembly (E2), inline worker, embedding cache (E3)
+- [ ] 19-01: Agree the expected behaviour with examples
+- [ ] 19-02: Forget requests
+- [ ] 19-03: Erasing a person
+- [ ] 19-04: Secrets and hostile text
+- [ ] 19-05: Users in one space; view, correct, remove
 
-### Phase 3: Semantic Memory
-**Goal**: Durable facts with dedup, entity resolution, and a prompts-as-data subsystem.
-**Depends on**: Phase 2
-**Requirements**: MEM-02, PRM-01
+### Phase 20: One Method for Changing Facts
+**Goal**: The method that works for homes and jobs works for every kind of fact.
+**Depends on**: Phase 19
+**Requirements**: CHG-01, CHG-02, CHG-03, CHG-04, CHG-05, CHG-06, CHG-07, CHG-08
+**Scenarios**: 1, 2, 3, 9, 33
+**Code**: `derive/knowledge/`, `semantics/`, `store/`, `trust/claim_disputes.py`, `workers/windows/resolve.py`
 **Success Criteria** (what must be TRUE):
-  1. A semantic write→read round-trips; two-stage dedup (MinHash-LSH → cosine confirm) collapses near-duplicates
-  2. Optional gliner2 entity resolution links mentions to entities
-  3. Every internal LLM call resolves a named, versioned prompt from the YAML pack via the registry with config-layered overrides
-**Plans**: Landed (P2)
+  1. 'I no longer like chess' ends the like and does not leave both
+  2. 'I started a new job at X' replaces the old job
+  3. Late or edited messages give the same memory as messages in order
+  4. Unclear changes keep both facts, flagged, for every kind of fact
+**Plans**: 5 plans (refined when the phase is planned)
 
 Plans:
-- [x] 03: Semantic memory, dedup (datasketch), entities (gliner2), prompts subsystem, instructor structured output, E9 YAML/CoD
+- [ ] 20-01: Review the stored contract of one claim with many labels (ADR-100)
+- [ ] 20-02: Build it, with replay, erase and rebuild proven
+- [ ] 20-03: Give each kind of fact its change rule in the vocabulary, read by one resolver
+- [ ] 20-04: Endings and corrections
+- [ ] 20-05: Late, edited and conflicting messages
 
-### Phase 4: Episodic + Lifecycle
-**Goal**: Time-ordered episodes plus the background learning dynamics that consolidate, decay, and compress them.
-**Depends on**: Phase 3
-**Requirements**: MEM-03, LRN-01, LRN-02, LRN-03
+### Phase 21: What Counts as a Fact
+**Goal**: The right facts are stored about the right person, in many wordings.
+**Depends on**: Phase 20
+**Requirements**: FACT-01, FACT-02, FACT-03, FACT-04, FACT-05, FACT-06, FACT-07, FACT-08, FACT-09
+**Scenarios**: 4, 5, 6, 7, 10, 12, 13, 43
+**Code**: `derive/information/`, `services/decider/`, `memories/associative/entity_index.py`
 **Success Criteria** (what must be TRUE):
-  1. An episodic write→read round-trips and moves through a consolidate→decay→compress lifecycle
-  2. Pipelines run identically under inline and durable runners with no runner imports in pipeline code
-  3. A durable (DBOS) run survives crash-resume; failures land in a dead-letter path
-  4. The sleep cycle exposes a reserved fourth (E7) hook that is a no-op by default
-**Plans**: Landed (P3)
+  1. Jokes, plans and guesses are not returned as facts
+  2. 'My sister lives in Oslo' is stored about the sister
+  3. A reworded fact does not appear twice
+  4. 'Yes, exactly' confirms what the assistant said
+**Plans**: 5 plans (refined when the phase is planned)
 
 Plans:
-- [x] 04: Episodic memory, consolidation/decay/compression (zstandard), pipelines + dbos_runner + schedule, resource ingest, E3 extraction cache, E7 hook
+- [ ] 21-01: Compare small local models for reading messages on our own examples
+- [ ] 21-02: Fact or not, and who it is about
+- [ ] 21-03: Same person, same fact, agreement
+- [ ] 21-04: Habits, preferences and sensitivity
+- [ ] 21-05: References across messages
 
-### Phase 5: Governance + Memory Firewall
-**Goal**: The differentiator — poisoning defense, quarantine, and verifiable erasure — plus resource memory.
-**Depends on**: Phase 4
-**Requirements**: MEM-04, GOV-01, GOV-02, GOV-03
+### Phase 22: Time
+**Goal**: Dates, order, duration and earlier states are answered correctly.
+**Depends on**: Phase 21
+**Requirements**: TIME-01, TIME-02, TIME-03
+**Scenarios**: 8, 25, 36
+**Code**: `ingest/`, `derive/information/`, `read/pipeline/timeview.py`, `read/legs/temporal.py`
 **Success Criteria** (what must be TRUE):
-  1. Retrieved/external content is capped low-trust at write; quarantined records are excluded from consolidation/promotion until corroborated
-  2. Write-path anomaly detection (embedding-outlier + MINJA heuristics) and instruction-shaped-content flagging are active
-  3. `forget` + `verify_forget` erase content and propagate blast-radius audit taint
-  4. Resource memory ingests docx/pdf/pptx and round-trips
-**Plans**: Landed (P4 / E1)
+  1. A visit mentioned as 'last weekend' has a date
+  2. 'How long between A and B?' returns the gap
+  3. 'Where did I live in 2020?' returns the home of that time
+**Plans**: 3 plans (refined when the phase is planned)
 
 Plans:
-- [x] 05: M7 delete hooks + `cli forget --verify`, resource memory, full Memory Firewall (trust/quarantine/anomaly/taint)
+- [ ] 22-01: Dates on every kind of fact
+- [ ] 22-02: Order and duration
+- [ ] 22-03: Questions about an earlier date
 
-### Phase 6: Procedural + Reflective
-**Goal**: Skills/plans that graduate through a lifecycle ladder, and trust-carrying reflections.
-**Depends on**: Phase 5
-**Requirements**: MEM-05, MEM-06
+### Phase 23: Finding the Answer
+**Goal**: The right memories come back, complete, and memspine says when it does not know.
+**Depends on**: Phase 22
+**Requirements**: ANS-01, ANS-02, ANS-03, ANS-04, ANS-05, ANS-06, ANS-07
+**Scenarios**: 16, 17, 18, 23, 24, 26
+**Code**: `read/`, `compose/`, `services/decider/`
 **Success Criteria** (what must be TRUE):
-  1. A skill/plan advances the staged→active ladder, held out of retrieval via RESOLVING until active
-  2. Validated multi-step plans are retrieved by task-embedding similarity
-  3. Reflections carry the caller's trust level
-**Plans**: Landed (P5 / E6)
+  1. A question whose answer was never said returns a clear 'not in memory'
+  2. 'Which cities did I visit?' returns all of them or says the list is incomplete
+  3. A question that needs two sessions returns both facts
+  4. The documented default search settings are the ones in the default template
+**Plans**: 5 plans (refined when the phase is planned)
 
 Plans:
-- [x] 06: Procedural + reflective memory, E6 plan-skill subtype (staged plans via RESOLVING)
+- [ ] 23-01: Kind of question
+- [ ] 23-02: Enough evidence, and 'not in memory'
+- [ ] 23-03: Complete lists and joining sessions
+- [ ] 23-04: Conclusions marked as concluded
+- [ ] 23-05: Measure and choose the default search settings
 
-### Phase 7: Associative Graph
-**Goal**: Associations ride the event log; the graph is a rebuildable projector with quantized two-stage recall.
-**Depends on**: Phase 6
-**Requirements**: MEM-07, RET-05
+### Phase 24: Release Check
+**Goal**: v0.4 is proven on real services and measured once.
+**Depends on**: Phase 23
+**Requirements**: REL-04, REL-05, REL-06, REL-07
+**Scenarios**: none
+**Code**: `tests/integration/`, `evals/`, `docs/provider_verification/`
 **Success Criteria** (what must be TRUE):
-  1. LINK events project to graph edges; the link budget is enforced at creation (ConflictError); prune = weight-0 tombstone (replay-deterministic)
-  2. PPR recall returns associated memories; graph adapters (sqlite_adjacency / kuzu / ladybug) share the same round-trip
-  3. Two-stage quantized-prefilter/float-rescore search with Matryoshka truncation is available and OFF by default (simple profile byte-identical)
-**Plans**: Landed (P6 / E4)
+  1. All live-service tests pass and are recorded
+  2. A clean commit has a recorded full run with 0 failures
+  3. Speed, memory use and benchmark results are written down with their limits
+**Plans**: 3 plans (refined when the phase is planned)
 
 Plans:
-- [x] 07: Associative memory (LINK events, GraphProjector, PPR), graph adapters, communities (graspologic) + reorganizer, E4 two-stage retrieval
+- [ ] 24-01: Live services
+- [ ] 24-02: Recorded full run and separate review
+- [ ] 24-03: Speed, memory and benchmark measurement
 
-### Phase 8: Prospective + Shared + REST
-**Goal**: The last two memory types plus the network surface — a REST protocol and a brokered runner.
-**Depends on**: Phase 7
-**Requirements**: MEM-08, MEM-09, RET-03, RET-04, API-01, API-02
-**Success Criteria** (what must be TRUE):
-  1. Prospective watches and cross-namespace shared-memory grants work over existing DDL (no new EventKind)
-  2. The REST protocol exposes the Engine with the `/write` path treated as an untrusted external channel
-  3. A taskiq brokered runner provides per-scope queues with priority labels
-  4. Opt-in hybrid RRF and rerank/MMR stages are available and default-off
-**Plans**: Landed (P7)
+### 📋 v0.5 Wider Memory (Planned)
 
-Plans:
-- [x] 08: Prospective + shared memories, protocols/rest, taskiq runner, E5 compression + E8 rerank/hybrid RRF opt-in
+Phases are numbered when v0.4 closes.
 
-</details>
-
-<details>
-<summary>✅ Composable & Swappable Stores — Phases 9–14 (ADR-021…025, COMPLETE)</summary>
-
-### Phase 9: LanceDB Sole Core Vector
-**Goal**: One vector path — LanceDB in core, no brute-force fallback, native two-stage rescore.
-**Depends on**: Phase 8
-**Requirements**: PORT-01
-**Success Criteria** (what must be TRUE):
-  1. LanceDB is the sole vector backend; the SQLite brute-force store and `[lance]` extra are gone
-  2. E4 quantized-prefilter/float-rescore runs LanceDB-native
-  3. `profile="simple"` remains byte-identical (default embedders declare no quantization capability)
-**Plans**: Landed (ADR-020/021)
-
-Plans:
-- [x] 09: LanceDB-sole vector store, LanceDB-native search_rescore, remove brute-force fallback
-
-### Phase 10: Shared Pluggable KV Cache
-**Goal**: One cache seam, swappable by config across every cache consumer.
-**Depends on**: Phase 9
-**Requirements**: PORT-02
-**Success Criteria** (what must be TRUE):
-  1. A single KVCache backend (memory/LMDB/Redis/Valkey) is injected and shared by the embedding and extractor caches
-  2. Swapping the backend is config-only — no code change
-  3. The default (in-memory) path keeps the simple profile installable without extras
-**Plans**: Landed (ADR-022)
-
-Plans:
-- [x] 10: Shared pluggable KVCache (memory/LMDB/Redis/Valkey), CachedEmbedding + CachedExtractor unified
-
-### Phase 11: Pluggable Secrets Resolver
-**Goal**: Secrets resolved through a swappable resolver chosen before config loads.
-**Depends on**: Phase 10
-**Requirements**: PORT-03
-**Success Criteria** (what must be TRUE):
-  1. The secrets resolver (env / chained / AWS Secrets Manager) is selected via env var during pre-config bootstrap
-  2. Swapping env→AWS is config/env-only; boto3 stays behind the `[aws]` extra
-  3. A missing `[aws]` extra hard-fails clearly when AWS resolution is requested
-**Plans**: Landed (ADR-023)
-
-Plans:
-- [x] 11: Pluggable secrets (EnvSecrets/ChainedSecrets/AwsSecrets), bootstrap selection, `[aws]` extra
-
-### Phase 12: LiteLLM Unified Gateway
-**Goal**: One adapter for LLM, embedding, and rerank — local and cloud swap by config.
-**Depends on**: Phase 11
-**Requirements**: PORT-04
-**Success Criteria** (what must be TRUE):
-  1. LLM, embedding, and rerank all route through the litellm gateway (lazily imported, core)
-  2. Swapping a role from a local provider to a cloud provider is config-only
-  3. The hand-rolled openai_compat path is removed; slim core holds (litellm lazy-import)
-**Plans**: Landed (ADR-024)
-
-Plans:
-- [x] 12: litellm unified LLM/embedding/rerank gateway, per-role config, remove openai_compat
-
-### Phase 13: Lexical Provider Parity
-**Goal**: The lexical/BM25 leg is provider-swappable with identical behavior.
-**Depends on**: Phase 12
-**Requirements**: PORT-05
-**Success Criteria** (what must be TRUE):
-  1. SQLite FTS5 and Tantivy lexical providers produce the same write→read round-trip
-  2. A parity test asserts equivalence across providers
-  3. Hybrid RRF fusion consumes either provider identically
-**Plans**: Landed (D-25 / ADR-019)
-
-Plans:
-- [x] 13: Lexical provider parity test (SQLiteFTS5 ↔ Tantivy), provider-choice docs
-
-### Phase 14: PostgreSQL Storage Backend
-**Goal**: Prove the composability metric end to end — the event log runs identically on SQLite and Postgres.
-**Depends on**: Phase 13
-**Requirements**: PORT-06
-**Success Criteria** (what must be TRUE):
-  1. A dialect-neutral `SqlStorage` base runs the event log + read model identically on SQLite and Postgres
-  2. Switching SQLite→Postgres is config-only; no dialect-specific behavior leaks into the storage surface
-  3. FTS5 lexical + sqlite_adjacency graph providers are dialect-scoped without breaking the Postgres path
-**Plans**: Landed (ADR-025)
-
-Plans:
-- [x] 14: SqlStorage base + PostgresStorage/PostgresClient (psycopg3), Alembic migrations, dialect-scoped providers
-
-</details>
-
-### 🚧 v0.1 Release Hardening (In Progress)
-
-**Milestone Goal:** Ship a clean, documented, live-verified v0.1 — the docs match the code, the
-swappable backends pass under real services, and the migration history is a tidy baseline.
-
-#### Phase 15: Documentation & Usage Finalization ✅ COMPLETE (2026-07-10, commit 4ad6ba6)
-**Goal**: The user-facing docs describe exactly what the shipped engine does and how to drive it.
-**Depends on**: Phase 14
-**Requirements**: REL-01
-**Success Criteria** (what must be TRUE):
-  1. USAGE.md walks install → Engine → CLI → REST against the current API with runnable examples
-  2. FEATURES.md and README accurately catalog the nine memory types, profiles, and config keys as shipped
-  3. Every documented config key / verb / route resolves against the code (no drift)
-**Plans**: TBD
-
-Plans:
-- [x] 15-01: Verify + refresh USAGE.md / FEATURES.md / README against the shipped Engine/CLI/REST surface — DONE (commit 4ad6ba6): full doc set finalized + config-surface drift test (45 keys), suite/ruff/mypy green
-
-#### Phase 16: Live Backend Contract Verification ⏭ SKIPPED (2026-07-10, user request — needs live Postgres/Redis infra; contracts already covered by fakeredis/mock-boto/real-LMDB + skip-if-unavailable Postgres tests)
-**Goal**: The composability promise holds against real services, not just SQLite/in-memory stand-ins.
-**Depends on**: Phase 15
-**Requirements**: REL-02
-**Success Criteria** (what must be TRUE):
-  1. The storage contract test suite passes against a live Postgres instance
-  2. The swappable cache (Redis/Valkey), secrets (AWS), and LLM (cloud provider) round-trips pass against live backends or documented fakes
-  3. A repeatable way to run the live suite (compose/fixtures + docs) exists
-**Plans**: TBD
-
-Plans:
-- [~] 16-01: Live-Postgres contract-test run + swappable-store live round-trips + harness docs — SKIPPED (infra); run when a DB is available: `MEMSPINE_TEST_POSTGRES_URL=... pytest tests/integration/test_storage_backends.py`
-
-#### Phase 17: Pre-release Cleanups ✅ COMPLETE (2026-07-10, commit 575e441)
-**Goal**: A clean v0.1 baseline — migrations squashed, deferred items closed or explicitly carried.
-**Depends on**: Phase 16
-**Requirements**: REL-03
-**Success Criteria** (what must be TRUE):
-  1. The Alembic migration history is squashed to a single clean v0.1 baseline with an upgrade path documented
-  2. `alembic upgrade head` builds an identical schema to the incremental history
-  3. Remaining deferred items are either closed or explicitly recorded as carried to v2
-**Plans**: TBD
-
-Plans:
-- [x] 17-01: Squash Alembic migrations to a v0.1 baseline — DONE (commit 575e441): 9 incremental migrations → one 0001_baseline built from live metadata + FTS5; suite/ruff/mypy green
+- **Using memory well**: RM-193 preferences in advice (with strength and end date); RM-194 standing instructions; RM-195 stay relevant; RM-196 do not agree with false claims about the past; RM-197 do not repeat a topic; RM-198 what the assistant said earlier
+- **Memory over time**: RM-180 session summary; RM-181 update derived memory when facts change (redo only affected facts); RM-185 context budget (works today); RM-186 fading (works today); RM-200 long summary; RM-201 long or noisy history
+- **Wider coverage**: RM-188 other languages; RM-203 repeated false claims; RM-205 goals and reminders; RM-206 learned skills; RM-207 images and documents; RM-208 crash and retry (works on SQLite today)
 
 ## Progress
 
-**Execution Order:**
-Phases execute in numeric order: 1 → 2 → … → 14 (complete) → 15 → 16 → 17
+**Execution Order:** 18 → 19 → 20 → 21 → 22 → 23 → 24
 
 | Phase | Milestone | Plans Complete | Status | Completed |
 |-------|-----------|----------------|--------|-----------|
-| 1. Substrate | Engine v0.1 | 1/1 | Complete | landed |
-| 2. Working Memory + Retrieval | Engine v0.1 | 1/1 | Complete | landed |
-| 3. Semantic Memory | Engine v0.1 | 1/1 | Complete | landed |
-| 4. Episodic + Lifecycle | Engine v0.1 | 1/1 | Complete | landed |
-| 5. Governance + Memory Firewall | Engine v0.1 | 1/1 | Complete | landed |
-| 6. Procedural + Reflective | Engine v0.1 | 1/1 | Complete | landed |
-| 7. Associative Graph | Engine v0.1 | 1/1 | Complete | landed |
-| 8. Prospective + Shared + REST | Engine v0.1 | 1/1 | Complete | landed |
-| 9. LanceDB Sole Core Vector | Composable Stores | 1/1 | Complete | landed |
-| 10. Shared Pluggable KV Cache | Composable Stores | 1/1 | Complete | landed |
-| 11. Pluggable Secrets Resolver | Composable Stores | 1/1 | Complete | landed |
-| 12. LiteLLM Unified Gateway | Composable Stores | 1/1 | Complete | landed |
-| 13. Lexical Provider Parity | Composable Stores | 1/1 | Complete | landed |
-| 14. PostgreSQL Storage Backend | Composable Stores | 1/1 | Complete | landed |
-| 15. Documentation & Usage Finalization | Release Hardening | 0/1 | In progress | - |
-| 16. Live Backend Contract Verification | Release Hardening | 0/1 | Not started | - |
-| 17. Pre-release Cleanups | Release Hardening | 0/1 | Not started | - |
+| 18. Finish the Base | v0.4 | 0/5 | Not started | - |
+| 19. Privacy and Forgetting | v0.4 | 0/5 | Not started | - |
+| 20. One Method for Changing Facts | v0.4 | 0/5 | Not started | - |
+| 21. What Counts as a Fact | v0.4 | 0/5 | Not started | - |
+| 22. Time | v0.4 | 0/3 | Not started | - |
+| 23. Finding the Answer | v0.4 | 0/5 | Not started | - |
+| 24. Release Check | v0.4 | 0/3 | Not started | - |
