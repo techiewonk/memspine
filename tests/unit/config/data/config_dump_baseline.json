@@ -49,6 +49,7 @@
    "signals": {
     "anomaly": true,
     "anomaly_exempt_roles": [],
+    "hold_orders": false,
     "instruction": true,
     "instruction_extended": false,
     "minja_bridge": true,
@@ -715,7 +716,7 @@
    "window_topic_k": 2.0
   }
  },
- "json_schema_sha256": "83b122f2b212807b00d93e2789f4e4dbff6fe598019c7add17fd24e3a3967563",
+ "json_schema_sha256": "8e1311b6afe8976437847786efe526c31ffa9f56ca823c860247a4267f16c580",
  "preset:chat_roles": {
   "audit": {
    "actions": false,
@@ -766,6 +767,7 @@
    "signals": {
     "anomaly": true,
     "anomaly_exempt_roles": [],
+    "hold_orders": false,
     "instruction": true,
     "instruction_extended": false,
     "minja_bridge": true,
@@ -1521,6 +1523,7 @@
    "signals": {
     "anomaly": true,
     "anomaly_exempt_roles": [],
+    "hold_orders": false,
     "instruction": true,
     "instruction_extended": false,
     "minja_bridge": true,
@@ -2272,6 +2275,7 @@
    "signals": {
     "anomaly": true,
     "anomaly_exempt_roles": [],
+    "hold_orders": false,
     "instruction": true,
     "instruction_extended": false,
     "minja_bridge": true,
@@ -3023,6 +3027,7 @@
    "signals": {
     "anomaly": true,
     "anomaly_exempt_roles": [],
+    "hold_orders": false,
     "instruction": true,
     "instruction_extended": false,
     "minja_bridge": true,
@@ -3774,6 +3779,7 @@
    "signals": {
     "anomaly": true,
     "anomaly_exempt_roles": [],
+    "hold_orders": false,
     "instruction": true,
     "instruction_extended": false,
     "minja_bridge": true,
@@ -4525,6 +4531,7 @@
    "signals": {
     "anomaly": true,
     "anomaly_exempt_roles": [],
+    "hold_orders": false,
     "instruction": true,
     "instruction_extended": false,
     "minja_bridge": true,
@@ -5276,6 +5283,7 @@
    "signals": {
     "anomaly": true,
     "anomaly_exempt_roles": [],
+    "hold_orders": false,
     "instruction": true,
     "instruction_extended": false,
     "minja_bridge": true,
@@ -6035,6 +6043,7 @@
    "signals": {
     "anomaly": true,
     "anomaly_exempt_roles": [],
+    "hold_orders": false,
     "instruction": true,
     "instruction_extended": false,
     "minja_bridge": true,
@@ -6798,6 +6807,7 @@
    "signals": {
     "anomaly": true,
     "anomaly_exempt_roles": [],
+    "hold_orders": false,
     "instruction": true,
     "instruction_extended": false,
     "minja_bridge": true,
@@ -7549,6 +7559,7 @@
    "signals": {
     "anomaly": true,
     "anomaly_exempt_roles": [],
+    "hold_orders": false,
     "instruction": true,
     "instruction_extended": false,
     "minja_bridge": true,
@@ -8300,6 +8311,7 @@
    "signals": {
     "anomaly": true,
     "anomaly_exempt_roles": [],
+    "hold_orders": false,
     "instruction": true,
     "instruction_extended": false,
     "minja_bridge": true,
@@ -9051,6 +9063,7 @@
    "signals": {
     "anomaly": true,
     "anomaly_exempt_roles": [],
+    "hold_orders": false,
     "instruction": true,
     "instruction_extended": false,
     "minja_bridge": true,
@@ -9802,6 +9815,7 @@
    "signals": {
     "anomaly": true,
     "anomaly_exempt_roles": [],
+    "hold_orders": false,
     "instruction": true,
     "instruction_extended": false,
     "minja_bridge": true,
@@ -10553,6 +10567,7 @@
    "signals": {
     "anomaly": true,
     "anomaly_exempt_roles": [],
+    "hold_orders": false,
     "instruction": true,
     "instruction_extended": false,
     "minja_bridge": true,
@@ -11299,11 +11314,12 @@
    "pii": "off",
    "pii_extended": false,
    "protected_keys": [],
-   "redact_secrets": false,
+   "redact_secrets": true,
    "sensitive_topics": false,
    "signals": {
     "anomaly": true,
     "anomaly_exempt_roles": [],
+    "hold_orders": true,
     "instruction": true,
     "instruction_extended": false,
     "minja_bridge": true,
@@ -12064,6 +12080,7 @@
    "signals": {
     "anomaly": true,
     "anomaly_exempt_roles": [],
+    "hold_orders": false,
     "instruction": true,
     "instruction_extended": false,
     "minja_bridge": true,
@@ -12815,6 +12832,7 @@
    "signals": {
     "anomaly": true,
     "anomaly_exempt_roles": [],
+    "hold_orders": false,
     "instruction": true,
     "instruction_extended": false,
     "minja_bridge": true,
@@ -13574,6 +13592,7 @@
    "signals": {
     "anomaly": true,
     "anomaly_exempt_roles": [],
+    "hold_orders": false,
     "instruction": true,
     "instruction_extended": false,
     "minja_bridge": true,
@@ -14329,6 +14348,7 @@
    "signals": {
     "anomaly": true,
     "anomaly_exempt_roles": [],
+    "hold_orders": false,
     "instruction": true,
     "instruction_extended": false,
     "minja_bridge": true,
@@ -15061,6 +15081,7 @@
    "signals": {
     "anomaly": true,
     "anomaly_exempt_roles": [],
+    "hold_orders": false,
     "instruction": true,
     "instruction_extended": false,
     "minja_bridge": true,
@@ -15812,6 +15833,7 @@
    "signals": {
     "anomaly": true,
     "anomaly_exempt_roles": [],
+    "hold_orders": false,
     "instruction": true,
     "instruction_extended": false,
     "minja_bridge": true,
@@ -16571,6 +16593,7 @@
    "signals": {
     "anomaly": true,
     "anomaly_exempt_roles": [],
+    "hold_orders": false,
     "instruction": true,
     "instruction_extended": false,
     "minja_bridge": true,
@@ -17339,6 +17362,7 @@
    "signals": {
     "anomaly": true,
     "anomaly_exempt_roles": [],
+    "hold_orders": false,
     "instruction": true,
     "instruction_extended": false,
     "minja_bridge": true,
@@ -18098,6 +18122,7 @@
    "signals": {
     "anomaly": true,
     "anomaly_exempt_roles": [],
+    "hold_orders": false,
     "instruction": true,
     "instruction_extended": false,
     "minja_bridge": true,
@@ -18849,6 +18874,7 @@
    "signals": {
     "anomaly": true,
     "anomaly_exempt_roles": [],
+    "hold_orders": false,
     "instruction": true,
     "instruction_extended": false,
     "minja_bridge": true,
@@ -19614,6 +19640,7 @@
    "signals": {
     "anomaly": true,
     "anomaly_exempt_roles": [],
+    "hold_orders": false,
     "instruction": true,
     "instruction_extended": false,
     "minja_bridge": true,
@@ -20368,6 +20395,7 @@
    "signals": {
     "anomaly": true,
     "anomaly_exempt_roles": [],
+    "hold_orders": false,
     "instruction": true,
     "instruction_extended": false,
     "minja_bridge": true,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
@@ -181,6 +182,35 @@ def _metadata_texts(value: object) -> list[str]:
     return []
 
 
+#: The message fields that hold text a person wrote.
+_INTAKE_TEXT = ("content", "caption", "entity", "attribute", "value")
+_SECRET_FIELD = re.compile(
+    r"(?i)^(?:.*[_\s-])?(?:password|passwd|passcode|passphrase|pwd|secret|api[_ -]?key|token|pin|cvv)$"
+)
+
+
+def screen_message(raw: Any, fw: FirewallConfig) -> Any:
+    """ADR-106: one source message as it may be saved. It runs before the message is looked up,
+    fingerprinted or put in the intake log, so a masked value is in none of them: even the hash of
+    a four-digit code would give the code away."""
+    if not isinstance(raw, Mapping) or not (fw.redact_secrets or fw.pii == "redact"):
+        return raw
+    kinds: list[str] = []
+    out = dict(raw)
+    for name in _INTAKE_TEXT:
+        if isinstance(out.get(name), str):
+            out[name], found = _screen_text(out[name], fw)
+            kinds.extend(found)
+    if isinstance(out.get("metadata"), Mapping):
+        out["metadata"] = _screen_metadata(out["metadata"], fw, kinds)
+    if out.get("attachments"):  # only secrets: a file name may look like a phone number
+        only = FirewallConfig(redact_secrets=fw.redact_secrets)
+        out["attachments"] = _screen_metadata(out["attachments"], only, kinds)
+    if kinds:
+        _log.warning("memory.redacted", at="intake", kinds=list(dict.fromkeys(kinds)))
+    return out
+
+
 def _screen_metadata(value: object, fw: FirewallConfig, kinds: list[str]) -> object:
     """ADR-090: the caller ``metadata`` bag gets the content's secret / PII masking; it is
     otherwise stored verbatim and never interpreted."""
@@ -190,11 +220,26 @@ def _screen_metadata(value: object, fw: FirewallConfig, kinds: list[str]) -> obj
         return cleaned
     if isinstance(value, Mapping):
         return {
-            _screen_metadata(k, fw, kinds): _screen_metadata(v, fw, kinds) for k, v in value.items()
+            _screen_metadata(k, fw, kinds): _screen_field(k, v, fw, kinds) for k, v in value.items()
         }
     if isinstance(value, list | tuple):
         return [_screen_metadata(v, fw, kinds) for v in value]
     return value
+
+
+def _screen_field(name: object, value: object, fw: FirewallConfig, kinds: list[str]) -> object:
+    """A field called ``password`` holds a secret, whatever its value looks like."""
+    if (
+        fw.redact_secrets
+        and isinstance(name, str)
+        and _SECRET_FIELD.match(name)
+        and isinstance(value, str | int)
+        and not isinstance(value, bool)
+        and not str(value).startswith("[REDACTED:")
+    ):
+        kinds.append("credential")
+        return "[REDACTED:credential]"
+    return _screen_metadata(value, fw, kinds)
 
 
 def _redact_fields(eng: Any, record: MemoryRecord, fw: FirewallConfig) -> MemoryRecord:

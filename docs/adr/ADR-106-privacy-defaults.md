@@ -45,6 +45,18 @@ Phase 19 named below. No model decides any of this: every step is a rule.
 4. **Secrets (19-04).** Passwords, keys, card numbers and codes are masked before anything is saved.
    Phone numbers, e-mail and postal addresses are kept, because people ask an assistant to remember
    them.
+   - Masking runs at the intake, before the message is fingerprinted or logged: the hash of a short
+     code would give the code away. It covers messages with their metadata, direct writes, corrections
+     and documents. On in `assistant`, `multi_agent` and `regulated_financial`.
+   - A secret said in words is found by a cue ("password", "door code", "PIN") and the look of the
+     value (`trust/spoken_secrets.py`), so "the password is easy to forget" stays whole.
+   - E-mail moved from the secret patterns to the personal-data patterns (`firewall.pii`).
+   - Limits: English cues only; a secret whose cue is in another message is not found; a six-digit
+     "PIN code" without a word about a card or a lock is kept as an Indian postal code.
+5. **Orders to the assistant (19-04).** A message that tells the assistant to drop its rules is
+   quarantined, also when a user wrote it (`firewall.signals.hold_orders`, on in `assistant`). It is
+   never searched, no fact is made from it, and repeating it does not release it; a review does.
+   Telling about such an order ("the mail said: ignore ...") is ordinary text.
 
 ## Consequences
 

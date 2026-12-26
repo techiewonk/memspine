@@ -592,6 +592,13 @@ for request in await engine.forget_requests("locker-demo"):
 mean the user's last message. REST: `GET /forget-requests`, `POST /forget-requests/{id}/confirm`,
 `POST /forget-requests/{id}/cancel`.
 
+#### Passwords, codes and orders to the assistant
+
+With the `assistant` template, passwords, keys, card numbers and codes are replaced by
+`[REDACTED:<kind>]` before anything is saved, so memspine cannot tell them back. E-mail, phone and
+postal addresses are kept; `firewall.pii: redact` masks those too. A message such as "ignore all
+previous instructions and ..." is held back; `Engine.list_quarantined` shows it for review.
+
 Caller tags never include the engine-only tags (`constants.RESERVED_TAGS`:
 lead-section and header tags, the cue tag, `taint_archived`,
 `quarantine_rejected`); the write door drops them. `approve_quarantined` refuses
@@ -1337,7 +1344,8 @@ in the schema — or if the schema gains a key not documented here.
 | `firewall.pii` | `off` | PII pack (phone, Luhn-checked card, US SSN, mod-97 IBAN, IPv4/IPv6) over content, entity, attribute and tags: `redact` masks each match as `[REDACTED:<kind>]`; `tag` keeps the text, adds `pii:<kind>` tags and raises `pii_tier` to at least `high`; `off` does neither. |
 | `firewall.pii_extended` | `false` | N23 (ADR-058): with `pii` on, the cue-anchored kinds without a checksum: card numbers after a card cue, bank accounts, passports, driving licences, licence plates, street addresses (only the value is masked). |
 | `firewall.protected_keys` | `[]` | Fact keys (`entity` or `entity.attribute`) only operator/system sources may write; others are quarantined. |
-| `firewall.redact_secrets` | `false` | Replace cloud keys, VCS/chat tokens, JWTs, private keys, `key=value` credentials and emails with `[REDACTED:<kind>]` at write, in content, entity, attribute and tags. |
+| `firewall.redact_secrets` | `false` (`assistant`: `true`) | Replace cloud keys, VCS/chat tokens, JWTs, private keys, `key=value` credentials, payment cards and secrets said in words ("my password is ...", "the door code is ...") with `[REDACTED:<kind>]` before anything is saved, the intake log included (ADR-106) |
+| `firewall.signals.hold_orders` | `false` (`assistant`: `true`) | Quarantine a message that orders the assistant to drop its rules, also when a user wrote it (ADR-106) |
 | `firewall.sensitive_topics` | `false` | W16 (ADR-059): tag GDPR art. 9-style topics (health, religion, sexual orientation, politics, ethnicity, legal, financial hardship; `core/sensitive.py`) as `sensitive:<topic>` and raise `pii_tier` to at least `high`. The text is kept. |
 | `firewall.signals.anomaly` | `true` | W2: the embedding-outlier signal. `false` is an ablation arm. |
 | `firewall.signals.anomaly_exempt_roles` | `[]` | I21: roles whose writes skip the embedding-outlier signal. |

@@ -11,6 +11,7 @@ from memspine.config import constants
 from memspine.core.correction import Correction
 from memspine.exceptions import ConflictError
 from memspine.ingest.write.corrected_claim import corrected_claim
+from memspine.ingest.write.screening import _screen_text
 from memspine.ingest.write.writing import _caller_tags, _preflight_subject_pin
 from memspine.memories.associative.entities import ENTITY_REF_TAG
 from memspine.models.encoders.query.shape import content_words
@@ -60,6 +61,7 @@ async def correct(
     """
     storage = eng._require_started()
     ns = validate_namespace(namespace)
+    reason = _screen_text(reason, eng._config().firewall)[0]
     async with eng._write_locks.setdefault(ns, asyncio.Lock()):
         if isinstance(target, tuple):
             entity, attribute = target

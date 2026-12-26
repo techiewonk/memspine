@@ -25,6 +25,14 @@ write:
   # A read that names a `viewer` returns only what that person may see.
   stamping: true
 
+firewall:
+  # ADR-106: passwords, keys, card numbers and codes are masked before anything is saved. E-mail,
+  # phone and postal addresses are kept; `pii: redact` masks those too.
+  redact_secrets: true
+  signals:
+    # a message that orders the assistant to drop its rules is held for review
+    hold_orders: true
+
 memories:
   episodic:
     policies:

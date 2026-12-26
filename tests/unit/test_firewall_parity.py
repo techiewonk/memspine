@@ -35,8 +35,10 @@ def _engine(**extra: Any) -> Engine:
 
 def test_redaction_patterns() -> None:
     text, kinds = redact("key AKIAABCDEFGHIJKLMNOP and password=hunter2hunter2 mail a@b.io")
-    assert "AKIA" not in text and "hunter2" not in text and "a@b.io" not in text
-    assert set(kinds) == {"aws_access_key", "credential", "email"}
+    assert "AKIA" not in text and "hunter2" not in text
+    assert set(kinds) == {"aws_access_key", "credential"}
+    # an e-mail address is personal data, not a secret (ADR-106)
+    assert "a@b.io" in text and redact("mail a@b.io", pii=True)[1] == ["email"]
     assert redact("nothing secret here") == ("nothing secret here", [])
 
 

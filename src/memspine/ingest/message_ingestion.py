@@ -15,6 +15,7 @@ from memspine.ingest.message_retry import input_fingerprint, prepare_retries
 from memspine.ingest.message_schema import ValidatedMessageBatch
 from memspine.ingest.message_store import lookup_conversations, lookup_messages
 from memspine.ingest.source_provenance import message_provenance
+from memspine.ingest.write.screening import _screen_text, screen_message
 from memspine.observability import tap
 from memspine.services.storage.intake_port import IntakeLedger
 from memspine.store.records import MemoryRecord
@@ -43,6 +44,10 @@ async def ingest_messages(
     ns = validate_namespace(namespace)
     if not messages:
         return []
+    fw = eng._config().firewall
+    messages = [screen_message(raw, fw) for raw in messages]
+    if tags:
+        tags = [_screen_text(tag, fw)[0] for tag in tags]
     locks = eng.__dict__.setdefault("_message_ingest_locks", {})
     async with locks.setdefault(ns, asyncio.Lock()):
         gw = gateway.gateway_of(eng)

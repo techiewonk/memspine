@@ -473,8 +473,8 @@
      "key": "firewall.redact_secrets",
      "default": false,
      "type": "bool",
-     "description": "Replace cloud keys, VCS/chat tokens, JWTs, private keys, `key=value` credentials and emails with `[REDACTED:<kind>]` at write, in content, entity, attribute and tags.",
-     "effect": "Replace cloud keys, VCS/chat tokens, JWTs, private keys, `key=value` credentials and emails with `[REDACTED:<kind>]` at write, in content, entity, attribute and tags.",
+     "description": "Replace cloud keys, VCS/chat tokens, JWTs, private keys, `key=value` credentials, payment cards and secrets said in words (\"my password is ...\", \"the door code is ...\") with `[REDACTED:<kind>]` before anything is saved, the intake log included (ADR-106)",
+     "effect": "Replace cloud keys, VCS/chat tokens, JWTs, private keys, `key=value` credentials, payment cards and secrets said in words (\"my password is ...\", \"the door code is ...\") with `[REDACTED:<kind>]` before anything is saved, the intake log inclu",
      "rebuild": false,
      "rebuild_scope": "",
      "screen_ids": []
@@ -505,6 +505,16 @@
      "type": "list[str]",
      "description": "I21: roles whose writes skip the embedding-outlier signal.",
      "effect": "Roles whose writes skip the embedding-outlier signal.",
+     "rebuild": false,
+     "rebuild_scope": "",
+     "screen_ids": []
+    },
+    {
+     "key": "firewall.signals.hold_orders",
+     "default": false,
+     "type": "bool",
+     "description": "Quarantine a message that orders the assistant to drop its rules, also when a user wrote it (ADR-106)",
+     "effect": "Quarantine a message that orders the assistant to drop its rules, also when a user wrote it (ADR-106)",
      "rebuild": false,
      "rebuild_scope": "",
      "screen_ids": []
@@ -8909,5 +8919,5 @@
   "write.online_extractor": "no read site matched an inventory stage"
  },
  "unattributed_count": 131,
- "schema_key_count": 591
+ "schema_key_count": 592
 }

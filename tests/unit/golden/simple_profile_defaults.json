@@ -23,6 +23,7 @@
       "signals": {
         "anomaly": true,
         "anomaly_exempt_roles": [],
+        "hold_orders": false,
         "instruction": true,
         "instruction_extended": false,
         "minja_bridge": true,

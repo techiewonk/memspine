@@ -21,9 +21,15 @@ def test_server_templates_turn_on_gate_redaction_and_wrapper(template: str) -> N
     assert config.firewall.pii == "redact"
 
 
-@pytest.mark.parametrize("template", ["core", "base", "assistant", "personal", "coding", "voice"])
+@pytest.mark.parametrize("template", ["core", "base", "personal", "coding", "voice"])
 def test_other_templates_keep_the_schema_defaults(template: str) -> None:
     config = _config(template)
     defaults = _config("core")
     assert config.integrity == defaults.integrity
     assert config.firewall == defaults.firewall
+
+
+def test_the_default_template_masks_secrets_and_keeps_contact_details() -> None:
+    config = _config("assistant")
+    assert config.firewall.redact_secrets and config.firewall.signals.hold_orders
+    assert config.firewall.pii == "off", "phone, e-mail and address are kept (ADR-106)"

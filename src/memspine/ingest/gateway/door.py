@@ -658,6 +658,7 @@ async def ingest_data(
     ns = validate_namespace(namespace)
     source = Path(path)
     text = await asyncio.to_thread(extract_text, source)
+    text = ingest_write._screen_text(text, eng._config().firewall)[0]  # before the intake log
     chunks = await asyncio.to_thread(chunk_text, text)
     if not chunks:
         return []

@@ -295,6 +295,13 @@ async def write(
                     or target.status is RecordStatus.DELETED
                 ):
                     raise ConflictError(f"no such record {reply_to!r} in namespace {ns!r}")
+            # ADR-106: masked before the intent is saved, not only at the write door
+            fw = eng._config().firewall
+            content = _screen_text(content, fw)[0]
+            entity, attribute, extraction_hint = (
+                text and _screen_text(text, fw)[0] for text in (entity, attribute, extraction_hint)
+            )
+            tags = tags and [_screen_text(tag, fw)[0] for tag in tags]
             return await gateway.submit_write(
                 eng,
                 {

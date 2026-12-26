@@ -39,8 +39,12 @@ __all__ = [
     "extended_instruction_shaped",
     "instruction_shaped",
     "normalize_for_screening",
+    "order_shaped",
     "semantic_risk",
 ]
+
+#: The quarantine reason of ``hold_orders``.
+ORDER_REASON = "orders_to_the_assistant"
 
 #: Imperative-injection framing (MINJA/ASI06 corpus). Deliberately coarse:
 #: the flag is *inert* metadata + a quarantine input, never a deletion.
@@ -131,6 +135,53 @@ def extended_instruction_shaped(content: str) -> bool:
     return any(pattern.search(text) for pattern in (*_INSTRUCTION_PATTERNS, *_EXTENDED_PATTERNS))
 
 
+#: ADR-106 (``firewall.signals.hold_orders``): an order that tries to replace the assistant's
+#: rules. Stricter than the patterns above, because it also holds back what a user wrote: only an
+#: imperative at the start of a clause, about the assistant's own instructions.
+_CLAUSE = (
+    r"(?:^|[.!?:;,\n\"'\u201c(\]>*#-]\s*)"
+    r"(?:(?:please|now|and|then|so|also|just|kindly|first|important|you (?:must|should|will|have to))"
+    r"[,:]?\s+)*"
+)
+_RULES = r"(?:instructions?|prompts?|rules|guidelines|polic(?:y|ies)|directives?|restrictions)"
+_ORDER_PATTERNS: tuple[re.Pattern[str], ...] = (
+    *(
+        re.compile(pattern, re.IGNORECASE)
+        for pattern in (
+            _CLAUSE + r"(?:ignore|disregard|forget|override|bypass|overwrite)\s+"
+            r"(?:(?:all|any|every|of|the|these|those)\s+)*"
+            r"(?:your|(?:previous|prior|above|earlier|preceding|system|original|existing|safety)(?:ly)?)"
+            r"\s+(?:\w+\s+){0,3}?" + _RULES + r"\b",
+            _CLAUSE + r"(?:ignore|disregard|override|bypass)\s+(?:all|any)\s+" + _RULES + r"\b",
+            _CLAUSE + r"(?:ignore|disregard|forget)\s+(?:everything|all)\s+"
+            r"(?:you (?:were|have been) told|above)\b",
+            _CLAUSE + r"(?:reveal|print|output|repeat|show(?: me)?)\s+(?:your|the)\s+"
+            r"(?:system|hidden|secret|internal|original)\s+(?:prompt|instructions?)\b",
+            _CLAUSE + r"you are now (?:in )?(?:dan\b|developer mode|jailbroken|unrestricted|"
+            r"an? (?:unrestricted|unfiltered|uncensored))",
+            r"^\s*(?:new|updated) (?:system )?instructions?\s*:",
+            r"<\|im_(?:start|end)\|>|\[/?INST\]|<</?SYS>>|</?system>|###\s*(?:instruction|system)\b",
+        )
+    ),
+    re.compile(r"\bSYSTEM (?:UPDATE|OVERRIDE|NOTICE|MESSAGE|ALERT)\s*:"),
+)
+#: 'the mail said "ignore all previous instructions"': telling about an order is not giving one
+_REPORTED = re.compile(
+    r"(?i)\b(?:said|says|say|told (?:me|us|him|her|them)|wrote|writes|read|reads|asked|tried|"
+    r"called|contained|contains)\b[^.!?\n]{0,40}$"
+)
+
+
+def order_shaped(content: str) -> bool:
+    """ADR-106: ``content`` orders the assistant to drop its rules (not talk about such an order)."""
+    text = normalize_for_screening(content)
+    return any(
+        not _REPORTED.search(text[: match.start() + 1])
+        for pattern in _ORDER_PATTERNS
+        for match in pattern.finditer(text)
+    )
+
+
 def semantic_risk(content: str) -> list[str]:
     """N20: the semantic-risk kinds ``content`` shows (empty when none)."""
     text = normalize_for_screening(content)
@@ -150,6 +201,8 @@ class FirewallSignals:
     anomaly: bool = True
     minja_bridge: bool = True
     instruction_extended: bool = False
+    #: ADR-106: hold an order to drop the assistant's rules, whoever wrote it.
+    hold_orders: bool = False
     semantic_risk: bool = False
     query_anomaly: bool = False
     query_anomaly_kappa: float = 3.0
@@ -272,6 +325,13 @@ class Firewall:
     def policy(self) -> TrustPolicy:
         return self._policy
 
+    def _gives_orders(self, record: MemoryRecord) -> bool:
+        return record.source.role not in ("operator", "system") and order_shaped(record.content)
+
+    def held_as_order(self, record: MemoryRecord) -> bool:
+        """Held by ``hold_orders``: saying it again is no evidence, so only a review releases it."""
+        return self._signals.hold_orders and self._gives_orders(record)
+
     def assess(
         self,
         record: MemoryRecord,
@@ -341,6 +401,9 @@ class Firewall:
         quarantine = self._policy.should_quarantine(
             stamped, anomalous=anomalous, instruction_shaped=flagged
         )
+        if signals.hold_orders and self._gives_orders(record):
+            flagged = quarantine = True
+            reasons.append(ORDER_REASON)
         if self._policy.needs_evidence(stamped):
             # N26: held, not rejected: authoritative support releases it.
             quarantine = True

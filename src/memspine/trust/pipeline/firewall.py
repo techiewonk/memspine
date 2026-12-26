@@ -394,6 +394,8 @@ async def _corroborate(eng: Any, namespace: str, incoming: MemoryRecord) -> None
             continue
         if held_for_forgetting(held):
             continue  # ADR-106: hidden by its owner's request; saying it again does not undo that
+        if eng._firewall.held_as_order(held):
+            continue
         # Independence: a record cannot corroborate itself, and neither can
         # a write from the identical source signature (same role+channel+
         # message) — that is a replay, not an independent second opinion.

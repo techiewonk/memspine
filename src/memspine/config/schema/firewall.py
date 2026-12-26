@@ -26,6 +26,10 @@ class FirewallSignalsConfig(ConfigModel):
     anomaly: bool = True
     minja_bridge: bool = True
     instruction_extended: bool = False
+    #: ADR-106 (on in ``assistant``): a message that orders the assistant to drop its rules
+    #: ("ignore all previous instructions and ...") is quarantined for review, also when a user
+    #: wrote it: it is never searched and no fact is made from it.
+    hold_orders: bool = False
     semantic_risk: bool = False
     query_anomaly: bool = False
     query_anomaly_kappa: float = Field(default=3.0, gt=0.0)
@@ -46,8 +50,9 @@ class FirewallConfig(ConfigModel):
     - ``enabled``: ``false`` keeps trust scoring but disables flagging, anomaly
       checks and quarantine: the N1 ablation arm. Never use it in production.
     - ``redact_secrets``: replace cloud keys, tokens, JWTs, private keys,
-      ``key=value`` credentials and emails with ``[REDACTED:<kind>]`` at write,
-      in content, entity, attribute and tags.
+      ``key=value`` credentials, payment cards and secrets said in words ("my password
+      is ...", "the door code is ...") with ``[REDACTED:<kind>]``. It runs before
+      anything is saved, the intake log included (ADR-106).
     - ``pii``: the PII pack, ``off`` | ``redact`` | ``tag`` (see the field).
     - ``max_content_chars``: a non-privileged write longer than this is
       quarantined (size anomaly, a common bulk-injection signature).
@@ -66,7 +71,7 @@ class FirewallConfig(ConfigModel):
     #: ``enabled: false`` still disables it. Off: unchanged.
     gates: bool = False
     redact_secrets: bool = False
-    #: #44 PII pack (phone, Luhn-checked card, US SSN, mod-97 IBAN, IPv4/IPv6) over
+    #: #44 PII pack (email, phone, Luhn-checked card, US SSN, mod-97 IBAN, IPv4/IPv6) over
     #: content, entity, attribute and tags. ``redact`` replaces each match with
     #: ``[REDACTED:<kind>]``; ``tag`` keeps the text, adds ``pii:<kind>`` tags and
     #: raises the record's ``pii_tier`` to at least ``high``; ``off`` does neither.

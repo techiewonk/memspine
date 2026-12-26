@@ -2,10 +2,11 @@
 
 Deterministic regexes only (no model on the write path). Patterns are written
 for memspine, informed by the categories peers screen for (cloud keys, VCS and
-chat tokens, JWTs, private keys, bearer tokens, key=value credentials, email).
+chat tokens, JWTs, private keys, bearer tokens, key=value credentials, payment
+cards), and secrets said in words (``trust/spoken_secrets.py``, ADR-106).
 Matches are replaced by ``[REDACTED:<kind>]`` so the record keeps its shape.
 
-The PII pack (``firewall.pii``) adds phone numbers, payment cards (Luhn
+The PII pack (``firewall.pii``) adds email, phone numbers, payment cards (Luhn
 checked), US social security numbers, IBANs (ISO 13616 mod-97 checked) and
 IPv4/IPv6 addresses. Checksums keep order numbers, dates and version strings
 from being taken for cards or IBANs.
@@ -16,6 +17,8 @@ from __future__ import annotations
 import ipaddress
 import re
 from collections.abc import Callable
+
+from memspine.trust.spoken_secrets import spoken_secrets
 
 __all__ = ["PATTERNS", "PII_PATTERNS", "find_pii", "redact"]
 
@@ -33,7 +36,7 @@ PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "credential",
         re.compile(
             r"(?i)\b(?:api[_-]?key|secret|password|passwd|token|access[_-]?key)\b\s*[:=]\s*"
-            r"['\"]?[^\s'\"]{8,}"
+            r"['\"]?(?!\[REDACTED:)[^\s'\"]{8,}"
         ),
     ),
     # N23 (plan v3.2): model-provider keys (``sk-``, ``sk-proj-``, ``sk-ant-api03-``),
@@ -51,7 +54,6 @@ PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"['\"]?(?!\[REDACTED:)[^\s'\"]{8,}"
         ),
     ),
-    ("email", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")),
 )
 
 
@@ -177,6 +179,7 @@ _SEP = r"[\s.-]"
 #: kinds run first, so a card number is not also counted as a phone number. A
 #: kind may have several patterns. The validator returns the span to redact.
 PII_PATTERNS: tuple[tuple[str, re.Pattern[str], Validator | None], ...] = (
+    ("email", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"), None),
     ("iban", re.compile(r"(?i)\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]){11,30}\b"), _iban_span),
     ("payment_card", re.compile(r"(?<![\d-])\d(?:[ -]?\d){12,18}(?![\d-])"), _whole(_luhn_ok)),
     ("us_ssn", re.compile(r"\b(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b"), None),
@@ -289,6 +292,35 @@ PII_EXTENDED_PATTERNS: tuple[tuple[str, re.Pattern[str], Validator | None], ...]
 )
 
 
+def _card_ok(text: str) -> bool:
+    """A Luhn-valid number that starts like a payment card (2 to 6)."""
+    return text[0] in "23456" and _luhn_ok(text)
+
+
+#: Cards count as secrets too (ADR-106): by checksum, or by a number right after "card".
+_CARD_PATTERNS: tuple[tuple[str, re.Pattern[str], Validator | None], ...] = (
+    ("payment_card", re.compile(r"(?<![\d+-])\d(?:[ -]?\d){12,18}(?![\d-])"), _whole(_card_ok)),
+    PII_EXTENDED_PATTERNS[0],
+)
+
+
+def _mask_spoken(text: str) -> tuple[str, list[str]]:
+    """``text`` with the secrets said in words masked, and their kinds."""
+    out: list[str] = []
+    kinds: list[str] = []
+    cursor = 0
+    for start, end, kind in sorted(spoken_secrets(text)):
+        if start < cursor:  # overlaps the one before: hide the longer reach
+            if end > cursor and kinds:
+                cursor = end
+            continue
+        out += [text[cursor:start], f"[REDACTED:{kind}]"]
+        kinds.append(kind)
+        cursor = end
+    out.append(text[cursor:])
+    return "".join(out), kinds
+
+
 def _sub_pii(
     text: str, kind: str, pattern: re.Pattern[str], valid: Validator | None
 ) -> tuple[str, int]:
@@ -319,7 +351,7 @@ def redact(
 ) -> tuple[str, list[str]]:
     """Return ``(redacted_text, kinds_found)``; ``kinds_found`` is empty if clean.
 
-    ``secrets`` runs the B8 secret patterns (and email), ``pii`` the #44 PII pack,
+    ``secrets`` runs the B8 secret patterns, cards and spoken secrets, ``pii`` the #44 PII pack,
     and ``pii_extended`` (with ``pii``) the N23 cue-anchored kinds after it. The
     default (secrets only) is the B8 behaviour."""
     found: list[str] = []
@@ -328,6 +360,12 @@ def redact(
             text, count = pattern.subn(f"[REDACTED:{kind}]", text)
             if count:
                 found.append(kind)
+        for kind, card, valid in _CARD_PATTERNS:
+            text, count = _sub_pii(text, kind, card, valid)
+            if count and kind not in found:
+                found.append(kind)
+        text, kinds = _mask_spoken(text)
+        found.extend(kind for kind in dict.fromkeys(kinds) if kind not in found)
     if pii:
         pack = (*PII_PATTERNS, *PII_EXTENDED_PATTERNS) if pii_extended else PII_PATTERNS
         for kind, pattern, valid in pack:
