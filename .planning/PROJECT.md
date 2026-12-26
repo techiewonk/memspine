@@ -39,7 +39,7 @@ Checked against the code on 2026-12-26 ([audit](audit-2026-12-26/README.md)):
 
 ### Active
 
-See [REQUIREMENTS.md](REQUIREMENTS.md): 42 requirements, BASE to REL.
+See [REQUIREMENTS.md](REQUIREMENTS.md): 44 requirements, BASE to REL.
 
 ### Out of Scope
 

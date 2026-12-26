@@ -35,6 +35,7 @@ Finished v0.1 requirements: [archive](archive/before-v0.4/REQUIREMENTS.md), chec
 - [ ] **CHG-06**: Late, repeated and edited messages lead to the same result as messages in order (RM-175)
 - [ ] **CHG-07**: Two statements that conflict are both kept and flagged, for every kind of fact and between speakers (RM-199)
 - [ ] **CHG-08**: The step that reads a new message is shown the related facts already known (RM-166)
+- [ ] **CHG-09**: Each memory type and layer has its own method and settings, chosen by configuration, then rules, then a decision model, and the choice made can be seen (RM-166)
 
 ### What Counts as a Fact
 
@@ -63,6 +64,7 @@ Finished v0.1 requirements: [archive](archive/before-v0.4/REQUIREMENTS.md), chec
 - [ ] **ANS-05**: Lists and counts are complete, or marked as incomplete (RM-190)
 - [ ] **ANS-06**: Conclusions that follow from memory but were never said can be reached and are marked as concluded (RM-192)
 - [ ] **ANS-07**: The default search settings are chosen by measurement on development data, and the docs name the real default (RM-219)
+- [ ] **ANS-08**: A question is rewritten or split when that helps it match how memories are stored; the original question is always searched too (RM-182)
 
 ### Release
 
@@ -142,6 +144,7 @@ Milestone v0.5, planned after v0.4.
 | CHG-06 | Phase 20 | Pending |
 | CHG-07 | Phase 20 | Pending |
 | CHG-08 | Phase 20 | Pending |
+| CHG-09 | Phase 20 | Pending |
 | FACT-01 | Phase 21 | Pending |
 | FACT-02 | Phase 21 | Pending |
 | FACT-03 | Phase 21 | Pending |
@@ -161,14 +164,15 @@ Milestone v0.5, planned after v0.4.
 | ANS-05 | Phase 23 | Pending |
 | ANS-06 | Phase 23 | Pending |
 | ANS-07 | Phase 23 | Pending |
+| ANS-08 | Phase 23 | Pending |
 | REL-04 | Phase 24 | Pending |
 | REL-05 | Phase 24 | Pending |
 | REL-06 | Phase 24 | Pending |
 | REL-07 | Phase 24 | Pending |
 
 **Coverage:**
-- v1 requirements: 42 total
-- Mapped to phases: 42
+- v1 requirements: 44 total
+- Mapped to phases: 44
 - Unmapped: 0
 
 ---

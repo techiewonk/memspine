@@ -83,7 +83,7 @@ Plans:
 ### Phase 20: One Method for Changing Facts
 **Goal**: The method that works for homes and jobs works for every kind of fact.
 **Depends on**: Phase 19
-**Requirements**: CHG-01, CHG-02, CHG-03, CHG-04, CHG-05, CHG-06, CHG-07, CHG-08
+**Requirements**: CHG-01, CHG-02, CHG-03, CHG-04, CHG-05, CHG-06, CHG-07, CHG-08, CHG-09
 **Scenarios**: 1, 2, 3, 9, 33
 **Code**: `derive/knowledge/`, `semantics/`, `store/`, `trust/claim_disputes.py`, `workers/windows/resolve.py`
 **Success Criteria** (what must be TRUE):
@@ -96,7 +96,7 @@ Plans:
 Plans:
 - [ ] 20-01: Review the stored contract of one claim with many labels (ADR-100)
 - [ ] 20-02: Build it, with replay, erase and rebuild proven
-- [ ] 20-03: Give each kind of fact its change rule in the vocabulary, read by one resolver
+- [ ] 20-03: Give each kind of fact its change rule in the vocabulary, read by one resolver; own method and settings per memory type
 - [ ] 20-04: Endings and corrections
 - [ ] 20-05: Late, edited and conflicting messages
 
@@ -140,7 +140,7 @@ Plans:
 ### Phase 23: Finding the Answer
 **Goal**: The right memories come back, complete, and memspine says when it does not know.
 **Depends on**: Phase 22
-**Requirements**: ANS-01, ANS-02, ANS-03, ANS-04, ANS-05, ANS-06, ANS-07
+**Requirements**: ANS-01, ANS-02, ANS-03, ANS-04, ANS-05, ANS-06, ANS-07, ANS-08
 **Scenarios**: 16, 17, 18, 23, 24, 26
 **Code**: `read/`, `compose/`, `services/decider/`
 **Success Criteria** (what must be TRUE):
@@ -151,7 +151,7 @@ Plans:
 **Plans**: 5 plans (refined when the phase is planned)
 
 Plans:
-- [ ] 23-01: Kind of question
+- [ ] 23-01: Kind of question, and rewriting or splitting it
 - [ ] 23-02: Enough evidence, and 'not in memory'
 - [ ] 23-03: Complete lists and joining sessions
 - [ ] 23-04: Conclusions marked as concluded
