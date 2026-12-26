@@ -9,7 +9,7 @@ from pathlib import Path
 
 import memspine
 from memspine import Engine
-from memspine.derive.gliner_structured import (
+from memspine.derive.information.extract.gliner_structured import (
     GLiNER25StructuredExtractor,
     SourceContext,
     StructuredExtractionSchema,

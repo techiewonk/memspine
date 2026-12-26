@@ -335,27 +335,40 @@ def missing_onnx(cache_dir: str | None = None) -> list[str]:
 
 def fetch_onnx(*, cache_dir: str | None = None, local_files_only: bool = False) -> list[Path]:
     """The pinned ``onnx`` files, in :data:`ONNX_PINS` order, each checked by size and SHA-256.
-    ``local_files_only`` reads the cache and never the network (``MissingServiceError``)."""
+    ``local_files_only`` reads the cache and never the network (``MissingServiceError``).
+    A damaged cached file is downloaded again once before the fetch fails."""
     from memspine.clients.weights.onnx_files import fetch_hint, hf_download, verify_file
-    from memspine.exceptions import MissingServiceError
+    from memspine.exceptions import MissingServiceError, WeightIntegrityError
 
     if local_files_only and (missing := missing_onnx(cache_dir)):
         raise MissingServiceError(
             f"decider weights {DEFAULT_MODEL} ({', '.join(missing)} not in the Hugging Face cache)",
             hint=fetch_hint(DEFAULT_MODEL),
         )
+
+    def download(repo: str, name: str, revision: str, *, force: bool) -> Path:
+        return Path(
+            hf_download(
+                repo,
+                name,
+                revision=revision,
+                cache_dir=cache_dir,
+                local_files_only=local_files_only,
+                force_download=force,
+            )
+        )
+
     paths: list[Path] = []
     for repo, revision, pin in ONNX_PINS:
-        path = hf_download(
-            repo,
-            pin.filename,
-            revision=revision,
-            cache_dir=cache_dir,
-            local_files_only=local_files_only,
-            force_download=False,
-        )
-        verify_file(path, pin, model=DEFAULT_MODEL)
-        paths.append(Path(path))
+        path = download(repo, pin.filename, revision, force=False)
+        try:
+            verify_file(path, pin, model=DEFAULT_MODEL)
+        except WeightIntegrityError:
+            if local_files_only:
+                raise
+            path = download(repo, pin.filename, revision, force=True)
+            verify_file(path, pin, model=DEFAULT_MODEL)
+        paths.append(path)
     return paths
 
 

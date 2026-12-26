@@ -25,8 +25,8 @@ ROOT = Path(__file__).resolve().parents[1]
 #: saved copies of old runs, not active tests
 EVIDENCE_DIR = "verification-results"
 GROUP_BYTES = 120_000
-#: pytest exit codes of a run that finished: passed, failed, nothing selected
-FINISHED = (0, 1, 5)
+_COUNTS = re.compile(r"(\d+) (passed|failed|skipped|deselected|errors?|xfailed|xpassed)\b")
+_SUMMARY = re.compile(r"^(?:=+ )?(?:\d+ \w+(?:, )?)+ in [\d.]+s.*$", re.MULTILINE)
 _FAILED = re.compile(r"^(?:FAILED|ERROR) (.+?\.py(?:::.+?)?)(?: - .*)?$", re.MULTILINE)
 
 
@@ -35,7 +35,10 @@ def test_files(root: Path) -> dict[str, list[Path]]:
     suites = {"tests": root / "tests", "evals": root / "evals" / "tests"}
     return {
         name: sorted(
-            p for p in base.rglob("test_*.py") if EVIDENCE_DIR not in p.relative_to(root).parts
+            p
+            for pattern in ("test_*.py", "*_test.py")
+            for p in base.rglob(pattern)
+            if EVIDENCE_DIR not in p.relative_to(root).parts
         )
         for name, base in suites.items()
     }
@@ -55,6 +58,26 @@ def groups(files: list[Path], limit: int = GROUP_BYTES) -> list[list[Path]]:
     return sorted(packed, key=lambda g: -sum(p.stat().st_size for p in g))
 
 
+def counts(output: str) -> dict[str, int]:
+    """The numbers of pytest's last line; empty when the run ended before writing it."""
+    lines = _SUMMARY.findall(output)
+    return {name: int(number) for number, name in _COUNTS.findall(lines[-1])} if lines else {}
+
+
+def untracked_code(root: Path) -> list[str]:
+    """Python files that git ignores: they work here but are missing from a clean checkout."""
+    listed = subprocess.run(
+        ["git", "ls-files", "--others", "--ignored", "--exclude-standard", "--", "*.py"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+    ).stdout.splitlines()
+    top = ("src/", "tests/", "evals/", "scripts/", "examples/", "docs/")
+    return [p for p in listed if p.startswith(top) and EVIDENCE_DIR not in p]
+
+
 def failures(output: str) -> list[str]:
     """The failed node ids (or files that did not load) named in pytest's summary."""
     return sorted({m.strip().replace("\\", "/") for m in _FAILED.findall(output)})
@@ -70,7 +93,7 @@ def _run(command: list[str], log: Path) -> tuple[int, str]:
 
 
 def _pytest(targets: list[str], log: Path) -> tuple[int, str]:
-    flags = ["-q", "-p", "no:deepeval", "-p", "no:cacheprovider", "--tb=short", "-rfE"]
+    flags = ["-p", "no:deepeval", "-p", "no:cacheprovider", "--tb=short", "-rfE"]
     return _run([sys.executable, "-m", "pytest", *flags, *targets], log)
 
 
@@ -84,15 +107,16 @@ def main() -> int:
     started = time.monotonic()
     python = [sys.executable, "-m"]
     checks = {
-        "ruff": [*python, "ruff", "check", "."],
-        "format": [*python, "ruff", "format", "--check", "."],
+        "ruff": [*python, "ruff", "check", "--no-cache", "."],
+        "format": [*python, "ruff", "format", "--no-cache", "--check", "."],
         "mypy": [*python, "mypy"],
         "tracker": [sys.executable, "scripts/refresh_tracker.py", "--check"],
     }
     found = test_files(ROOT)
     jobs = [(suite, group) for suite, files in found.items() for group in groups(files)]
     jobs.sort(key=lambda job: -sum(p.stat().st_size for p in job[1]))
-    broken: list[str] = []
+    broken = [f"git ignores {path}" for path in untracked_code(ROOT)]
+    total: dict[str, int] = {}
     failed: list[str] = []
     with ThreadPoolExecutor(args.workers) as pool:
         static = {n: pool.submit(_run, c, out / f"{n}.txt") for n, c in checks.items()}
@@ -111,10 +135,14 @@ def main() -> int:
             code, text = tests[number].result()
             names = failures(text)
             failed.extend(names)
-            if code not in FINISHED or (code == 1 and not names):
-                broken.append(f"{suite}-{number:03} stopped early (exit {code})")
-    counts = ", ".join(f"{len(files)} files in {suite}" for suite, files in found.items())
-    print(f"{counts}; {len(jobs)} groups; {time.monotonic() - started:.0f}s; logs in {out}")
+            ran = counts(text)
+            for name, count in ran.items():
+                total[name] = total.get(name, 0) + count
+            if code not in (0, 1) or not ran or (code == 1 and not names):
+                broken.append(f"{suite}-{number:03} did not finish its tests (exit {code})")
+    files_found = ", ".join(f"{len(files)} files in {suite}" for suite, files in found.items())
+    print(f"{files_found}; {len(jobs)} groups; {time.monotonic() - started:.0f}s; logs in {out}")
+    print(", ".join(f"{count} {name}" for name, count in sorted(total.items())))
     for number, name in enumerate(failed):
         alone = _pytest([name], out / f"alone-{number:03}.txt")[0]
         print(f"FAILED {name} ({'passes' if alone == 0 else 'fails'} on its own)")

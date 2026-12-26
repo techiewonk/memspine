@@ -93,7 +93,7 @@ Each entry has five parts: what was wrong, what changed (with code locations), t
   - `store/records.py`: the dump always writes `layer`.
   - `store/migrate.py:_upcast_producer_layer` (events v2→v3): only the separate `migrate_sqlite` fresh-copy migration path moves a record from a producer channel that is stuck on L0/L1 to its proper layer. An ordinary `Engine.rebuild()` replays the stored event as-is and preserves an explicit wrong layer.
   - Each correction emits a `migrate.layer_fix` tap event (`was`, `now`).
-- Run: `... MF-05`
+- Run: `... MF-05` (the upgrade of old stores it also checked was removed by D-110)
 - Expect: `'layer' present` is True, then the upcast table. session_close L0→L2, consolidation L1→L2, entity_summary None→L3, observation→L4, standing→L5. A plain turn or chat record gives `None` (unchanged).
 - Real store, using `migrate_sqlite` on a **fresh target path**. First stop writers and make a filesystem backup of the source DB; keep that original as the rollback copy. The command reads the source and refuses an existing target. Do not point the target at the source or an existing file:
   ```powershell
@@ -118,7 +118,7 @@ Each entry has five parts: what was wrong, what changed (with code locations), t
 
 **MF-08: Postgres rows from before the record envelope have a NULL layer**
 - Fix: new migration `src/memspine/services/storage/postgres/alembic/versions/pg0011_layer_backfill.py` (rev `pg_lf_e_layer_backfill`, follows `pg_w202_stamping`). It fills NULL layers with `classify_stored_layer`.
-- Run: `... MF-08` checks the revision chain only.
+- Retired: D-110 removed upgrades of old stores, so `MF-08` no longer exists.
 - Real test, on a **scratch** Postgres database only:
   ```powershell
   # $pg = a scratch database holding some pre-envelope rows (never a shared one)
@@ -129,7 +129,7 @@ Each entry has five parts: what was wrong, what changed (with code locations), t
 
 **MF-09: `layer_counts` counted NULL-layer rows as L0, while record hydration derived them**
 - Fix: `services/storage/sql_base.py:layer_counts` and `_envelope_fields` both use `store/layer_classify.py:classify_stored_layer`.
-- Run: `... MF-09`, then the end-to-end test:
+- `MF-09` is retired with the old-store upgrade (D-110). The end-to-end test remains:
   ```powershell
   & $py -m pytest tests/unit/contract/test_layer_contract.py -q -W ignore -k layer_counts
   ```

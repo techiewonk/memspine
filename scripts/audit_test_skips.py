@@ -393,12 +393,21 @@ def reason_text(record: dict[str, Any]) -> str:
 
 
 def reason_rule(record: dict[str, Any], metadata: dict[str, Any]) -> dict[str, Any] | None:
-    """The first reviewed reason (``reasons`` of the review file) that covers this site."""
+    """The reviewed reason (``reasons`` of the review file) that lists this site's text word for
+    word; None for a new text and for a skip whose condition is always true."""
     text = reason_text(record)
+    if record["kind"] == "skipif" and record.get("condition_known_literal"):
+        return None
     for rule in metadata.get("reasons", []):
-        if re.search(rule["match"], text):
+        if text in rule["texts"]:
             return dict(rule)
     return None
+
+
+def stale_reasons(records: list[dict[str, Any]], metadata: dict[str, Any]) -> set[str]:
+    """Reviewed reason texts that no test uses any more."""
+    listed = {text for rule in metadata.get("reasons", []) for text in rule["texts"]}
+    return listed - {reason_text(record) for record in records}
 
 
 def apply_dispositions(records: list[dict[str, Any]], metadata: dict[str, Any]) -> list[str]:
@@ -445,10 +454,8 @@ def main() -> int:
         metadata = json.loads(args.dispositions.read_text(encoding="utf-8"))
         missing_reviews = apply_dispositions(records, metadata)
         current_ids = {record["id"] for record in records}
-        used = {rule["match"] for r in records if (rule := reason_rule(r, metadata))}
         stale_review_sites = sorted(
-            (set(metadata.get("sites", {})) - current_ids)
-            | {rule["match"] for rule in metadata.get("reasons", [])} - used
+            (set(metadata.get("sites", {})) - current_ids) | stale_reasons(records, metadata)
         )
     counts: dict[str, int] = {}
     for record in records:

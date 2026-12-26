@@ -5,19 +5,23 @@ skipped when the model is not downloaded. No network, no GPU."""
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import importlib
 import sys
 import threading
 import time
 import types
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from memspine import Engine
+from memspine.clients.weights import onnx_files
 from memspine.clients.weights import opendecider as nano
+from memspine.clients.weights.onnx_catalogue import PinnedFile
 from memspine.config.schema import DeciderReadSlot, OpenDeciderSettings
-from memspine.exceptions import MissingServiceError
+from memspine.exceptions import MissingServiceError, WeightIntegrityError
 from memspine.observability.trace import search_forensics
 from memspine.providers.decider import build_decider
 from memspine.services.decider import decider as decider_mod
@@ -420,6 +424,7 @@ def test_onnx_cache_guard_does_not_hide_a_broken_runtime(monkeypatch: pytest.Mon
 
 def _p_yes(**kw: Any) -> list[float]:
     d = OpenDeciderDecider(decider_mod.DEFAULT_MODEL, "cpu", threads=2, **kw)
+    asyncio.run(d.warm())
     return [x.raw["p_yes"] for x in d.decide_many_sync(_PROBES)]
 
 
@@ -434,7 +439,52 @@ def test_real_bf16_agrees_with_fp32() -> None:
     assert all(t in TASKS for t, _, _ in _PROBES)
 
 
-@pytest.mark.skipif(not _onnx_cached(), reason="opendecider-nano ONNX build is not downloaded")
+def _onnx_build_cached() -> bool:
+    return _optional_runtime_installed("onnxruntime", "huggingface_hub") and not nano.missing_onnx()
+
+
+@pytest.mark.skipif(
+    not _onnx_build_cached(), reason="opendecider-nano ONNX build is not downloaded"
+)
+def test_real_onnx_separates_clear_cases() -> None:
+    """The model of the ``assistant`` template, without torch: a plain refusal scores above a
+    plain answer, a list question above a date question, a memory on the topic above one off
+    it. Only the order is checked: the scores lie close to 0.5 on both sides."""
+    p = dict(zip(_PROBES, _p_yes(backend="onnx"), strict=True))
+    assert all(0.0 <= value <= 1.0 for value in p.values())
+    assert p[_PROBES[0]] > p[_PROBES[1]]
+    assert p[_PROBES[2]] > p[_PROBES[3]]
+    assert p[_PROBES[4]] > p[_PROBES[5]]
+    assert p[_PROBES[8]] > p[_PROBES[7]]
+
+
+@pytest.mark.parametrize("still_damaged", [False, True])
+def test_a_damaged_cached_file_is_downloaded_again_once(
+    still_damaged: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    good = b"weights"
+    pin = PinnedFile("model.onnx", len(good), hashlib.sha256(good).hexdigest())
+    target = tmp_path / "model.onnx"
+    forced: list[bool] = []
+
+    def download(*_a: Any, force_download: bool, **_k: Any) -> str:
+        forced.append(force_download)
+        target.write_bytes(good if force_download and not still_damaged else b"cut")
+        return str(target)
+
+    monkeypatch.setattr(nano, "ONNX_PINS", (("repo", "rev", pin),))
+    monkeypatch.setattr(onnx_files, "hf_download", download)
+    if still_damaged:
+        with pytest.raises(WeightIntegrityError):
+            nano.fetch_onnx()
+    else:
+        assert nano.fetch_onnx() == [target]
+    assert forced == [False, True]
+
+
+@pytest.mark.skipif(
+    not _onnx_cached(), reason="opendecider-nano is not downloaded in both builds (torch and ONNX)"
+)
 def test_real_onnx_agrees_with_fp32() -> None:
     """The 8-bit ONNX build agrees with fp32 on every label of the probe set; the probability
     difference is bounded (weight-only int8, so looser than bf16)."""

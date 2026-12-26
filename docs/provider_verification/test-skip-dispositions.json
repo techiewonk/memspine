@@ -7,7 +7,7 @@
     "evals/conftest.py",
     "docs/v2/data/test_build_plan.py"
   ],
-  "review_method": "Every distinct skip reason read once (RM-217). A site is covered by the first matching reason, so moving or editing a test does not reopen the review; a new reason does.",
+  "review_method": "Every distinct skip reason read once (RM-217). A site is covered when its reason is listed here word for word, so moving or editing a test does not reopen the review; a new or reworded reason does. A skip whose condition is always true is never covered.",
   "categories": {
     "optionaldependency": {
       "owner_role": "Provider integration maintainer",
@@ -52,81 +52,215 @@
   },
   "reasons": [
     {
-      "match": "^import memspine$",
       "category": "optionaldependency",
       "reason": "The harness also runs without the engine (D-35).",
       "prerequisites": "memspine installed",
-      "review_date": "2026-12-26"
+      "review_date": "2026-12-26",
+      "texts": [
+        "import memspine"
+      ]
     },
     {
-      "match": "^import (fastapi|psycopg|ladybug|pymongo|pyarrow|pyarrow\\.parquet|boto3|jsonschema|nltk|neo4j|cashews|psutil|taskiq|taskiq_redis)$",
       "category": "optionaldependency",
       "reason": "The optional package is not installed.",
       "prerequisites": "The named package",
-      "review_date": "2026-12-26"
+      "review_date": "2026-12-26",
+      "texts": [
+        "import boto3",
+        "import cashews",
+        "import fastapi",
+        "import jsonschema",
+        "import ladybug",
+        "import neo4j",
+        "import nltk",
+        "import psutil",
+        "import psycopg",
+        "import pyarrow",
+        "import pyarrow.parquet",
+        "import pymongo",
+        "import taskiq",
+        "import taskiq_redis"
+      ]
     },
     {
-      "match": "extra is not installed|requires \\[temporal\\]|\\[ingest\\] extra absent|\\[graph\\] extra|requires memspine\\[|needs the pgvector package|LadybugDB runtime is not installed|SQLCipher driver|\\[static\\] not installed|opentelemetry-sdk is not installed|fakeredis/taskiq not installed",
       "category": "optionaldependency",
       "reason": "The optional extra is not installed.",
       "prerequisites": "The named extra",
-      "review_date": "2026-12-26"
+      "review_date": "2026-12-26",
+      "texts": [
+        "LadybugDB [graph] extra is not installed",
+        "LadybugDB runtime is not installed in this environment",
+        "Resonate SDK extra is not installed",
+        "SQLCipher driver ([encrypt]) not installed",
+        "Temporal SDK extra is not installed",
+        "[static] not installed",
+        "cashews [cache] extra is not installed",
+        "cluster-only vector slot needs the pgvector package (memspine[postgres])",
+        "markitdown not installed — [ingest] extra absent (D-29)",
+        "needs the [graph] extra (ladybug)",
+        "only the inline runner is available (fakeredis/taskiq not installed) — parity trivial",
+        "opentelemetry-sdk is not installed",
+        "requires [temporal]",
+        "taskiq extra is not installed",
+        "workflow dispatch requires memspine[temporal]"
+      ]
     },
     {
-      "match": "checks the missing-extra error",
       "category": "intentionallycovered",
       "reason": "Checks the message shown when the extra is missing, so it runs only then.",
       "prerequisites": "An environment without the extra",
-      "review_date": "2026-12-26"
+      "review_date": "2026-12-26",
+      "texts": [
+        "checks the missing-extra error"
+      ]
     },
     {
-      "match": "MEMSPINE_TEST_|\\{name\\}|case\\.env|owned (RM|Mongo|Postgre|native|launcher)|native Temporal gate|local (pgvector )?service not configured|time-skipping test server|testcontainers could not start",
       "category": "externalenv",
       "reason": "Needs a live server the person running the tests starts and names.",
       "prerequisites": "The named server and environment variable",
-      "review_date": "2026-12-26"
+      "review_date": "2026-12-26",
+      "texts": [
+        "MongoDB engine e2e: set MEMSPINE_TEST_MONGO_URL (replica set)",
+        "MongoDB records store: set MEMSPINE_TEST_MONGO_URL (replica set)",
+        "Postgres leases: set MEMSPINE_TEST_PG_URL",
+        "Postgres leases: set MEMSPINE_TEST_PG_URL to a scratch Postgres DSN",
+        "RM-152 native tests require explicit owned MongoDB env",
+        "RM-152 outbox native gate requires explicit owned MongoDB env",
+        "RM-152 public native gate requires explicit owned MongoDB env",
+        "RM-165 Mongo route needs the owned RM-136 loopback replica set",
+        "RM-52 native conformance needs an explicit pinned owned launcher",
+        "explicit owned Mongo gate required",
+        "explicit root-coordinated native Temporal gate required",
+        "f\"local service not configured; missing environment variable names: {', '.join(absent)}\"",
+        "f'documents provider {case.name!r}: set {case.env}'",
+        "f'local remote-provider service unavailable; set {name}'",
+        "f'postgres records store: testcontainers could not start Postgres: {exc}'",
+        "f'time-skipping test server unavailable: {type(exc).__name__}'",
+        "graph auto pin on Postgres: set MEMSPINE_TEST_PG_URL",
+        "intake ledger on Postgres: set MEMSPINE_TEST_PG_URL (scratch server)",
+        "local pgvector service not configured",
+        "managed mongod live test: set MEMSPINE_TEST_MONGOD_BINARY, or MEMSPINE_TEST_MONGOD_DOWNLOAD=1 with MEMSPINE_TEST_MONGOD_VERSION",
+        "multi_node locality e2e: set MEMSPINE_TEST_PG_URL to a scratch Postgres DSN",
+        "needs a live server: MEMSPINE_TEST_NEO4J_URL",
+        "needs the neo4j driver and MEMSPINE_TEST_NEO4J_URL (a live server)",
+        "owned MongoDB native gate",
+        "owned MongoDB public native gate",
+        "owned PostgreSQL stack is absent",
+        "owned RM-136 MongoDB stack is absent",
+        "owned RM-136 PostgreSQL stack is absent",
+        "owned RM-136 stack is absent",
+        "postgres records store: set MEMSPINE_TEST_PG_URL to a scratch Postgres DSN (or install testcontainers with Docker); no server available",
+        "records conformance on MongoDB: set MEMSPINE_TEST_MONGO_URL (replica set)",
+        "records conformance on Postgres: set MEMSPINE_TEST_PG_URL (scratch server)",
+        "server profile: set MEMSPINE_TEST_PG_URL to a scratch Postgres DSN",
+        "server template: set MEMSPINE_TEST_PG_URL to a scratch Postgres DSN",
+        "set MEMSPINE_TEST_OWNED_STACK_ROOT to the owned stack root",
+        "set MEMSPINE_TEST_PG_URL to a scratch Postgres",
+        "set MEMSPINE_TEST_PG_URL to a scratch Postgres DSN",
+        "set MEMSPINE_TEST_POSTGRES_URL to run the postgres storage contract",
+        "set MEMSPINE_TEST_RM165_CALIBRATE=1 only for supervised 1000-event calibration",
+        "set MEMSPINE_TEST_RM165_SCALE=1 after owned native cleanup calibration",
+        "set MEMSPINE_TEST_S3_URL (MinIO)",
+        "set MEMSPINE_TEST_TEMPORAL_ADDRESS for the live Engine/Temporal gate",
+        "set MEMSPINE_TEST_TEMPORAL_ADDRESS for the live outbox gate",
+        "set MEMSPINE_TEST_TEMPORAL_ADDRESS to run the live Temporal integration gate",
+        "set MEMSPINE_TEST_WEAVIATE_URL",
+        "sql_adjacency on Postgres: set MEMSPINE_TEST_PG_URL (scratch database)"
+      ]
     },
     {
-      "match": "[Ll]ocomo10\\.json|LoCoMo data|not fetched|local only|reference run results|no local benchmark dataset|hold no readable JSON",
       "category": "network",
       "reason": "Needs a benchmark dataset or run that is never part of the repository.",
       "prerequisites": "The dataset on disk",
-      "review_date": "2026-12-26"
+      "review_date": "2026-12-26",
+      "texts": [
+        "BEAM 100K not fetched",
+        "CPB not fetched",
+        "ConvoMem not fetched",
+        "LaMP not fetched",
+        "LoCoMo data not present",
+        "LoCoMo data not present (optional extra check)",
+        "LoCoMo data/locomo10.json not on disk",
+        "LoCoMo not on disk (evals/data/locomo10.json or $MEMSPINE_LOCOMO_JSON)",
+        "LoCoMo-Plus not fetched",
+        "MemoryAgentBench not fetched",
+        "OP-Bench not fetched",
+        "PerLTQA not fetched",
+        "PersonaBench not fetched",
+        "PrefEval not fetched",
+        "TOFU / MUSE-News not fetched",
+        "calibration text is local only (evals/runs/_analysis); see judge_agreement.FULL_SET",
+        "data/locomo10.json not present",
+        "local dataset directories hold no readable JSON strings",
+        "locomo10.json not available",
+        "locomo10.json not available here",
+        "locomo10.json not on disk: the frozen set holds ids and hashes only",
+        "no local benchmark dataset on disk (CI): text scan not applicable",
+        "reference run results.jsonl not available here"
+      ]
     },
     {
-      "match": "tokenizer in the local|not cached|is not downloaded|not in the local onnx/HF cache",
       "category": "model",
       "reason": "Needs model weights already on disk; tests never download them.",
       "prerequisites": "The named weights in the local cache",
-      "review_date": "2026-12-26"
+      "review_date": "2026-12-26",
+      "texts": [
+        "f'Pinned export not cached: {spec.repo}/{filename}'",
+        "no Qwen3 tokenizer in the local Hugging Face cache",
+        "opendecider-nano ONNX build is not downloaded",
+        "opendecider-nano is not downloaded",
+        "opendecider-nano is not downloaded in both builds (torch and ONNX)",
+        "paraphrase-multilingual-MiniLM-L12-v2 is not in the local onnx/HF cache"
+      ]
     },
     {
-      "match": "bash|POSIX|Windows",
       "category": "platform",
       "reason": "Needs another operating system or shell.",
       "prerequisites": "The named platform or tool",
-      "review_date": "2026-12-26"
+      "review_date": "2026-12-26",
+      "texts": [
+        "POSIX fork only",
+        "RM-165 native selector uses Windows event loop policy",
+        "Windows exit codes are 32-bit",
+        "bash not available",
+        "needs bash and git",
+        "os.fork is POSIX only",
+        "psutil reports private memory on Windows only"
+      ]
     },
     {
-      "match": "no concurrently open owned package|no context field|single-threaded lease table|replay: |not registered yet",
       "category": "intentionallycovered",
       "reason": "The case does not apply to this parameter.",
       "prerequisites": "None",
-      "review_date": "2026-12-26"
+      "review_date": "2026-12-26",
+      "texts": [
+        "a process-local store has a single-threaded lease table",
+        "f'documents provider {case.name!r} is planned (RM-112), not registered yet'",
+        "no concurrently open owned package without dependencies",
+        "no context field",
+        "replay: migrate_sqlite replays a SQLite source; the server replay is rebuild",
+        "replay: replay_sqlite replays a SQLite source; the server replay is rebuild"
+      ]
     },
     {
-      "match": "harness yet|harness not importable",
       "category": "deferred",
       "reason": "Part of the evaluation harness is absent on this branch.",
       "prerequisites": "The matching harness code",
-      "review_date": "2026-12-26"
+      "review_date": "2026-12-26",
+      "texts": [
+        "f'--qa-prompt {prompt} is not in this harness yet (added on another branch)'",
+        "f'evals harness not importable: {exc}'"
+      ]
     },
     {
-      "match": "^(collection_control|entry\\.label)",
       "category": "intentionallycovered",
       "reason": "The quarantine mechanism itself (ADR-087), not a skipped test.",
       "prerequisites": "None",
-      "review_date": "2026-12-26"
+      "review_date": "2026-12-26",
+      "texts": [
+        "collection_control",
+        "entry.label"
+      ]
     }
   ],
   "sites": {},

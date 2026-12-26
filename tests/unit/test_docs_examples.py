@@ -4,7 +4,8 @@ Checked without any network or model download:
 
 * every ``yaml`` block of the user guides loads as a configuration;
 * every ``python`` block compiles, its memspine imports exist and its literal
-  ``Engine(...)`` arguments are a valid configuration;
+  ``Engine(...)`` arguments are a valid configuration, and the ``engine`` methods it calls take those
+  arguments;
 * every ``memspine[extra]`` and every configuration key named in the README exists;
 * the README quickstart and each script in ``examples/`` run in an empty folder with an
   empty model cache, as on a new computer.
@@ -14,6 +15,7 @@ from __future__ import annotations
 
 import ast
 import importlib
+import inspect
 import os
 import re
 import subprocess
@@ -28,6 +30,7 @@ import pytest
 import yaml
 from pydantic import BaseModel
 
+from memspine import Engine
 from memspine.config.loader import load_config
 from memspine.config.schema import MemspineConfig
 
@@ -42,6 +45,7 @@ _GUIDES = (
     "docs/PROVIDER_PLUGIN_EXAMPLE.md",
     "docs/PROVIDER_UPGRADE_GUIDE.md",
     "docs/MULTI_MODEL_PROFILES.md",
+    "docs/GLINER25_STRUCTURED_EXTRACTION.md",
 )
 _FENCE = re.compile(r"^([ \t]*)```(python|yaml)\n(.*?)^\1```", re.M | re.S)
 
@@ -105,6 +109,26 @@ def test_python_example_uses_the_current_api(source: str) -> None:
                 except ValueError:
                     continue  # a variable of the example, not a literal
             _load(options)
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and getattr(node.func.value, "id", "") in ("engine", "eng")
+        ):
+            method = getattr(Engine, node.func.attr, None)
+            assert method is not None, f"Engine has no {node.func.attr}()"
+            names = [k.arg for k in node.keywords if k.arg]
+            inspect.signature(method).bind_partial(
+                None, *(None for _ in node.args), **dict.fromkeys(names)
+            )
+
+
+@pytest.mark.parametrize(
+    "path", sorted((_ROOT / "docs/examples").glob("*.py")), ids=lambda p: p.name
+)
+def test_example_script_imports_exist(path: Path) -> None:
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("memspine"):
+            _check_import(node)
 
 
 def test_every_named_extra_exists() -> None:

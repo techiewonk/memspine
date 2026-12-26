@@ -2,7 +2,7 @@
 
 Every field of the configuration schema must be named somewhere in the code outside the
 schema. This is a name check, not proof of an effect, but a setting that fails it certainly
-does nothing.
+does nothing. A setting whose name is common can still slip through.
 """
 
 from __future__ import annotations
@@ -31,7 +31,12 @@ _ACCEPTED = {
     # applied (warmup_exclude) or restricted to "off" (model_server) inside the schema
     "runtime.shared_resources.warmup_exclude",
     "runtime.shared_resources.model_server",
+    # read by the evaluation harness only (evals/, docs/USAGE.md says so); the engine ignores it
+    "read.inference_mode",
 }
+
+#: Library calls that share a name with a setting and are not its reader.
+_NOT_A_READER = ("torch.inference_mode",)
 
 
 def _models(annotation: object) -> list[type[BaseModel]]:
@@ -46,6 +51,8 @@ def _unread() -> set[str]:
         for path in _SRC.rglob("*.py")
         if "config/schema" not in path.as_posix()
     )
+    for call in _NOT_A_READER:
+        code = code.replace(call, "")
     names = set(re.findall(r"\.([a-z_][a-z0-9_]*)\b", code))
     names |= set(re.findall(r"[\"']([a-z_][a-z0-9_]*)[\"']", code))
     unread: set[str] = set()

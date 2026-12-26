@@ -2,7 +2,8 @@
 
 **Current review: 2026-12-26 (RM-217), 253 sites, all reviewed.** Sites are now reviewed by their
 reason (`reasons` in the [review file](provider_verification/test-skip-dispositions.json)), so
-editing or moving a test does not reopen the review. `tests/unit/test_audit_test_skips.py` fails
+editing or moving a test does not reopen the review. A reason counts only when it is listed
+word for word, and a skip whose condition is always true never counts. `tests/unit/test_audit_test_skips.py` fails
 on a skip whose reason nobody has reviewed. Two guards that also hid a broken memspine module now
 skip only when memspine itself is absent. This is a review of reasons, not proof that the skipped
 tests pass. Everything below is the earlier review, by line number

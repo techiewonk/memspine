@@ -9,7 +9,8 @@ did, the value it expected and the value it got, then PASS or FAIL. Run one at a
     python docs/v2/layer_fix_checks.py all
 
 Run from the repo root with PYTHONPATH=src (and evals for MF-16). Invented names only.
-Tutorial: docs/v2/LAYER_FIX_TESTING.md.
+Tutorial: docs/v2/LAYER_FIX_TESTING.md. MF-08, MF-09 and the upgrade half of MF-05 are gone:
+they checked the upgrade of old stores, which D-110 removed.
 """
 
 from __future__ import annotations
@@ -62,7 +63,7 @@ async def engine(lineage: bool = False) -> Engine:
                 "settings": {"path": ":memory:", "busy_timeout_s": 5.0},
             }
         },
-        embedding={"provider": "hash", "settings": {}},
+        model={"embedding": {"provider": "hash", "settings": {}}},
         memories={"episodic": {"enabled": True}, "semantic": {"enabled": True}},
         write={"lineage_table": lineage},
     )
@@ -206,9 +207,7 @@ async def new03() -> None:
 
 # ---------------------------------------------------------------- persistence (LF-E)
 async def mf05() -> None:
-    """Layer is always in the event payload; the v2->v3 upcaster fixes producer records only."""
-    from memspine.store.layer_classify import corrected_layer
-
+    """Layer is always in the event payload."""
     eng = await engine()
     try:
         r = await eng.write("Bram likes rye bread.", namespace="audit", memory_type="semantic")
@@ -221,51 +220,6 @@ async def mf05() -> None:
         check("MF-05", "plain L1 fact: 'layer' present in WRITE payload", True, "layer" in payload)
     finally:
         await eng.stop()
-    for stored, channel, want in [
-        ("L0", "session_close", "L2"),
-        ("L1", "consolidation", "L2"),
-        (None, "entity_summary", "L3"),
-        ("L1", "observation", "L4"),
-        ("L0", "standing", "L5"),
-        ("L0", "", None),
-        ("L1", "chat", None),
-        ("L2", "session_close", None),
-    ]:
-        check(
-            "MF-05",
-            f"upcast layer={stored!r} channel={channel!r}",
-            want,
-            corrected_layer(stored, channel),
-        )
-
-
-async def mf08() -> None:
-    """Postgres backfill migration exists and chains onto the previous head (needs PG to run)."""
-    import importlib
-
-    m = importlib.import_module(
-        "memspine.services.storage.postgres.alembic.versions.pg0011_layer_backfill"
-    )
-    check("MF-08", "revision", "pg_lf_e_layer_backfill", m.revision)
-    check("MF-08", "down_revision", "pg_w202_stamping", m.down_revision)
-    print("  (run the real backfill on a Postgres copy: see LAYER_FIX_TESTING.md step MF-08)")
-
-
-async def mf09() -> None:
-    """NULL-layer rows are counted by the same classifier hydration uses (not as L0)."""
-    from memspine.store.layer_classify import classify_stored_layer
-
-    check(
-        "MF-09",
-        "NULL layer, semantic/session_close",
-        "L2",
-        classify_stored_layer("semantic", {"channel": "session_close"}),
-    )
-    check("MF-09", "NULL layer, semantic/no channel", "L1", classify_stored_layer("semantic", {}))
-    check("MF-09", "NULL layer, episodic", "L0", classify_stored_layer("episodic", None))
-    print(
-        "  (end-to-end on a real table: pytest tests/unit/contract/test_layer_contract.py -k layer_counts)"
-    )
 
 
 # ---------------------------------------------------------------- fact policy (LF-C)
@@ -308,7 +262,7 @@ async def mf10() -> None:
 
 async def new01() -> None:
     """Near-duplicate merge (histories) needs a keyed fact; an unkeyed summary is excluded."""
-    from memspine.derive.fact_policy import FactPurpose, is_evidence_fact
+    from memspine.derive.knowledge.fact_policy import FactPurpose, is_evidence_fact
 
     unkeyed = MemoryRecord(namespace="audit", memory_type="semantic", content="Noor plays chess")
     keyed = MemoryRecord(
@@ -479,7 +433,7 @@ async def mf14() -> None:
 
 # ---------------------------------------------------------------- profile card, docs (LF-F, LF-G)
 async def mf13() -> None:
-    """read.profile_card_header exists (off) and requires offline.profile_card_v2."""
+    """read.profile_card_header exists (off) and requires offline.profile_card."""
     from memspine.config.loader import load_config
     from memspine.config.requires import missing_needs
 
@@ -491,18 +445,18 @@ async def mf13() -> None:
         load_config(template="core", overrides={"read": {"profile_card_header": True}})
         got = "loaded (flag would be silently inert)"
     except ConfigError as exc:
-        got = "ConfigError" if "offline.profile_card_v2" in str(exc) else f"ConfigError: {exc}"
+        got = "ConfigError" if "offline.profile_card" in str(exc) else f"ConfigError: {exc}"
     check("MF-13", "header on, producer off", "ConfigError", got)
     both = load_config(
         template="core",
         overrides={
             "read": {"profile_card_header": True},
-            "offline": {"profile_card_v2": True, "session_close_v2": True},
+            "offline": {"profile_card": True, "session_close": True},
         },
     ).config
     check(
         "MF-13",
-        "header + profile_card_v2 + session_close_v2: missing needs",
+        "header + profile_card + session_close: missing needs",
         [],
         missing_needs(both, "read.profile_card_header"),
     )
@@ -528,8 +482,6 @@ CHECKS = {
     "NEW-02": new02,
     "NEW-03": new03,
     "MF-05": mf05,
-    "MF-08": mf08,
-    "MF-09": mf09,
     "MF-10": mf10,
     "NEW-01": new01,
     "MF-06": mf06,

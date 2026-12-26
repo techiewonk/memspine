@@ -104,7 +104,7 @@ asyncio.run(main())
 For real use, fetch the local models once and drop the `model=` line above:
 
 ```bash
-memspine models fetch --template assistant   # embedder and reranker, checked by SHA-256
+memspine models fetch --template assistant   # embedder, reranker and the ~600 MB decision model, checked by SHA-256
 ```
 
 The API is **async-first**; thin sync wrappers (`start_sync`, `write_sync`, `retrieve_sync`, `stop_sync`) exist for scripts that can't `await`. Runnable tours live in [`examples/`](./examples) — start with [`01_quickstart.py`](./examples/01_quickstart.py).
@@ -205,7 +205,7 @@ The engine now *learns on its own* and retrieves more sharply out of the box:
 | 🔎 **Hybrid by default** | vector + Tantivy BM25 fused via RRF on every backend, no extra | on by default · `read.hybrid: false` to opt out |
 | 🌐 **Graphiti-style graph writes** | async `extract_graph` pipeline mines entities/edges into `LINK`/`WRITE` events; bitemporal edge invalidation | `memories.semantic.policies.extract_graph` (opt-in) |
 | ⏱️ **Autonomous learning scheduler** | a background loop drives the full sleep cycle (consolidate → extract → reorganize → decay → prune) — dynamics run without an explicit `sleep()` | `workers.sleep_interval_seconds: 3600` |
-| 💬 **Chat-transcript ingest** | `write_messages()` / `write_episode()` turn a message list into episodic records with session detection | core verbs |
+| 💬 **Chat-transcript ingest** | `ingest_messages()` / `write_episode()` turn a message list into episodic records with session detection | core verbs |
 | 🏷️ **Sub-scoping facets** | `group_id` + `tags` on every record, threaded through write / filter / REST (ADR-027) | `write(..., group_id=..., tags=[...])` |
 | 🧭 **Configurable graph recall** | `related()` traversal strategy — `ppr` (PageRank) · `bfs` · `rrf`-blended | `related(..., strategy="ppr\|bfs\|rrf")` |
 | 🗜️ **Deeper compression** | llmlingua-2 model, per-placement-band token budgets, entity `preserve`, and a zstd-vs-llmlingua decision rule | `memspine[compress]` |
@@ -243,7 +243,7 @@ pip install "memspine[llmlocal]"               # llama-cpp-python in-proc infere
 | `cache` | cashews-backed disk / redis / valkey cache (`storage.cache.provider`, ADR-022) |
 | `ingest` | multi-format document ingest + chunking (D-29) |
 | `ner` | local CPU entity extraction (D-28) |
-| `decider` | small local decision model on torch (its default ONNX backend needs no extra) |
+| `decider` | small local decision model on torch (the ONNX build that the `assistant` template uses needs no extra) |
 | `anyllm` | hosted LLM and embedding providers (ADR-085) |
 | `compress` | assembly-time context compression (llmlingua-2, E5/D-32) |
 | `rerank` | E8 cross-encoder rerank alternative (flashrank) |
@@ -300,11 +300,11 @@ for record, score in await engine.search("where do we deploy?", namespace="ops",
 
 **Chat transcript → episodic records** *(v0.2)*
 ```python
-await engine.write_messages(
+await engine.ingest_messages(
     [{"role": "user", "content": "let's ship on friday"},
      {"role": "assistant", "content": "ok, I'll prep the release notes"}],
     namespace="agent/demo",
-)   # one episodic record per turn; write_episode() stamps a shared session_id across turns
+)   # one episodic record per turn; pass session_id=... to group a conversation
 ```
 
 **Working memory — persona + cache-aware assembly**
@@ -333,7 +333,7 @@ note = await engine.reflect("windows builds are flaky", [a.record_id, b.record_i
 
 **Resource — ingest a document** *(needs `memspine[ingest]`)*
 ```python
-chunks = await engine.ingest("docs/runbook.md", namespace="ops")
+chunks = await engine.ingest_data("docs/runbook.md", namespace="ops")
 ```
 
 **Associative — link + graph recall** *(uses the core `sql_adjacency` graph)*

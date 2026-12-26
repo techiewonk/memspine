@@ -31,7 +31,7 @@ integration path must make the assertion and write it. This module has no
 storage or Engine write method and does not create a second ingestion route.
 
 ```python
-from memspine.derive.gliner_structured import (
+from memspine.derive.information.extract.gliner_structured import (
     FieldSchema,
     GLiNER25StructuredExtractor,
     RecordSchema,

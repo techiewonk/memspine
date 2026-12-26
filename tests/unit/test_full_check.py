@@ -30,6 +30,18 @@ def test_groups_keep_every_file_once(tmp_path: Path) -> None:
     assert packed[0] == [files[1]]
 
 
+def test_a_run_that_ended_early_has_no_counts() -> None:
+    assert _CHECK.counts("....  [100%]\n12 passed, 3 skipped in 4.05s\n") == {
+        "passed": 12,
+        "skipped": 3,
+    }
+    assert _CHECK.counts("....  [ 50%]\n") == {}
+
+
+def test_every_source_file_is_in_git() -> None:
+    assert _CHECK.untracked_code(_ROOT) == []
+
+
 def test_failed_names_are_read_from_the_summary() -> None:
     text = (
         "FAILED tests\\unit\\test_a.py::test_x[a b] - AssertionError: no\n"

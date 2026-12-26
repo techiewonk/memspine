@@ -411,13 +411,13 @@ reads.
 
 ## Bedrock backends (Qwen3 + Cohere Embed v4)
 
-`memspine_evals.bedrock` runs readers, judges and multi-agent LLM agents on AWS Bedrock through LiteLLM.
+`memspine_evals.bedrock` runs readers, judges and multi-agent LLM agents on AWS Bedrock through memspine's own client (boto3).
 
 - **Credentials:** `load_aws_credentials(".env")` exports **only** `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` and the region (`AWS_MODEL_REGION`). Nothing else in `.env` is loaded. Pass `dotenv_path=None` to `Engine` so the rest of the file never enters config layering.
 - **Models** (verified on-demand in us-east-1, 2026-09-30): `QWEN3_32B` = `bedrock/converse/qwen.qwen3-32b-v1:0`, `QWEN3_NEXT_80B`, and `COHERE_EMBED_V4` = `bedrock/cohere.embed-v4:0` (1536-d, the default; 256/512/1024/1536 valid), and `TITAN_V2` = `bedrock/amazon.titan-embed-text-v2:0` (1024-d, optional).
 - **Engine:** `Engine(..., dotenv_path=None, **bedrock_engine_config(region))` gives Cohere v4 embeddings and Qwen3 for the `extract`/`judge`/`chat` roles.
 - **Cost control:** every LLM call goes through `CallBudget(max_calls=N)`, which raises *before* the call. Token counts are always recorded; dollars only if you pass a price table from the AWS pricing page (none are hard-coded).
-- **Needs** the `[aws]` extra (`uv sync --extra aws`) for boto3. LiteLLM is core.
+- **Needs** the `[aws]` extra (`uv sync --extra aws`) for boto3.
 - **Smoke test:** `uv run --no-sync python evals/bedrock_smoke.py` (1 Qwen3 call plus a few Cohere embeds).
 - **Engine roles on Qwen3:** `c0-1 --memspine-llm bedrock-qwen3` binds every engine role (extract, extract_edges, summarize, reflect, anticipate, relevance, query_rewrite, judge, chat) of the memspine arm to Qwen3-32B in the environment's region; explicit `model.llm.<role>` slots in `--memspine-config` win. Engine calls count against `--max-model-calls`. Qwen3 roles get the `/no_think` switch automatically (`model.llm.<role>.settings.no_think`).
 - **Dollar cap:** `--price MODEL=IN,OUT` (USD per 1M tokens, repeatable) and `--max-usd X` per arm. Reader/judge calls are refused before a call whose worst case (prompt + `max_tokens`) would cross the cap; engine spend is charged as observed and stops the next call. The arm ends with UNATTEMPTED rows. Embedding calls (Cohere) are not metered.

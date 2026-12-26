@@ -175,11 +175,16 @@ def test_every_skip_in_the_repository_has_a_reviewed_reason() -> None:
     records, errors = _AUDIT.collect_callsites(root)
     assert not errors
     assert _AUDIT.apply_dispositions(records, metadata) == []
-    used = {rule["match"] for r in records if (rule := _AUDIT.reason_rule(r, metadata))}
-    assert {rule["match"] for rule in metadata["reasons"]} == used
+    assert _AUDIT.stale_reasons(records, metadata) == set()
 
 
 def test_an_unknown_reason_is_not_reviewed(tmp_path):
-    records = inventory(tmp_path, "import pytest\npytest.skip('broken, look later')\n")
-    rules = {"reasons": [{"match": "server", "category": "externalenv"}]}
-    assert _AUDIT.apply_dispositions(records, rules) == [records[0]["id"]]
+    records = inventory(
+        tmp_path,
+        "import pytest\n"
+        "pytest.skip('test is broken on Windows, look later')\n"
+        "@pytest.mark.skipif(True, reason='Windows')\n"
+        "def test_a(): pass\n",
+    )
+    rules = {"reasons": [{"texts": ["Windows"], "category": "platform"}]}
+    assert _AUDIT.apply_dispositions(records, rules) == [r["id"] for r in records]
