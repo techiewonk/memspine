@@ -22,18 +22,15 @@ from memspine.providers.switching import (
     ProjectionGeneration,
     ProjectionVerificationEvidence,
 )
-from memspine.runtime.container import (
-    Capabilities,
-    Wiring,
-    _descriptor,
+from memspine.runtime.build.providers import _descriptor, _settings
+from memspine.runtime.build.stores import (
     _graph_descriptor,
-    _settings,
     build_graph_store,
     build_lexical_store,
     build_vector_store,
     graph_projector,
-    lexical_projector_name,
 )
+from memspine.runtime.container import Capabilities, Wiring, lexical_projector_name
 from memspine.services.embedding.base import EmbeddingService
 from memspine.services.lexical.projector import LexicalProjector
 from memspine.services.vector.projector import VectorProjector

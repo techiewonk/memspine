@@ -1,0 +1,548 @@
+"""Undoing a correction whose source was erased."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+from memspine.services.graph.base import edge_weight
+from memspine.services.graph.qualifiers import QUALIFIERS_PROP, ClaimState, edge_qualifiers
+from memspine.store.events import EventKind, MemoryEvent
+from memspine.store.records import MemoryRecord, RecordStatus
+from memspine.store.source_binding import source_binding
+from memspine.trust.pipeline.erasure_state.markers import _marker, state, visible_id
+from memspine.trust.pipeline.erasure_state.witness import (
+    _correction_witness,
+    _CorrectionWitness,
+    _record_evidence_sources,
+    _restore_writes_preserve_lifecycle,
+)
+from memspine.trust.restatement import valid_proof
+
+
+async def prepare_window_correction_compensation(
+    eng: Any, storage: Any, ns: str, successor_id: str
+) -> None:
+    """Persist an ID-only recovery intent before a fenced window successor is forgotten."""
+    successor = await storage.get_record(successor_id)
+    if (
+        successor is None
+        or successor.namespace != ns
+        or successor.status not in (RecordStatus.ACTIVATED, RecordStatus.DELETED)
+        or not visible_id(eng, successor_id)
+        or len(set(successor.source.parents)) != 1
+    ):
+        return
+    source_id = successor.source.parents[0]
+    source = await storage.get_record(source_id)
+    if (
+        source is None
+        or source.namespace != ns
+        or source_id not in _record_evidence_sources(successor)
+    ):
+        return
+    source_owner = source_binding(source).sender_id
+    if not source_owner or not source_owner.strip():
+        return
+    matches: list[str] = []
+    existing_intents: set[tuple[str, str, str]] = set()
+    after = 0
+    while True:
+        batch = await storage.read_events(after_seq=after, limit=1000)
+        if not batch:
+            break
+        for event in batch:
+            if event.namespace == ns and event.kind is EventKind.MARKER:
+                payload = event.payload
+                if payload.get("marker") == "window_correction_compensation":
+                    existing_intents.add(
+                        (
+                            str(payload.get("successor_id")),
+                            str(payload.get("prior_id")),
+                            str(payload.get("source_id")),
+                        )
+                    )
+            if event.namespace != ns or event.kind is not EventKind.WRITE:
+                continue
+            snapshot = event.payload.get("record")
+            relation = event.payload.get("correction")
+            if (
+                isinstance(snapshot, dict)
+                and isinstance(relation, dict)
+                and relation.get("reason") == "rule_claim_change"
+                and relation.get("supersedes") == snapshot.get("record_id")
+                and snapshot.get("evolve_to") == successor_id
+                and isinstance(snapshot.get("record_id"), str)
+            ):
+                matches.append(str(snapshot["record_id"]))
+        assert batch[-1].seq is not None
+        after = batch[-1].seq
+    if len(matches) != 1:
+        return
+    if (successor_id, matches[0], source_id) in existing_intents:
+        return
+    prior = await storage.get_record(matches[0])
+    if (
+        prior is None
+        or prior.namespace != ns
+        or prior.status is not RecordStatus.ARCHIVED
+        or prior.evolve_to != successor_id
+        or not visible_id(eng, prior.record_id)
+    ):
+        return
+    await _marker(
+        eng,
+        ns,
+        {
+            "marker": "window_correction_compensation",
+            "successor_id": successor_id,
+            "prior_id": prior.record_id,
+            "source_id": source_id,
+        },
+    )
+
+
+async def _restore_window_compensation(
+    eng: Any, storage: Any, ns: str, successor_id: str, prior_id: str, source_id: str
+) -> None:
+    if successor_id not in (state(eng).erased | state(eng).hidden):
+        return
+    source = await storage.get_record(source_id)
+    if source is not None and source.namespace == ns:
+        await _restore_erased_correction(
+            eng, storage, ns, source, compensation=(prior_id, successor_id)
+        )
+    await _resume_restored_correction_edges(eng, storage, ns, successor_id)
+
+
+async def resume_window_correction_compensation(
+    eng: Any, storage: Any, ns: str, successor_id: str
+) -> None:
+    """Finish a compensation after successor forget, including an interrupted LINK append."""
+    after = 0
+    intents: set[tuple[str, str]] = set()
+    while True:
+        batch = await storage.read_events(after_seq=after, limit=1000)
+        if not batch:
+            break
+        for event in batch:
+            payload = event.payload
+            if (
+                event.namespace == ns
+                and event.kind is EventKind.MARKER
+                and payload.get("marker") == "window_correction_compensation"
+                and payload.get("successor_id") == successor_id
+                and isinstance(payload.get("prior_id"), str)
+                and isinstance(payload.get("source_id"), str)
+            ):
+                intents.add((str(payload["prior_id"]), str(payload["source_id"])))
+        assert batch[-1].seq is not None
+        after = batch[-1].seq
+    for prior_id, source_id in sorted(intents):
+        await _restore_window_compensation(eng, storage, ns, successor_id, prior_id, source_id)
+
+
+async def _restore_erased_correction(
+    eng: Any,
+    storage: Any,
+    ns: str,
+    correction: MemoryRecord | _CorrectionWitness,
+    *,
+    compensation: tuple[str, str] | None = None,
+) -> bool:
+    """Restore a claim only when an erased rules correction is its sole closure.
+
+    The existing canonical WRITE event records both the exact target and successor. Requiring
+    that proof and the pre-closure snapshot avoids guessing from graph lineage or a dangling
+    ``evolve_to`` alone. Ambiguous, chained, changed or unsupported claims stay closed.
+    """
+    witness = (
+        _correction_witness(correction) if isinstance(correction, MemoryRecord) else correction
+    )
+    if (
+        witness is None
+        or witness.namespace != ns
+        or (
+            witness.status is not RecordStatus.ACTIVATED
+            and (compensation is None or witness.status is not RecordStatus.DELETED)
+        )
+    ):
+        return False
+    correction_owner = witness.sender_id
+    events: list[MemoryEvent] = []
+    after = 0
+    while True:
+        batch = await storage.read_events(after_seq=after, limit=1000)
+        if not batch:
+            break
+        events.extend(event for event in batch if event.namespace == ns)
+        assert batch[-1].seq is not None
+        after = batch[-1].seq
+
+    closures: list[tuple[MemoryEvent, str, str]] = []
+    for event in events:
+        if event.kind is not EventKind.WRITE:
+            continue
+        snapshot = event.payload.get("record")
+        relation = event.payload.get("correction")
+        if not isinstance(snapshot, dict) or not isinstance(relation, dict):
+            continue
+        prior_id = snapshot.get("record_id")
+        successor_id = snapshot.get("evolve_to")
+        if (
+            relation.get("reason") == "rule_claim_change"
+            and relation.get("supersedes") == prior_id
+            and isinstance(prior_id, str)
+            and isinstance(successor_id, str)
+        ):
+            closures.append((event, prior_id, successor_id))
+
+    matches: list[tuple[MemoryEvent, str, str]] = []
+    for entry in closures:
+        successor_record = await storage.get_record(entry[2])
+        if compensation is not None:
+            if (entry[1], entry[2]) == compensation:
+                matches.append(entry)
+        elif (
+            successor_record is not None
+            and successor_record.namespace == ns
+            and witness.record_id in _record_evidence_sources(successor_record)
+        ):
+            matches.append(entry)
+    if len(matches) != 1:
+        return False
+    close_event, prior_id, successor_id = matches[0]
+    close_seq = close_event.seq
+    if close_seq is None:
+        return False
+    lost_id = successor_id if compensation is not None else witness.record_id
+    correction_lost = lost_id in (state(eng).erased | state(eng).hidden)
+    if not correction_lost:
+        return False
+    successor = await storage.get_record(successor_id)
+    if (
+        (successor is None and compensation is None)
+        or (successor is not None and successor.namespace != ns)
+        or (successor is not None and not successor.source.parents and compensation is None)
+        or visible_id(eng, successor_id)
+    ):
+        # The corrected claim still has independent surviving support; keep it as the
+        # current value rather than exposing its superseded predecessor as a second winner.
+        return False
+    # A live successor in a correction chain has precedence; never revive an older value.
+    for later, target_id, next_id in closures:
+        if (
+            later.seq is not None
+            and later.seq > close_seq
+            and target_id == successor_id
+            and next_id != lost_id
+        ):
+            later_record = await storage.get_record(next_id)
+            if later_record is not None and visible_id(eng, next_id):
+                return False
+    # Multiple recorded successors from this target do not establish a unique predecessor.
+    if sum(target_id == prior_id for _, target_id, _ in closures) != 1:
+        return False
+
+    current = await storage.get_record(prior_id)
+    if (
+        current is None
+        or current.namespace != ns
+        or current.status is not RecordStatus.ARCHIVED
+        or current.evolve_to != successor_id
+        or current.quarantined
+        or not visible_id(eng, prior_id)
+    ):
+        return False
+    prior_writes = [
+        (event, snapshot)
+        for event in events
+        if event.kind is EventKind.WRITE
+        and (snapshot := event.payload.get("record")) is not None
+        and isinstance(snapshot, dict)
+        and snapshot.get("record_id") == prior_id
+    ]
+    if not prior_writes:
+        return False
+    close_snapshot = close_event.payload.get("record")
+    if not isinstance(close_snapshot, dict):
+        return False
+    for event, snapshot in prior_writes:
+        if event.seq is None or event.seq <= close_seq:
+            continue
+        snapshot_envelope = snapshot.get("fingerprint")
+        snapshot_envelope = (
+            snapshot_envelope.get("envelope") if isinstance(snapshot_envelope, dict) else None
+        )
+        if (
+            snapshot.get("status") != RecordStatus.ARCHIVED.value
+            or snapshot.get("evolve_to") != successor_id
+            or snapshot.get("valid_to") != close_snapshot.get("valid_to")
+            or snapshot.get("superseded_at") != close_snapshot.get("superseded_at")
+            or not isinstance(snapshot_envelope, dict)
+            or snapshot_envelope.get("status") != "superseded"
+        ):
+            return False
+    prior_snapshots: list[tuple[int, dict[str, Any]]] = []
+    for event in events:
+        if event.kind is not EventKind.WRITE or event.seq is None or event.seq >= close_seq:
+            continue
+        snapshot = event.payload.get("record")
+        if isinstance(snapshot, dict) and snapshot.get("record_id") == prior_id:
+            prior_snapshots.append((event.seq, snapshot))
+    if not prior_snapshots:
+        return False
+    _, before = max(prior_snapshots, key=lambda item: item[0])
+    if before.get("status") != RecordStatus.ACTIVATED.value:
+        return False
+    try:
+        original = MemoryRecord.model_validate(before)
+    except (TypeError, ValueError):
+        return False
+    # Independent support must still exist in the same owner scope.
+    source_ids = tuple(dict.fromkeys(original.source.parents))
+    if not source_ids:
+        return False
+    proof_sources = set(valid_proof(current))
+    supported_ids = proof_sources or set(source_ids)
+    if not supported_ids <= set(source_ids):
+        return False
+    if not proof_sources and len(supported_ids) != len(source_ids):
+        return False
+    if original.valid_to is not None or original.superseded_at is not None or original.evolve_to:
+        # A finite interval or prior lifecycle closure is not reopened as current by erasure.
+        return False
+    live_support: set[str] = set()
+    for source_id in supported_ids:
+        source = await storage.get_record(source_id)
+        if source is None or source.namespace != ns or source.quarantined:
+            if not proof_sources:
+                return False
+            continue
+        source_owner = source_binding(source).sender_id
+        if (
+            source.status.value not in ("deleted", "quarantined")
+            and visible_id(eng, source_id)
+            and source_owner
+            and source_owner.strip() == correction_owner
+        ):
+            live_support.add(source_id)
+        elif not proof_sources:
+            return False
+    if not live_support:
+        return False
+    closed = close_event.payload.get("record")
+    if (
+        not isinstance(closed, dict)
+        or closed.get("record_id") != prior_id
+        or closed.get("evolve_to") != current.evolve_to
+        or closed.get("status") != RecordStatus.ARCHIVED.value
+        or current.fingerprint.envelope is None
+        or current.fingerprint.envelope.get("status") != "superseded"
+    ):
+        return False
+    # The close event must still describe the current interval boundary. If another lifecycle
+    # operation changed it, the old snapshot cannot safely reopen the record.
+    raw_valid_to = closed.get("valid_to")
+    if raw_valid_to is None:
+        if current.valid_to is not None:
+            return False
+    else:
+        try:
+            expected_valid_to = datetime.fromisoformat(str(raw_valid_to).replace("Z", "+00:00"))
+            if expected_valid_to != current.valid_to:
+                return False
+        except ValueError:
+            return False
+    raw_superseded_at = closed.get("superseded_at")
+    if raw_superseded_at is None:
+        if current.superseded_at is not None:
+            return False
+    else:
+        try:
+            expected_superseded_at = datetime.fromisoformat(
+                str(raw_superseded_at).replace("Z", "+00:00")
+            )
+            if expected_superseded_at != current.superseded_at:
+                return False
+        except ValueError:
+            return False
+    # Keep the current row's content, source and sanitized evidence. The historical
+    # snapshot supplies lifecycle fields only, so another prior erasure cannot be undone.
+    restored_envelope = {
+        **dict(current.fingerprint.envelope or {}),
+        "status": "active",
+    }
+    fingerprint_updates: dict[str, Any] = {"envelope": restored_envelope}
+    proof = current.fingerprint.restatement_support
+    if proof is not None:
+        if valid_proof(current):
+            from memspine.trust.restatement import claim_digest
+
+            digest = claim_digest(restored_envelope)
+            if digest is not None:
+                fingerprint_updates["restatement_support"] = proof.model_copy(
+                    update={"claim_digest": digest}
+                )
+            else:
+                fingerprint_updates["restatement_support"] = None
+        else:
+            fingerprint_updates["restatement_support"] = None
+    restored = current.model_copy(
+        update={
+            "status": RecordStatus.ACTIVATED,
+            "valid_to": original.valid_to,
+            "superseded_at": original.superseded_at,
+            "evolve_to": original.evolve_to,
+            "fingerprint": current.fingerprint.model_copy(update=fingerprint_updates),
+        }
+    )
+    await eng._append_and_project(
+        MemoryEvent(
+            kind=EventKind.WRITE,
+            namespace=ns,
+            actor="system",
+            payload={
+                "record": restored.model_dump(mode="json"),
+                "correction_erasure_restore": {
+                    "erased_source": lost_id,
+                    "prior_id": prior_id,
+                },
+            },
+        )
+    )
+    await _reactivate_compiled_edges(eng, storage, ns, restored, allowed_evidence=live_support)
+    if eng._semantic is not None:
+        eng._semantic.invalidate_index(ns)
+    return True
+
+
+async def _reactivate_compiled_edges(
+    eng: Any,
+    storage: Any,
+    ns: str,
+    record: MemoryRecord,
+    *,
+    allowed_evidence: set[str] | None = None,
+) -> None:
+    """Append canonical LINK updates for this restored assertion, preserving its qualifiers."""
+    graph = getattr(eng, "_graph", None)
+    if graph is None or not eng._config().graph.edge_compiler:
+        return
+    candidates = allowed_evidence or set(valid_proof(record)) or set(record.source.parents)
+    live_evidence: set[str] = set()
+    for source_id in candidates:
+        source = await storage.get_record(source_id)
+        if (
+            source is not None
+            and source.namespace == ns
+            and source.status.value not in ("deleted", "quarantined")
+            and not source.quarantined
+            and visible_id(eng, source_id)
+        ):
+            live_evidence.add(source_id)
+    if not live_evidence:
+        return
+    for edge in await graph.edge_list(ns):
+        props = edge.properties
+        if props.get("compiled") != "edge_compiler" or props.get("record_id") != record.record_id:
+            continue
+        evidence = props.get("evidence_ids")
+        if not isinstance(evidence, list | tuple) or not evidence:
+            continue
+        retained = [str(source_id) for source_id in evidence if str(source_id) in live_evidence]
+        if not retained:
+            continue
+        qualifiers = edge_qualifiers(props)
+        if qualifiers is None:
+            continue
+        updated = dict(props)
+        roots = props.get("evidence_roots")
+        if isinstance(roots, dict):
+            updated["evidence_roots"] = {
+                key: value for key, value in roots.items() if key in retained
+            }
+        updated["evidence_ids"] = retained
+        valid_to = record.valid_to.isoformat() if record.valid_to is not None else None
+        contested = bool(props.get("evidence_erased"))
+        updated.update(
+            closed=False,
+            status="active",
+            valid_to=valid_to,
+            contested=contested,
+        )
+        updated[QUALIFIERS_PROP] = qualifiers.model_copy(
+            update={
+                "claim_state": ClaimState.CONTESTED if contested else ClaimState.CURRENT,
+                "valid_to": record.valid_to,
+                "valid_open_ended": record.valid_to is None and record.valid_from is not None,
+                "evidence_ids": tuple(retained),
+            }
+        ).to_properties()
+        weight = edge_weight(props)
+        if props == updated and edge_weight(updated) == weight:
+            continue
+        await eng._append_and_project(
+            MemoryEvent(
+                kind=EventKind.LINK,
+                namespace=ns,
+                actor="system",
+                payload={
+                    "src": edge.src,
+                    "dst": edge.dst,
+                    "rel": edge.rel_type,
+                    "weight": weight,
+                    "reason": "edge_compiler",
+                    "props": updated,
+                },
+            )
+        )
+
+
+async def _resume_restored_correction_edges(
+    eng: Any, storage: Any, ns: str, erased_source: str
+) -> None:
+    """Finish missing target LINK events when the same erase operation is retried."""
+    after = 0
+    record_writes: dict[str, list[tuple[int, dict[str, Any]]]] = {}
+    restores: list[tuple[str, int]] = []
+    while True:
+        batch = await storage.read_events(after_seq=after, limit=1000)
+        if not batch:
+            break
+        for event in batch:
+            if event.namespace != ns or event.kind is not EventKind.WRITE:
+                continue
+            snapshot = event.payload.get("record")
+            if (
+                isinstance(snapshot, dict)
+                and isinstance(snapshot.get("record_id"), str)
+                and event.seq is not None
+            ):
+                record_writes.setdefault(str(snapshot["record_id"]), []).append(
+                    (event.seq, snapshot)
+                )
+            restore = event.payload.get("correction_erasure_restore")
+            if (
+                isinstance(restore, dict)
+                and restore.get("erased_source") == erased_source
+                and isinstance(restore.get("prior_id"), str)
+                and event.seq is not None
+            ):
+                restores.append((str(restore["prior_id"]), event.seq))
+        assert batch[-1].seq is not None
+        after = batch[-1].seq
+    if erased_source not in (state(eng).erased | state(eng).hidden):
+        return
+    for prior_id, seq in restores:
+        current = await storage.get_record(prior_id)
+        if (
+            current is not None
+            and current.namespace == ns
+            and current.status is RecordStatus.ACTIVATED
+            and visible_id(eng, prior_id)
+            and _restore_writes_preserve_lifecycle(
+                record_writes.get(prior_id, []), seq, current.model_dump(mode="json")
+            )
+        ):
+            await _reactivate_compiled_edges(eng, storage, ns, current)

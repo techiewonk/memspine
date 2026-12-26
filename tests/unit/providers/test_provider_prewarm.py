@@ -11,7 +11,7 @@ import pytest
 from memspine.providers.builtin.vector import LanceDBSettings
 from memspine.providers.contracts import ProviderRef
 from memspine.providers.registry import ProviderDescriptor, get_registry
-from memspine.runtime import container
+from memspine.runtime.build import providers as build_providers
 
 
 class _Builder:
@@ -40,17 +40,17 @@ def _config(provider: str) -> Any:
 
 
 def test_unknown_provider_is_left_to_the_build_error_path() -> None:
-    assert container.prewarm_provider_imports(_config("no-such-provider")) is None
+    assert build_providers.prewarm_provider_imports(_config("no-such-provider")) is None
 
 
 def test_already_imported_modules_start_no_thread(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "lancedb", sys.modules.get("lancedb", object()))
-    assert container.prewarm_provider_imports(_config("lancedb")) is None
+    assert build_providers.prewarm_provider_imports(_config("lancedb")) is None
 
 
 def test_missing_and_failing_modules_never_raise(monkeypatch: pytest.MonkeyPatch) -> None:
     descriptor = _descriptor(prewarm_modules=("memspine_no_such_module_xyz", "json"))
-    monkeypatch.setattr(container, "_descriptor", lambda *_a: descriptor)
+    monkeypatch.setattr(build_providers, "_descriptor", lambda *_a: descriptor)
     monkeypatch.delitem(sys.modules, "json", raising=False)
     calls: list[str] = []
 
@@ -58,8 +58,8 @@ def test_missing_and_failing_modules_never_raise(monkeypatch: pytest.MonkeyPatch
         calls.append(name)
         raise ImportError(name)
 
-    monkeypatch.setattr(container.importlib, "import_module", fake_import)
-    thread = container.prewarm_provider_imports(_config("lancedb"))
+    monkeypatch.setattr(build_providers.importlib, "import_module", fake_import)
+    thread = build_providers.prewarm_provider_imports(_config("lancedb"))
     assert thread is not None
     thread.join(timeout=5)
     assert calls == ["json"]  # absent package skipped by find_spec; import error swallowed

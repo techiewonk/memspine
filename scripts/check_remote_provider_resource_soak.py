@@ -1063,6 +1063,7 @@ def source_state() -> dict[str, Any]:
                 ROOT / "src/memspine/clients/weaviate.py",
                 *sorted((ROOT / "src/memspine/api/engine").glob("*.py")),
                 ROOT / "src/memspine/runtime/container.py",
+                *sorted((ROOT / "src/memspine/runtime/build").glob("*.py")),
                 ROOT / "src/memspine/providers/builtin/cache.py",
                 ROOT / "src/memspine/providers/builtin/graph.py",
                 ROOT / "src/memspine/providers/builtin/mongodb.py",

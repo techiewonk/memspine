@@ -226,7 +226,7 @@ async def test_bridge_hop_fails_soft(monkeypatch: pytest.MonkeyPatch) -> None:
         def boom(*_: Any, **__: Any) -> Any:
             raise RuntimeError("boom")
 
-        monkeypatch.setattr("memspine.read.pipeline.legs.bridge_phrases", boom)
+        monkeypatch.setattr("memspine.read.pipeline.legs.session.bridge_phrases", boom)
         out = await eng.read("Where did Ilse move from?", namespace="a", mode="replay")
         assert out.context.records
     finally:

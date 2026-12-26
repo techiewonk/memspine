@@ -201,6 +201,6 @@ __all__ = [
 
 def _effective_embedding(config: MemspineConfig) -> Any:
     # Keep the embedding profile composition identical to the container's build path.
-    from memspine.runtime.container import resolved_embedding
+    from memspine.runtime.build.stores import resolved_embedding
 
     return resolved_embedding(config)

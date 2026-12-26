@@ -14,7 +14,7 @@ import pytest
 from memspine import Engine
 from memspine.config.schema import MemspineConfig
 from memspine.exceptions import ConfigError
-from memspine.runtime.container import rescore_settings
+from memspine.runtime.build.stores import rescore_settings
 from memspine.services.embedding.base import EmbedderManifest
 
 

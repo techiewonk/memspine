@@ -24,7 +24,7 @@ from memspine.observability import tap
 from memspine.prompts.roles import CATALOGUE_ROLE, PROMPT_ROLES
 from memspine.providers.contracts import BuildResult
 from memspine.providers.lifecycle import ProviderLifecycleManager
-from memspine.runtime import container
+from memspine.runtime.build import models as build_models
 from memspine.services.llm.base import LLMRouter, ThinkingCapped
 
 SMALL = ModelDecl(
@@ -112,7 +112,7 @@ class _Stub:
 @pytest.fixture
 def stub_providers(monkeypatch: pytest.MonkeyPatch) -> list[_Stub]:
     made: list[_Stub] = []
-    real_build = container._build_provider
+    real_build = build_models._build_provider
 
     async def build(
         wiring: Any, descriptor: Any, settings: Any, context: Any, *, result_key: str | None = None
@@ -125,17 +125,17 @@ def stub_providers(monkeypatch: pytest.MonkeyPatch) -> list[_Stub]:
         wiring.provider_results[result_key or descriptor.ref.name] = result
         return result
 
-    monkeypatch.setattr(container, "_build_provider", build)
+    monkeypatch.setattr(build_models, "_build_provider", build)
     return made
 
 
 async def _build(cfg: MemspineConfig) -> LLMRouter:
-    wiring = container.Wiring(
+    wiring = build_models.Wiring(
         resources=ProviderLifecycleManager(close_timeout_s=2.0),
         health_timeout_s=2.0,
         startup_timeout_s=None,
     )
-    return await container.build_llm_router(cfg, _Hooks(), wiring)  # type: ignore[arg-type]
+    return await build_models.build_llm_router(cfg, _Hooks(), wiring)  # type: ignore[arg-type]
 
 
 # ---- flag off ----------
@@ -503,7 +503,7 @@ def test_catalogue_generation_defaults_are_forwarded_only_when_explicit() -> Non
 def test_llamacpp_catalogue_binding_validates_without_transport_fields_or_model_load() -> None:
     from memspine.providers.builtin.models import register
     from memspine.providers.registry import LLM_PROVIDERS
-    from memspine.runtime.container import llm_settings
+    from memspine.runtime.build.models import llm_settings
 
     register()
     declared = ModelDecl(

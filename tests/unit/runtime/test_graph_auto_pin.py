@@ -25,7 +25,8 @@ from memspine import Engine
 from memspine.config.schema import MemspineConfig
 from memspine.exceptions import ConfigError
 from memspine.providers.lifecycle import ProviderLifecycleManager
-from memspine.runtime.container import Wiring, _graph_descriptor, resolve_graph_pin
+from memspine.runtime.build.stores import _graph_descriptor
+from memspine.runtime.container import Wiring, resolve_graph_pin
 from memspine.services.storage.provider_metadata import SqlProjectionBindingStore
 from memspine.services.storage.records_port import ProjectionTargetBinding
 from memspine.services.storage.sqlite.schema import metadata, provider_projector_bindings

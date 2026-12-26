@@ -23,7 +23,7 @@ from test_rm93_graph_filter import NS, QUERY, _build, _engine, _node, _Spy
 from memspine.clients.sqlite import SQLiteClient, SQLiteSpec
 from memspine.derive.pipeline.stages.knowledge.edge_compiler import compile_graph_edges
 from memspine.read.legs.graph import HopEdge, HopResult, one_hop
-from memspine.read.pipeline import legs as pipeline_legs
+from memspine.read.pipeline.legs import graph as pipeline_legs
 from memspine.services.graph.qualifiers import (
     AssertionModality,
     ClaimState,

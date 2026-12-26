@@ -23,7 +23,7 @@ from memspine.providers.contracts import BuildResult
 from memspine.providers.lifecycle import ProviderLifecycleManager
 from memspine.read.pipeline import rerank as rr
 from memspine.read.pipeline.fusion import _minmax_normalize
-from memspine.runtime import container
+from memspine.runtime.build import models as build_models
 from memspine.services.extraction.gliner2 import GLiNERModelPool
 from memspine.services.llm.escalation import EscalatingLLM
 from memspine.store.records import MemoryRecord
@@ -131,7 +131,7 @@ async def test_six_gliner_consumers_share_one_load() -> None:
 
 def test_active_gliner_consumers_follow_switches_and_slots() -> None:
     cfg = _six_consumer_config()
-    assert container.gliner_consumers(cfg) == (
+    assert build_models.gliner_consumers(cfg) == (
         "semantic",
         "prepass",
         "topic",
@@ -144,8 +144,8 @@ def test_active_gliner_consumers_follow_switches_and_slots() -> None:
             "extraction": {"semantic": _gliner(["entities"]), "topic": _gliner(["classification"])}
         }
     )
-    assert container.gliner_consumers(off) == ("topic",)
-    assert container.gliner_consumers(_cfg()) == ()
+    assert build_models.gliner_consumers(off) == ("topic",)
+    assert build_models.gliner_consumers(_cfg()) == ()
 
 
 # ---- rerank: one chain path ----------------------------------------------------------------
@@ -361,11 +361,11 @@ async def test_decider_active_follows_the_read_slot() -> None:
 def test_route_and_read_providers_must_be_implemented() -> None:
     route = _cfg(model={"decider": {"route": {"provider": "heuristic"}}})
     with pytest.raises(ConfigError, match=r"model\.decider\.route"):
-        container.check_decision_provider(route)
+        build_models.check_decision_provider(route)
     read = _cfg(model={"decider": {"read": _gliner(["classification"])}})
     with pytest.raises(ConfigError, match=r"model\.decider\.read"):
-        container.check_decision_provider(read)
-    assert container.check_decision_provider(_cfg()).off is False
+        build_models.check_decision_provider(read)
+    assert build_models.check_decision_provider(_cfg()).off is False
 
 
 # ---- vision --------------------------------------------------------------------------------
@@ -433,7 +433,7 @@ class _Hooks:
 async def test_escalation_targets_are_inline_slots(monkeypatch: pytest.MonkeyPatch) -> None:
     made: dict[str, _Provider] = {}
     timeouts: dict[str, float] = {}
-    real_build = container._build_provider
+    real_build = build_models._build_provider
 
     async def build(
         wiring: Any, descriptor: Any, settings: Any, context: Any, *, result_key: str | None = None
@@ -446,7 +446,7 @@ async def test_escalation_targets_are_inline_slots(monkeypatch: pytest.MonkeyPat
         wiring.provider_results[result_key or descriptor.ref.name] = result
         return result
 
-    monkeypatch.setattr(container, "_build_provider", build)
+    monkeypatch.setattr(build_models, "_build_provider", build)
     small = {
         "provider": "openai_compatible",
         "timeout_s": 20,
@@ -479,12 +479,12 @@ async def test_escalation_targets_are_inline_slots(monkeypatch: pytest.MonkeyPat
             }
         },
     )
-    wiring = container.Wiring(
+    wiring = build_models.Wiring(
         resources=ProviderLifecycleManager(close_timeout_s=2),
         health_timeout_s=2,
         startup_timeout_s=None,
     )
-    router = await container.build_llm_router(config, _Hooks(), wiring)  # type: ignore[arg-type]
+    router = await build_models.build_llm_router(config, _Hooks(), wiring)  # type: ignore[arg-type]
     assert isinstance(router.provider("chat"), EscalatingLLM)
     assert set(made) == {"ollama/small", "ollama/big"}
     assert timeouts == {"ollama/small": 20, "ollama/big": 90}  # timeout_s -> timeout_seconds

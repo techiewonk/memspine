@@ -471,12 +471,14 @@ async def test_f3_correction_restore_resumes_after_interruption(
 
         with monkeypatch.context() as fault:
             if interrupt_at == "manifest":
-                original_restore = erasure_state._restore_erased_correction
+                original_restore = erasure_state.forgetting._restore_erased_correction
 
                 async def fail_after_manifest(*args: object, **kwargs: object) -> bool:
                     raise RuntimeError("injected after manifest")
 
-                fault.setattr(erasure_state, "_restore_erased_correction", fail_after_manifest)
+                fault.setattr(
+                    erasure_state.forgetting, "_restore_erased_correction", fail_after_manifest
+                )
             else:
                 original_append = eng._append_and_project
                 restored_write = False

@@ -16,7 +16,7 @@ from memspine.derive.pipeline.stages.knowledge.edge_compiler import (
     edge_qualifiers_for,
 )
 from memspine.observability import tap
-from memspine.read.pipeline import legs as pipeline_legs
+from memspine.read.pipeline.legs import graph as pipeline_legs
 from memspine.semantics import FAMILY_DOMAINS, load_builtin_registry, load_registry
 from memspine.services.graph.qualifiers import QualifierFilter, edge_qualifiers
 from memspine.store.records import MemoryRecord, SourceInfo

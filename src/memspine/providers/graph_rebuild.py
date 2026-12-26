@@ -13,12 +13,8 @@ from memspine.config.constants import REPLAY_BATCH_SIZE
 from memspine.exceptions import ConfigError
 from memspine.providers.lifecycle import ProviderLifecycleManager
 from memspine.providers.switching import graph_route_from_certificate
-from memspine.runtime.container import (
-    Wiring,
-    build_graph_store_for_route,
-    client_is_memory,
-    graph_projector,
-)
+from memspine.runtime.build.stores import build_graph_store_for_route, graph_projector
+from memspine.runtime.container import Wiring, client_is_memory
 from memspine.services.graph.neo4j import Neo4jGraphStore
 from memspine.services.storage.graph_admission import _acquire_owned, _release
 from memspine.services.storage.graph_rebuild_port import (

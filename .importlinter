@@ -188,8 +188,7 @@ forbidden_modules =
     memspine.workers
 allow_indirect_imports = True
 
-; Alembic env.py and revision scripts are migration tooling that runs on a connection of its
-; own; they are exempt (permanent ignore below).
+; No exemption: Alembic scripts run over a connection the connector lends them (see below).
 [importlinter:contract:services-no-transport]
 name = services and models (ports, adapters) never import transport or driver packages
 type = forbidden

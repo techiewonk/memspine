@@ -36,8 +36,8 @@ from memspine.store.semantic_cap import (
     semantic_cap_precondition_current,
     validate_semantic_cap_marker,
 )
-from memspine.trust.pipeline import erasure_state as erasure_state_module
 from memspine.trust.pipeline.erasure_state import _prepare_conditional_cap
+from memspine.trust.pipeline.erasure_state import cap as erasure_cap
 from memspine.trust.pipeline.retention import current_cap_policy_decision
 from memspine.trust.semantic_retention import semantic_cap_days
 from memspine.workers.inline import InlineRunner
@@ -1123,11 +1123,9 @@ async def test_committed_cap_cleanup_replays_from_id_only_manifest_after_restart
                 local_patch.setattr(InlineRunner, "start", observe_start)
                 local_patch.setattr(WindowPipeline, "recover_inline_resolver", observe_recover)
                 if startup_failure == "incomplete":
-                    local_patch.setattr(erasure_state_module, "_run_purge", incomplete_purge)
+                    local_patch.setattr(erasure_cap, "_run_purge", incomplete_purge)
                 else:
-                    local_patch.setattr(
-                        erasure_state_module, "_replay_conditional_cleanup", fail_cleanup
-                    )
+                    local_patch.setattr(erasure_cap, "_replay_conditional_cleanup", fail_cleanup)
                 error = asyncio.CancelledError if startup_failure == "cancel" else RuntimeError
                 with pytest.raises(error):
                     await boot(monkeypatch, path, extractor=extractor)

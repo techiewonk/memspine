@@ -14,7 +14,7 @@ from memspine.observability import tap
 from memspine.providers.contracts import BuildResult, ProviderRef
 from memspine.providers.lifecycle import ProviderLifecycleManager
 from memspine.providers.settings import OpenAICompatRoleSettings
-from memspine.runtime import container
+from memspine.runtime.build import models as build_models
 from memspine.services.llm import base as llm_base
 from memspine.services.llm.base import LLMRouter
 from memspine.services.llm.escalation import (
@@ -334,7 +334,7 @@ async def test_target_remote_candidate_is_individually_privacy_gated(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     made: dict[str, _Provider] = {}
-    real_build = container._build_provider
+    real_build = build_models._build_provider
 
     async def build(
         wiring: Any,
@@ -351,7 +351,7 @@ async def test_target_remote_candidate_is_individually_privacy_gated(
         wiring.provider_results[result_key or descriptor.ref.name] = result
         return result
 
-    monkeypatch.setattr(container, "_build_provider", build)
+    monkeypatch.setattr(build_models, "_build_provider", build)
     config = MemspineConfig(
         runtime={
             "provider_services": {
@@ -397,12 +397,12 @@ async def test_target_remote_candidate_is_individually_privacy_gated(
             }
         },
     )
-    wiring = container.Wiring(
+    wiring = build_models.Wiring(
         resources=ProviderLifecycleManager(close_timeout_s=2),
         health_timeout_s=2,
         startup_timeout_s=None,
     )
-    router = await container.build_llm_router(config, _Hooks(), wiring)  # type: ignore[arg-type]
+    router = await build_models.build_llm_router(config, _Hooks(), wiring)  # type: ignore[arg-type]
     wrapper = router.provider("chat")
     assert isinstance(wrapper, EscalatingLLM)
     assert isinstance(wrapper._memspine_attempt_providers[1], TierGatedLLM)
@@ -421,7 +421,7 @@ async def test_equal_slots_reuse_one_provider_and_slots_satisfy_tier_role(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     built: list[_Provider] = []
-    real_build = container._build_provider
+    real_build = build_models._build_provider
 
     async def build(
         wiring: Any,
@@ -439,7 +439,7 @@ async def test_equal_slots_reuse_one_provider_and_slots_satisfy_tier_role(
         wiring.provider_results[result_key or descriptor.ref.name] = result
         return result
 
-    monkeypatch.setattr(container, "_build_provider", build)
+    monkeypatch.setattr(build_models, "_build_provider", build)
     config = MemspineConfig(
         runtime={
             "provider_services": {
@@ -470,12 +470,12 @@ async def test_equal_slots_reuse_one_provider_and_slots_satisfy_tier_role(
             "placement": {"tiers": True},
         },
     )
-    wiring = container.Wiring(
+    wiring = build_models.Wiring(
         resources=ProviderLifecycleManager(close_timeout_s=2),
         health_timeout_s=2,
         startup_timeout_s=None,
     )
-    router = await container.build_llm_router(config, _Hooks(), wiring)  # type: ignore[arg-type]
+    router = await build_models.build_llm_router(config, _Hooks(), wiring)  # type: ignore[arg-type]
     assert router.roles == ["chat", "extract", "window_extract"]
     assert len(built) == 2
     assert router.model_plan["explicit_roles"] == ["chat", "extract", "window_extract"]

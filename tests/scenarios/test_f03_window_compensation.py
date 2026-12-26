@@ -404,7 +404,7 @@ async def test_compensation_restart_finishes_after_successor_forget(
                 async def interrupt(*args: Any) -> None:
                     raise RuntimeError("after successor forget")
 
-                fault.setattr(erasure_state, "_restore_window_compensation", interrupt)
+                fault.setattr(erasure_state.correction, "_restore_window_compensation", interrupt)
             else:
                 original_append = eng._append_and_project
                 restored_write = False

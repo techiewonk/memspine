@@ -1900,6 +1900,58 @@
      "rebuild": true,
      "rebuild_scope": "index",
      "screen_ids": []
+    },
+    {
+     "key": "workers.resonate.journal_busy_timeout_s",
+     "default": 5.0,
+     "type": "float",
+     "description": "SQLite busy timeout for the step journal, seconds (0 < x <= 3600).",
+     "effect": "SQLite busy timeout for the step journal, seconds (0 < x <= 3600).",
+     "rebuild": false,
+     "rebuild_scope": "",
+     "screen_ids": [],
+     "range": {
+      "gt": 0,
+      "le": 3600
+     }
+    },
+    {
+     "key": "workers.resonate.step_lease_s",
+     "default": 360.0,
+     "type": "float",
+     "description": "Step lease in the journal before another worker may reclaim it, seconds (0 < x <= 86400).",
+     "effect": "Step lease in the journal before another worker may reclaim it, seconds (0 < x <= 86400).",
+     "rebuild": false,
+     "rebuild_scope": "",
+     "screen_ids": [],
+     "range": {
+      "gt": 0,
+      "le": 86400
+     }
+    },
+    {
+     "key": "workers.resonate.step_timeout_s",
+     "default": 240.0,
+     "type": "float",
+     "description": "Timeout for one journaled step, seconds (0 < x <= 86400).",
+     "effect": "Timeout for one journaled step, seconds (0 < x <= 86400).",
+     "rebuild": false,
+     "rebuild_scope": "",
+     "screen_ids": [],
+     "range": {
+      "gt": 0,
+      "le": 86400
+     }
+    },
+    {
+     "key": "workers.temporal",
+     "default": null,
+     "type": "TemporalWorkerSettings | None",
+     "description": "Remote Temporal connection for `workers.runner: temporal` `[temporal]` (ADR-071; external cluster required). Fields: `deployment_id` (required), `address` (`localhost:7233`), `namespace` (`default`), `task_queue` (`null`), `tls` (`false`), `api_key` (`null`, secret), `rpc_timeout_s` (`30.0`), `activity_timeout_s` (`300.0`), `workflow_timeout_s` (`3600.0`), `max_concurrent_activities` (`4`), `retry_max_attempts` (`3`), `max_result_bytes` (`65536`).",
+     "effect": "Remote Temporal connection for `workers.runner: temporal` `[temporal]` (ADR-071; external cluster required).",
+     "rebuild": false,
+     "rebuild_scope": "",
+     "screen_ids": []
     }
    ],
    "prompts": [],
@@ -4709,45 +4761,11 @@
    "file_function": "`engine._vector_leg` → `legs.py`; LanceDB",
    "keys": [
     {
-     "key": "read.causal_walk_hops",
-     "default": 2,
-     "type": "int",
-     "description": "W12: the most hops `causal_walk` follows (1-3).",
-     "effect": "The most hops `causal_walk` follows (1-3).",
-     "rebuild": false,
-     "rebuild_scope": "",
-     "screen_ids": [],
-     "range": {
-      "ge": 1,
-      "le": 3
-     }
-    },
-    {
      "key": "read.hybrid",
      "default": true,
      "type": "bool",
      "description": "Fuse the lexical BM25 leg via RRF (D-25; on by default since the v0.2 flip, ADR-019); `false` = vector-only.",
      "effect": "Fuse the lexical BM25 leg via RRF (D-25; on by default since the v0.2 flip, ADR-019);",
-     "rebuild": false,
-     "rebuild_scope": "",
-     "screen_ids": []
-    },
-    {
-     "key": "read.lexical_strip_names",
-     "default": false,
-     "type": "bool",
-     "description": "Drop speaker names (the `Speaker:` prefixes of the namespace's records) from the BM25 query only; the vector leg is untouched. If nothing is left, the original query is used.",
-     "effect": "Drop speaker names (the `Speaker:` prefixes of the namespace's records) from the BM25 query only; the vector leg is untouched.",
-     "rebuild": false,
-     "rebuild_scope": "",
-     "screen_ids": []
-    },
-    {
-     "key": "read.profile_card_header",
-     "default": false,
-     "type": "bool",
-     "description": "MF-13: a `PROFILE NOTES (profile card` header block rendered from the profile card (`offline.profile_card`; stored in `profile_card` event-log markers, not in layered records): the latest card entries (latest marker wins per attribute), one line each `- [section] key: value (stance; confirmed YYYY-MM-DD, Nd ago; sources: record ids)`, escaped like any context text. An entry older than `profile_card_max_age_days`, or whose source records are all forgotten, quarantined or otherwise not live, does not render (a forgotten card does not show). The block's trust, consent and PII tier are the strictest of its cited sources; the cited turns stay readable. Independent of `profile_header` (reflective L4 insights) and of `standing_answers` (L5, the router's `profile` leg). Needs `offline.profile_card`; with no card nothing renders. Same date-question and scope gates as `profile_header`. Off: byte-identical.",
-     "effect": "A `PROFILE NOTES (profile card` header block rendered from the profile card (`offline.profile_card`; stored in `profile_card` event-log markers, not in layered records): the latest card entries (latest marker wins per attribute), one line e",
      "rebuild": false,
      "rebuild_scope": "",
      "screen_ids": []
@@ -4802,29 +4820,6 @@
      "choices": [
       "bm25"
      ]
-    },
-    {
-     "key": "read.lexical_strip_names",
-     "default": false,
-     "type": "bool",
-     "description": "Drop speaker names (the `Speaker:` prefixes of the namespace's records) from the BM25 query only; the vector leg is untouched. If nothing is left, the original query is used.",
-     "effect": "Drop speaker names (the `Speaker:` prefixes of the namespace's records) from the BM25 query only; the vector leg is untouched.",
-     "rebuild": false,
-     "rebuild_scope": "",
-     "screen_ids": []
-    },
-    {
-     "key": "read.short_query_lexical_weight",
-     "default": null,
-     "type": "float | None",
-     "description": "N33: the BM25 leg's RRF weight for a question of at most `SHORT_QUERY_WORDS` (5) content words.",
-     "effect": "The BM25 leg's RRF weight for a question of at most `SHORT_QUERY_WORDS` (5) content words.",
-     "rebuild": false,
-     "rebuild_scope": "",
-     "screen_ids": [],
-     "range": {
-      "ge": 0.0
-     }
     }
    ],
    "prompts": [],
@@ -8876,8 +8871,11 @@
   "prompts.overrides": "prompt layout and override selection: applies to every engine prompt, see each stage's prompts list",
   "prompts.partials": "prompt layout and override selection: applies to every engine prompt, see each stage's prompts list",
   "prompts.selection": "prompt layout and override selection: applies to every engine prompt, see each stage's prompts list",
+  "read.causal_walk_hops": "no read site matched an inventory stage",
   "read.graph_time_guard": "no read site matched an inventory stage",
   "read.graph_time_guard_shape": "no read site matched an inventory stage",
+  "read.lexical_strip_names": "no read site matched an inventory stage",
+  "read.short_query_lexical_weight": "no read site matched an inventory stage",
   "rest.auth.api_keys": "REST server (auth, rate limit): outside the memory pipeline",
   "rest.auth.jwt.admin_role": "REST server (auth, rate limit): outside the memory pipeline",
   "rest.auth.jwt.algorithms": "REST server (auth, rate limit): outside the memory pipeline",
@@ -8938,14 +8936,10 @@
   "runtime.shared_resources.warmup_include": "scheduler, backpressure and concurrency budgets: apply to the whole engine, not to one stage",
   "runtime.shared_resources.warmup_timeout_s": "scheduler, backpressure and concurrency budgets: apply to the whole engine, not to one stage",
   "strict_services": "engine start-up check (missing service raises or skips), not a stage knob",
-  "workers.resonate.journal_busy_timeout_s": "no read site matched an inventory stage",
   "workers.resonate.journal_path": "no read site matched an inventory stage",
   "workers.resonate.max_concurrent_tasks": "no read site matched an inventory stage",
-  "workers.resonate.step_lease_s": "no read site matched an inventory stage",
-  "workers.resonate.step_timeout_s": "no read site matched an inventory stage",
-  "workers.resonate.task_timeout_s": "no read site matched an inventory stage",
-  "workers.temporal": "no read site matched an inventory stage"
+  "workers.resonate.task_timeout_s": "no read site matched an inventory stage"
  },
- "unattributed_count": 131,
+ "unattributed_count": 130,
  "schema_key_count": 591
 }

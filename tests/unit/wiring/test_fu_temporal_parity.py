@@ -341,7 +341,7 @@ async def test_router_legs_off_suppresses_the_entity_leg(
         called.append("x")
         return []
 
-    from memspine.read.pipeline import legs as pipeline_legs
+    from memspine.read.pipeline.legs import base as pipeline_legs
 
     monkeypatch.setattr(pipeline_legs, "_entity_leg", fake)
     eng = await _engine(entity_leg=True)

@@ -790,7 +790,7 @@ async def engine_read(
         assert frontier_calls, "the filtered graph leg did not run"
         after = await _time(search, reps, 1)
         # RM-115: the caller check's source-record reads, one batch (now) vs one per edge
-        from memspine.read.pipeline import legs as pipeline_legs
+        from memspine.read.pipeline.legs import graph as pipeline_legs
 
         real_fetch = pipeline_legs._fetch_records
         fetched: list[int] = []

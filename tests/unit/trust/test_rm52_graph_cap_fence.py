@@ -17,7 +17,7 @@ from memspine.store.semantic_cap import (
     SemanticCapGraphFence,
     semantic_cap_graph_fence_current,
 )
-from memspine.trust.pipeline import erasure_state as erasure_state_module
+from memspine.trust.pipeline.erasure_state import cap as erasure_cap
 
 
 async def test_public_runtime_cap_resume_admits_maintenance_graph_before_namespace(
@@ -71,8 +71,8 @@ async def test_public_runtime_cap_resume_admits_maintenance_graph_before_namespa
     async def finish(*_args: object) -> None:
         purge["state"] = "done"
 
-    monkeypatch.setattr(erasure_state_module, "_replay_conditional_cleanup", replay)
-    monkeypatch.setattr(erasure_state_module, "_run_purge", finish)
+    monkeypatch.setattr(erasure_cap, "_replay_conditional_cleanup", replay)
+    monkeypatch.setattr(erasure_cap, "_run_purge", finish)
 
     async def foreground() -> None:
         async with operation_hold("mutation"):

@@ -26,7 +26,8 @@ from memspine.observability import tap
 from memspine.providers.contracts import BuildResult
 from memspine.providers.lifecycle import ProviderLifecycleManager
 from memspine.providers.registry import ProviderDescriptor, get_registry
-from memspine.runtime.container import Capabilities, Wiring, provide_embedder, resolved_embedding
+from memspine.runtime.build.stores import provide_embedder, resolved_embedding
+from memspine.runtime.container import Capabilities, Wiring
 from memspine.services.embedding.base import EmbedderManifest
 
 FAKE_A = EmbeddingProfile(name="fake_a", provider="hash", model_id="fake-a", dim=64)
