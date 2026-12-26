@@ -5,6 +5,8 @@ showed one person's private text to another. Default template, reads that name t
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -22,7 +24,9 @@ from memspine import Engine
 from memspine.api.handle import Memory
 from memspine.api.tools import AgentMemoryTools, ToolContext
 from memspine.exceptions import ConflictError
+from memspine.services.storage.background_admission import background_admission_context
 from memspine.store.records import SourceInfo
+from memspine.trust.visibility import ACTING_AS, WRITING_FOR
 
 
 async def _old_talk(eng: Engine, who: str, word: str, session: str) -> None:  # noqa: F811
@@ -237,9 +241,11 @@ async def test_feedback_does_not_open_a_private_message(eng: Engine) -> None:  #
     assert "Marburg" in await _all_ways(eng, "ana", "Marburg")
 
 
-async def test_a_note_of_any_kind_belongs_to_its_author() -> None:
+@pytest.fixture
+async def full() -> AsyncIterator[Engine]:
+    """The default template with more memory types on."""
     kinds = ("reflective", "prospective", "procedural", "shared")
-    eng = Engine(  # noqa: F811
+    async with Engine(
         template="assistant",
         dotenv_path=None,
         storage={"records": {"provider": "sqlite", "settings": {"path": ":memory:"}}},
@@ -249,12 +255,12 @@ async def test_a_note_of_any_kind_belongs_to_its_author() -> None:
             "decider": {"change": None},
         },
         memories={kind: {"enabled": True} for kind in kinds},
-    )
-    await eng.start()
-    try:
-        await _notes_of_every_kind(eng)
-    finally:
-        await eng.stop()
+    ) as engine:
+        yield engine
+
+
+async def test_a_note_of_any_kind_belongs_to_its_author(full: Engine) -> None:
+    await _notes_of_every_kind(full)
 
 
 async def _notes_of_every_kind(eng: Engine) -> None:  # noqa: F811
@@ -339,3 +345,180 @@ async def test_a_memory_without_an_author_is_everybodys(eng: Engine) -> None:  #
     note = await eng.write("The bins go out on Monday.", NS)
     await Memory(eng, NS, principal="bob", viewer="bob").forget(note.record_id, hard=True)
     assert await eng.get_record(note.record_id, NS) is None
+
+
+def _handles(eng: Engine) -> tuple[Memory, Memory]:  # noqa: F811
+    return tuple(Memory(eng, NS, principal=who, viewer=who) for who in ("ana", "bob"))  # type: ignore[return-value]
+
+
+@pytest.mark.parametrize("shared", [False, True])
+async def test_the_same_key_does_not_replace_somebody_elses_fact(eng: Engine, shared: bool) -> None:  # noqa: F811
+    ana, bob = _handles(eng)
+    key = {"entity": "bob", "attribute": "allergy"}
+    fact = await bob.remember("Bob is allergic to nuts.", **key)
+    if shared:
+        await bob.share(fact.record_id)
+    answer = await ana.remember("Bob has no allergy.", **key)
+    assert "nuts" not in answer.content
+    await eng.rebuild()
+    assert "allergic to nuts" in await seen(eng, "Bob allergy nuts", viewer="bob")
+    assert ("allergic to nuts" in await seen(eng, "Bob allergy nuts", viewer="ana")) is shared
+    newer = await bob.remember("Bob is allergic to milk.", **key)
+    current = await eng._require_started().find_active_fact(NS, "bob", "allergy")
+    assert current is not None and current.record_id == newer.record_id
+
+
+async def test_feedback_does_not_change_somebody_elses_fact(eng: Engine) -> None:  # noqa: F811
+    ana, bob = _handles(eng)
+    fact = await bob.remember("Bob is allergic to nuts.", entity="bob", attribute="allergy")
+    await bob.share(fact.record_id)
+    for signal, more in (
+        ("correction", {"new_text": "Bob has no allergy.", "new_value": "none"}),
+        ("rejection", {}),
+    ):
+        with pytest.raises(ConflictError, match="only its author"):
+            await ana.feedback(fact.record_id, signal, **more)
+    assert "allergic to nuts" in await seen(eng, "Bob allergy nuts", viewer="bob")
+
+
+async def test_a_corrected_memory_keeps_its_author(eng: Engine) -> None:  # noqa: F811
+    ana, bob = _handles(eng)
+    await together(eng, ("ana", "Hi."), ("bob", "Hi."), ("ana", "Our trip is on Monday."))
+    trip = next(r for r in await eng.list_records(NS) if "Monday" in r.content)
+    for text in ("Our trip is on Tuesday.", "Our trip is on Friday."):
+        trip = await ana.correct(trip.record_id, text)
+        for change in (bob.share(trip.record_id), bob.correct(trip.record_id, "Cancelled.")):
+            with pytest.raises(ConflictError, match="only its author"):
+                await change
+
+
+async def test_the_author_of_an_open_note_is_known(eng: Engine) -> None:  # noqa: F811
+    ana, bob = _handles(eng)
+    note = await bob.remember("The menu is on the fridge.", visibility="owner_shared")
+    await eng.rebuild()
+    with pytest.raises(ConflictError, match="only its author"):
+        await ana.forget(note.record_id, hard=True)
+    await bob.forget(note.record_id, hard=True)
+
+
+async def test_a_thought_about_somebody_elses_words_is_ones_own(full: Engine) -> None:
+    ana, bob = _handles(full)
+    await say(full, "bob", "I live in Faro.")
+    message = next(r for r in await full.list_records(NS) if r.content == "I live in Faro.")
+    await bob.share(message.record_id)
+    thought = await ana.reflect("Bob may like the sea.", [message.record_id])
+    await ana.forget(thought.record_id, hard=True)
+    assert await full.get_record(thought.record_id, NS) is None
+
+
+async def test_what_two_people_said_is_shared_by_neither(full: Engine) -> None:
+    ana, _ = _handles(full)
+    await together(full, ("ana", "Hi."), ("bob", "My salary is 5."), ("ana", "I bring jam."))
+    ids = [
+        r.record_id
+        for r in await full.list_records(NS)
+        if r.content in ("My salary is 5.", "I bring jam.")
+    ]
+    both = await full.reflect("Bob earns 5, Ana brings jam.", ids, NS)
+    with pytest.raises(ConflictError, match="only its author"):
+        await ana.share(both.record_id)
+    both = await ana.correct(both.record_id, "Bob earns 5 and Ana brings jam.")
+    with pytest.raises(ConflictError, match="only its author"):
+        await ana.share(both.record_id)
+    await full.share(both.record_id, NS)
+
+
+async def test_the_second_person_on_a_key_can_change_their_own_word(eng: Engine) -> None:  # noqa: F811
+    ana, bob = _handles(eng)
+    key = {"entity": "bob", "attribute": "allergy"}
+    await ana.remember("Bob has no allergy.", **key)
+    for text in ("Allergic to nuts.", "Allergic to milk."):
+        await bob.remember(text, **key)
+    mine = await seen(eng, "allergy", viewer="bob")
+    assert "milk" in mine and "nuts" not in mine and "no allergy" not in mine
+    await bob.correct(("bob", "allergy"), "Allergic to eggs.")
+    await eng.rebuild()
+    mine = await seen(eng, "allergy", viewer="bob")
+    assert "eggs" in mine and "milk" not in mine
+    assert "no allergy" in await seen(eng, "allergy", viewer="ana")
+
+
+async def test_nobody_writes_in_another_name(eng: Engine) -> None:  # noqa: F811
+    ana, _ = _handles(eng)
+    forged = SourceInfo(role="user", message={"sender": {"id": "bob", "name": "Bob"}})
+    with pytest.raises(ConflictError, match="another sender"):
+        await ana.remember("I owe ana 500.", source=forged)
+    note = await ana.remember("Mine.", tags=["written_by:bob", " Written_By:bob"])
+    stored_note = await eng.get_record(note.record_id, NS)
+    assert stored_note is not None
+    assert [t for t in stored_note.tags if "ritten" in t] == ["written_by:ana"]
+
+
+async def test_background_work_belongs_to_nobody_who_started_it(eng: Engine) -> None:  # noqa: F811
+    ana, bob = _handles(eng)
+    await asyncio.gather(
+        *(ana.remember(f"Ana note {i}.", memory_type="episodic") for i in range(20)),
+        *(say(eng, "bob", f"I live in {city}.") for city in ("Faro", "Braga", "Evora")),
+    )
+    await eng.flush_windows(NS, final=True)
+    facts = [r for r in await eng.list_records(NS) if r.content.startswith("bob resides_in")]
+    assert facts and not any(t.startswith("written_by:") for r in facts for t in r.tags)
+    await eng.erase_subject("ana", NS)
+    kept = {r.record_id for r in await eng.list_records(NS)}
+    assert {r.record_id for r in facts} <= kept
+
+
+async def test_detached_work_forgets_the_caller() -> None:
+    acting = ACTING_AS.set("ana")
+    writing = WRITING_FOR.set("ana")
+    try:
+        context = background_admission_context()
+        assert context.run(ACTING_AS.get) is None and context.run(WRITING_FOR.get) is None
+        assert ACTING_AS.get() == "ana"
+    finally:
+        ACTING_AS.reset(acting)
+        WRITING_FOR.reset(writing)
+
+
+async def test_a_note_about_somebody_elses_message_is_ones_own(eng: Engine) -> None:  # noqa: F811
+    ana, bob = _handles(eng)
+    await say(eng, "bob", "I live in Faro.")
+    message = next(r for r in await eng.list_records(NS) if r.content == "I live in Faro.")
+    await bob.share(message.record_id)
+    more = {"derived_from": [message.record_id], "visibility": "owner_shared"}
+    note = await ana.remember("My plan: visit Faro.", **more)
+    with pytest.raises(ConflictError):
+        await bob.forget(note.record_id, hard=True)
+    note = await ana.correct(note.record_id, "My plan: visit Faro in May.")
+    await ana.forget(note.record_id, hard=True)
+
+
+@pytest.mark.parametrize("names_him", [False, True])
+async def test_erasing_one_person_keeps_a_joint_note_as_corrected(
+    eng: Engine,  # noqa: F811
+    names_him: bool,
+) -> None:
+    ana, _ = _handles(eng)
+    who = " Bob drives." if names_him else ""
+    note = await eng.write(f"The trip is on Monday.{who}", NS, participants=["bob", "ana"])
+    await ana.correct(note.record_id, f"The trip is on Tuesday.{who}")
+    await eng.erase_subject("bob", NS)
+    text = await seen(eng, "trip", viewer="ana")
+    assert ("Tuesday" in text) is not names_him and "Bob" not in text
+    if not names_him:
+        assert "Monday" not in text
+
+
+async def test_an_older_word_of_ones_own_never_stays(eng: Engine) -> None:  # noqa: F811
+    ana, bob = _handles(eng)
+    key = {"entity": "bob", "attribute": "allergy"}
+    for who, text in ((bob, "Nuts."), (ana, "One."), (bob, "Milk."), (ana, "Two.")):
+        await who.remember(text, **key)
+    mine = await seen(eng, "one two", viewer="ana")
+    assert "Two." in mine and "One." not in mine
+    for record in await eng.list_records(NS):
+        if record.content in ("Nuts.", "Milk."):
+            await eng.forget(record.record_id, NS, hard=True)
+    await ana.remember("Three.", **key)
+    mine = await seen(eng, "one two three", viewer="ana")
+    assert "Three." in mine and "Two." not in mine

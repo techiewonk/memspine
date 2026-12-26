@@ -15,11 +15,14 @@ from memspine.services.storage.graph_admission import (
 from memspine.services.storage.maintenance_admission import (
     _clear_background_admission as _clear_maintenance,
 )
+from memspine.store.visibility_policy import forget_the_caller
 
 
 def background_admission_context() -> Context:
-    """Copy the caller Context, omitting only stale task-owned admission bindings."""
+    """Copy the caller Context without stale task-owned admission bindings and without the person
+    whose call started the work (ADR-106): it goes on to serve other people."""
     context = copy_context()
     context.run(_clear_maintenance)
     context.run(_clear_graph)
+    context.run(forget_the_caller)
     return context

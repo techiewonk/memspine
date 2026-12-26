@@ -14,7 +14,7 @@ from typing import Any
 from memspine.exceptions import ConflictError
 from memspine.store.events import fingerprint_payload
 from memspine.store.records import MemoryRecord
-from memspine.store.visibility_policy import audience_key
+from memspine.store.visibility_policy import audience_key, written_by
 from memspine.trust.erasure import LINKS_KEY
 
 __all__ = ["REMOVED_PERSON", "Person", "person_of", "senders_of"]
@@ -251,7 +251,7 @@ _TITLES = frozenset(
     ]
 )
 #: Perspective tags: the value is a person.
-_PERSON_TAG = re.compile(r"^(?:spk|sub|ask|addr):(?P<who>.*)$", re.DOTALL)
+_PERSON_TAG = re.compile(r"^(?:spk|sub|ask|addr|written_by):(?P<who>.*)$", re.DOTALL)
 #: Tags whose value is a code of the store.
 _CODE_TAG = re.compile(r"^(?:visibility|predicate|kind|role|pii|idem|window|message_id|src):")
 _TIME = re.compile(r"^\d{4}-\d{2}(?:-\d{2})?(?:[T ][\d:.+Z-]*)?$")
@@ -309,9 +309,17 @@ class Person:
             self.is_(record.entity)
             or self.is_(record.source.principal)
             or _norm(record.axes.speaker or "") in self.ids
+            or self._writes(record)
             or self.wrote((record.source.message or {}).get("sender"))
             or (policy != "owner_shared" and bool(viewers) and self.ids.issuperset(viewers))
         )
+
+    def _writes(self, record: MemoryRecord) -> bool:
+        """Their note. One they share with others goes only when it names them."""
+        writers = written_by(record.tags)
+        if self.ids.isdisjoint(writers):
+            return False
+        return writers <= self.ids or self.named_in(record.content)
 
     def without(self, text: str) -> str:
         if self._pattern is None:

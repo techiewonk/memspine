@@ -49,6 +49,7 @@ from memspine.store.records import (
 )
 from memspine.store.visibility_policy import audience_key
 from memspine.trust.restatement import claim_digest, independent_source, valid_proof
+from memspine.trust.visibility import ACTING_AS, is_author, own_facts
 
 __all__ = ["SemanticMemory", "SemanticWriteResult"]
 
@@ -319,6 +320,15 @@ class SemanticMemory(BaseMemory):
                 and getattr(self._conflict, "perspective_key", False)
             ):
                 existing = await self._incumbent_for_subject(record, existing)
+            if (
+                existing is None
+                and transition_group is None
+                and (writer := ACTING_AS.get()) is not None
+            ):  # their own older word, from when somebody else's fact was the current one
+                mine = await own_facts(
+                    self._storage, record.namespace, record.entity, record.attribute, writer
+                )
+                existing = mine[0] if mine else None
             if existing is not None:
                 return await self._resolve_conflict(index, record, existing)
 
@@ -406,6 +416,9 @@ class SemanticMemory(BaseMemory):
                 continue
             if audience_key(record) != audience_key(candidate):
                 continue  # ADR-106: a merge would show or hide one person's memory to another
+            who = ACTING_AS.get()
+            if who is not None and not await is_author(self._storage, candidate, who):
+                continue  # the same words of two people stay two memories
             live.append(candidate)
         if not live:
             return None
@@ -504,6 +517,9 @@ class SemanticMemory(BaseMemory):
         able to recover its content and provenance from the log alone.
         """
         interval = bool(getattr(self._conflict, "interval_order", False))
+        # ADR-106: a person's own write never replaces, restates or returns somebody else's fact
+        who = ACTING_AS.get()
+        foreign = who is not None and not await is_author(self._storage, existing, who)
         # #19 candidate split: the same edge restated (same key and endpoints) is a
         # duplicate of the current fact, never a contradiction of it. The R1
         # trust gate applies first: a markedly less trusted restatement is a
@@ -511,6 +527,7 @@ class SemanticMemory(BaseMemory):
         # or widens its governance tags.
         if (
             interval
+            and not foreign
             and self._conflict.same_endpoints(incoming, existing)
             and not self._conflict.trust_gated(incoming, existing)
         ):
@@ -528,6 +545,8 @@ class SemanticMemory(BaseMemory):
             verdict, rule = decide(incoming, existing)
         else:
             verdict, rule = self._conflict.resolve(incoming, existing), "resolve"
+        if foreign and verdict is not ConflictVerdict.ADD:
+            verdict, rule = ConflictVerdict.CONTEST, "not_the_author"
         trace_sink.write_note(
             "conflict", record_id=incoming.record_id, incumbent=existing.record_id,
             verdict=verdict.value, rule=rule, key=[incoming.entity, incoming.attribute],
@@ -588,7 +607,24 @@ class SemanticMemory(BaseMemory):
                     "tags": sorted(set(incoming.tags) | {"disputed"}),
                 }
             )
+            mine = (
+                await own_facts(
+                    self._storage, incoming.namespace, incoming.entity, incoming.attribute, who
+                )
+                if foreign and who is not None and incoming.entity and incoming.attribute
+                else []
+            )
             await self._write_through(index, contender)
+            for earlier in mine:  # their own newer word replaces their own older one
+                await self._write_event(
+                    earlier.model_copy(
+                        update={
+                            "superseded_at": incoming.recorded_at,
+                            "status": RecordStatus.ARCHIVED,
+                            "evolve_to": contender.record_id,
+                        }
+                    )
+                )
             result = SemanticWriteResult(record=contender, action="contested")
         else:
             # ADD on the SAME fact key never creates a second active fact: the

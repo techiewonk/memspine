@@ -9,7 +9,7 @@ purpose) filled in. The module-level functions are the engine's scoped views (``
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -29,7 +29,7 @@ from memspine.schemas.durable import OwnerScope
 from memspine.store.records import MemoryRecord, PiiTier, RecordStatus, chrono_key
 from memspine.store.scope import validate_namespace
 from memspine.trust.pipeline.sharing import check_author
-from memspine.trust.visibility import WRITING_FOR, visible_to
+from memspine.trust.visibility import ACTING_AS, WRITING_FOR, own_facts, visible_to
 
 if TYPE_CHECKING:
     from memspine.api.engine import Engine
@@ -317,6 +317,10 @@ class Memory:
             if isinstance(target, str)
             else await storage.find_active_fact(self.namespace, *target)
         )
+        if not isinstance(target, str):
+            entity, attribute = target
+            mine = await own_facts(storage, self.namespace, entity, attribute, self.viewer)
+            record = mine[0] if mine else record
         if record is None or record.namespace != self.namespace:
             return
         if not visible_to(record, self.viewer):
@@ -337,16 +341,33 @@ class Memory:
     async def remember(self, content: str, **kwargs: Any) -> Any:
         """Write one memory into this scope (``Engine.write``). For a viewer it is theirs, unless
         ``participants`` or ``visibility`` says otherwise (ADR-106)."""
-        return await self._engine.write(
-            content, namespace=self.namespace, **self._written_for(kwargs)
-        )
+        with self._acting():
+            return await self._engine.write(
+                content, namespace=self.namespace, **self._written_for(kwargs)
+            )
 
     def _written_for(self, kwargs: dict[str, Any]) -> dict[str, Any]:
         self._check(kwargs)
+        self._own_source(kwargs)
         named = kwargs.get("participants") or kwargs.get("visibility")
         if self.viewer is None or named or not audience_inherited(self._engine):
             return kwargs
         return {**kwargs, "participants": [self.viewer]}
+
+    def _own_source(self, kwargs: Mapping[str, Any]) -> None:
+        """A bound handle does not write in another sender's name."""
+        source = kwargs.get("source")
+        message = (
+            source.get("message") if isinstance(source, dict) else getattr(source, "message", None)
+        )
+        sender = message.get("sender") if isinstance(message, Mapping) else None
+        if self.viewer is None or not sender or not audience_inherited(self._engine):
+            return
+        who = (sender.get("id") or sender.get("name")) if isinstance(sender, Mapping) else sender
+        if str(who or "").strip().casefold() != self.viewer.casefold():
+            raise ConflictError(
+                f"a handle bound to {self.viewer!r} cannot write for another sender"
+            )
 
     async def recall(self, query: str, **kwargs: Any) -> Any:
         """Scored retrieval inside this scope (``Engine.search``)."""
@@ -365,8 +386,10 @@ class Memory:
     async def correct(self, target: Any, new_value: str, **kwargs: Any) -> Any:
         """Correct a memory in this scope (``Engine.correct``)."""
         self._check(kwargs)
+        self._own_source(kwargs)
         await self._may_change(target, own=True)
-        return await self._engine.correct(target, new_value, namespace=self.namespace, **kwargs)
+        with self._acting():
+            return await self._engine.correct(target, new_value, namespace=self.namespace, **kwargs)
 
     async def share(self, record_id: str, *, shared: bool = True, **kwargs: Any) -> Any:
         """Show one memory to everybody in this scope, or take that back (``Engine.share``)."""
@@ -427,12 +450,23 @@ class Memory:
 
     # ── verbs the remote protocols (REST, MCP, agent tools) call; scope filled in (F-13b) ──
 
+    @contextlib.contextmanager
+    def _acting(self, writes: bool = True) -> Iterator[None]:
+        """What the engine writes meanwhile was written by this handle's person."""
+        token = ACTING_AS.set(self.viewer if writes else None)
+        try:
+            yield
+        finally:
+            ACTING_AS.reset(token)
+
     async def _scoped(self, verb: str, *args: Any, **kwargs: Any) -> Any:
         """Call engine ``verb`` with this scope's namespace (the handle owns it)."""
         self._check(kwargs)
-        token = WRITING_FOR.set(self.viewer if verb in _WRITES_ONE else None)
+        writes = verb in _WRITES_ONE
+        token = WRITING_FOR.set(self.viewer if writes else None)
         try:
-            out = await getattr(self._engine, verb)(*args, namespace=self.namespace, **kwargs)
+            with self._acting(writes):
+                out = await getattr(self._engine, verb)(*args, namespace=self.namespace, **kwargs)
         finally:
             WRITING_FOR.reset(token)
         # The verbs that take no viewer: a handle bound to a person still shows only their own.
@@ -485,8 +519,9 @@ class Memory:
         return await self._engine.retrieve(namespace=self.namespace, **out)
 
     async def feedback(self, record_id: str, signal: Any, **kwargs: Any) -> Any:
-        """Utility feedback on one record (``Engine.feedback``)."""
-        await self._may_change(record_id)
+        """Utility feedback on one record (``Engine.feedback``). A correction or a rejection
+        changes the memory, so it needs the author."""
+        await self._may_change(record_id, own=str(signal) in ("correction", "rejection"))
         return await self._scoped("feedback", record_id, signal, **kwargs)
 
     async def list_quarantined(self) -> Any:
@@ -495,7 +530,7 @@ class Memory:
 
     async def approve_quarantined(self, record_id: str, **kwargs: Any) -> Any:
         """Release a held record (``Engine.approve_quarantined``)."""
-        await self._may_change(record_id)
+        await self._may_change(record_id, own=True)
         return await self._scoped("approve_quarantined", record_id, **kwargs)
 
     async def reject_quarantined(self, record_id: str, **kwargs: Any) -> Any:
@@ -509,7 +544,7 @@ class Memory:
 
     async def promote_skill(self, record_id: str, **kwargs: Any) -> Any:
         """Promote a skill (``Engine.promote_skill``)."""
-        await self._may_change(record_id)
+        await self._may_change(record_id, own=True)
         return await self._scoped("promote_skill", record_id, **kwargs)
 
     async def deprecate_skill(self, record_id: str) -> Any:
@@ -527,6 +562,7 @@ class Memory:
 
     async def reflect(self, content: str, source_record_ids: Sequence[str], **kwargs: Any) -> Any:
         """Write a reflection (``Engine.reflect``)."""
+        self._own_source(kwargs)
         for source in source_record_ids:
             await self._may_change(source)
         return await self._scoped("reflect", content, source_record_ids, **kwargs)
@@ -541,7 +577,7 @@ class Memory:
 
     async def acknowledge_watch(self, record_id: str) -> Any:
         """Acknowledge a watch (``Engine.acknowledge_watch``)."""
-        await self._may_change(record_id)
+        await self._may_change(record_id, own=True)
         return await self._scoped("acknowledge_watch", record_id)
 
     async def grant(self, to_namespace: str, **kwargs: Any) -> Any:

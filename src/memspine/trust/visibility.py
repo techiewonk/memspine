@@ -8,16 +8,32 @@ Derived records inherit parent participants and the strictest visibility policy.
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from contextvars import ContextVar
+from typing import Any
 
-from memspine.store.records import MemoryRecord
+from memspine.store.records import MemoryRecord, RecordStatus
 from memspine.store.visibility_policy import (
+    ACTING_AS,
     VISIBILITIES,
     VISIBILITY_PREFIX,
+    WRITING_FOR,
     audience_key,
     normalize_participant,
     visibility_of,
+    written_by,
 )
+
+__all__ = [
+    "ACTING_AS",
+    "WRITING_FOR",
+    "authors_of",
+    "is_author",
+    "own_facts",
+    "participants_of",
+    "record_authors",
+    "restrict_to_parents",
+    "visibility_tag",
+    "visible_to",
+]
 
 
 def _norm(name: str) -> str:
@@ -55,6 +71,8 @@ def visible_to(record: MemoryRecord, viewer: str) -> bool:
 def authors_of(record: MemoryRecord) -> set[str]:
     """Whose memory a record is, when it was not made from others: who said it, else the people it
     was written for. Empty when nobody is named."""
+    if writers := written_by(record.tags):
+        return writers
     sender = (record.source.message or {}).get("sender")
     if record.source.role == "user" and isinstance(sender, dict):
         who = _norm(str(sender.get("id") or sender.get("name") or ""))
@@ -63,9 +81,49 @@ def authors_of(record: MemoryRecord) -> set[str]:
     return {_norm(name) for name in record.axes.participants if _norm(name)}
 
 
-#: ADR-106: the person a handle is bound to while it writes. A new record that names nobody is
-#: theirs, whatever its kind (a skill, a plan, a watch).
-WRITING_FOR: ContextVar[str | None] = ContextVar("memspine_writing_for", default=None)
+async def record_authors(storage: Any, record: MemoryRecord) -> set[str]:
+    """The authors of ``record``. What was made from messages belongs to the people who said them,
+    unless somebody wrote it down themselves."""
+    authors: set[str] = set()
+    seen = {record.record_id}
+    level = [record]
+    while level:
+        parents: list[MemoryRecord] = []
+        for item in level:
+            found = [
+                parent
+                for pid in ([] if written_by(item.tags) else map(str, item.source.parents))
+                if (parent := await storage.get_record(pid)) is not None
+            ]
+            if not found:
+                authors |= authors_of(item)
+            parents.extend(p for p in found if p.record_id not in seen)
+            seen.update(p.record_id for p in found)
+        level = parents
+    return authors
+
+
+async def is_author(storage: Any, record: MemoryRecord, who: str, *, alone: bool = False) -> bool:
+    """``who`` wrote ``record``, or nobody is named as its author. ``alone``: and nobody else did."""
+    authors = await record_authors(storage, record)
+    return not authors or (authors == {_norm(who)} if alone else _norm(who) in authors)
+
+
+async def own_facts(
+    storage: Any, namespace: str, entity: str, attribute: str, who: str
+) -> list[MemoryRecord]:
+    """What ``who`` themselves hold to be true on one key, newest first, also when somebody else's
+    fact is the current one there."""
+    found = [
+        r
+        for r in await storage.list_records(namespace, "semantic")
+        if (r.entity, r.attribute) == (entity, attribute)
+        and r.status is RecordStatus.ACTIVATED
+        and not r.quarantined
+        and r.valid_to in (None, r.valid_from)
+        and _norm(who) in await record_authors(storage, r)
+    ]
+    return sorted(found, key=lambda r: r.recorded_at, reverse=True)
 
 
 def restrict_to_parents(record: MemoryRecord, parents: Sequence[MemoryRecord]) -> MemoryRecord:

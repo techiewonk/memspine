@@ -44,6 +44,7 @@ from memspine.store.events import EventKind, MemoryEvent, fingerprint_payload
 from memspine.store.records import MemoryRecord, PiiTier, RecordStatus, SourceInfo, new_record_id
 from memspine.store.scope import validate_namespace
 from memspine.store.tri_temporal import derived_times, turn_times
+from memspine.store.visibility_policy import AUTHOR_PREFIX
 from memspine.trust.pipeline import consent as trust_consent
 from memspine.trust.pipeline import gates
 from memspine.trust.visibility import visibility_tag
@@ -65,7 +66,11 @@ def _caller_tags(tags: Sequence[str] | None, ns: str) -> list[str]:
 
     def reserved(tag: str) -> bool:
         # RM-91: ``gliner_topic:`` tags come only from the opt-in topic tagger
-        return tag in constants.RESERVED_TAGS or tag.startswith(TOPIC_TAG_PREFIX)
+        return (
+            tag in constants.RESERVED_TAGS
+            or tag.startswith(TOPIC_TAG_PREFIX)
+            or tag.strip().casefold().startswith(AUTHOR_PREFIX)
+        )
 
     kept = [tag for tag in tags or [] if not reserved(tag)]
     if len(kept) != len(tags or []):

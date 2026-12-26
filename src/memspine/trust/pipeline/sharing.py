@@ -13,11 +13,10 @@ from memspine.store.scope import validate_namespace
 from memspine.store.visibility_policy import (
     VISIBILITY_PREFIX,
     audience_key,
-    normalize_participant,
     visibility_of,
 )
 from memspine.trust.visibility import (
-    authors_of,
+    is_author,
     restrict_to_parents,
     visibility_tag,
     visible_to,
@@ -99,26 +98,12 @@ async def _follow_corrections(
         before, after = successor, followed
 
 
-async def check_author(storage: Any, record: MemoryRecord, viewer: str) -> None:
-    """ADR-106: only its author changes, shares or removes a memory others can see. What was made
-    from messages belongs to the people who said them. One that names nobody is everybody's."""
-    authors: set[str] = set()
-    seen = {record.record_id}
-    level = [record]
-    while level:
-        parents: list[MemoryRecord] = []
-        for item in level:
-            found = [
-                parent
-                for pid in map(str, item.source.parents)
-                if (parent := await storage.get_record(pid)) is not None
-            ]
-            if not found:
-                authors |= authors_of(item)
-            parents.extend(p for p in found if p.record_id not in seen)
-            seen.update(p.record_id for p in found)
-        level = parents
-    if authors and normalize_participant(viewer) not in authors:
+async def check_author(
+    storage: Any, record: MemoryRecord, viewer: str, *, alone: bool = False
+) -> None:
+    """ADR-106: only its author changes or removes a memory others can see. What several people
+    said may be removed by each of them, but shared (``alone``) by none of them."""
+    if not await is_author(storage, record, viewer, alone=alone):
         raise ConflictError(f"only its author may change record {record.record_id!r}")
 
 
@@ -142,7 +127,7 @@ async def set_shared(
         ):
             raise ConflictError(f"no such record {record_id!r} in namespace {ns!r}")
         if viewer is not None:
-            await check_author(storage, record, viewer)
+            await check_author(storage, record, viewer, alone=shared)
         changed = _shared(record) if shared else _taken_back(record)
         if changed == record:
             return record  # type: ignore[no-any-return]

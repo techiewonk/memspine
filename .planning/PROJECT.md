@@ -90,6 +90,14 @@ a contract, a record in `docs/adr/`.
 | Sharing | In one memory space a user's messages and facts are private to them until they or the app mark them as shared | Owner chose 2026-12-26; Phase 19 | PRIV-05 |
 | Sharing | Only its author may unshare, correct or delete a memory that others can see; the app itself always can | Owner chose 2026-12-26; built (ADR-106) | PRIV-05, PRIV-06 |
 | Forgetting | Erasing a person removes their own messages and every fact about them; what others said stays with the name replaced by '[removed person]', and no fact about them is made from it again | Owner chose 2026-12-26; Phase 19 | PRIV-02 |
+| Method | Features that are off are switched on one at a time: agree the behaviour, test on our own examples, keep it only if it helps and breaks nothing | Owner chose 2026-12-26 | Phases 20 to 24 |
+| Brain | A local language model (Ollama) reads messages, finds facts and writes summaries when it is available; otherwise rules and small models do the work. It never decides privacy, permission or deletion | Owner chose 2026-12-26; not built | CHG, FACT |
+| Brain | Three or four local models are compared on our own examples (correct, wrong changes, speed) before one becomes the default | Owner chose 2026-12-26; downloads approved | 21-01, moved before 20-03 |
+| Order | Changing facts (Phase 20) comes next, then the other switched-off areas | Owner chose 2026-12-26 | CHG |
+| Change | A fact that ends without a new value is no longer current and stays as history with its end date; no opposite fact is made | Owner chose 2026-12-26; Phase 20 | CHG-05 |
+| Change | Only clear words, or a model that is sure and passes the rule check, may end a fact; otherwise both stay, flagged | Owner chose 2026-12-26; Phase 20 | CHG-02, CHG-07 |
+| Change | An edited message is read again: facts of the old text are closed as wrong, the old text stays as history until it is forgotten | Owner chose 2026-12-26; Phase 20 | CHG-06 |
+| Change | Two people who disagree: both statements stay, flagged and returned with the speaker; about themselves a person's own word counts more | Owner chose 2026-12-26; Phase 20 | CHG-07 |
 | Questions | A question is restructured (rewritten or split) before the search; the original is searched too | Splitting exists, off by default; rewriting not built | ANS-08 |
 | Messages | Incoming messages are restructured into clear, complete sentences; the original is always kept as the evidence | Future, v0.5 | RM-220 |
 | Scenarios | All 44 scenarios are tracked one by one; more are added after them | 28 in v0.4, 16 in v0.5; 29 and 30 moved forward 2026-12-26 because they had the weakest results | RM-167 to RM-210, RM-221 |

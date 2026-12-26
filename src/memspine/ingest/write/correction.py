@@ -19,6 +19,8 @@ from memspine.observability.logging import EVENT_WRITE, get_logger
 from memspine.store.events import EventKind, MemoryEvent
 from memspine.store.records import MemoryRecord, RecordStatus, SourceInfo
 from memspine.store.scope import validate_namespace
+from memspine.store.visibility_policy import AUTHOR_PREFIX, written_by
+from memspine.trust.visibility import ACTING_AS, own_facts, record_authors
 
 _log = get_logger(__name__)
 
@@ -66,6 +68,9 @@ async def correct(
         if isinstance(target, tuple):
             entity, attribute = target
             existing = await storage.find_active_fact(ns, entity, attribute)
+            if (who := ACTING_AS.get()) is not None:
+                own = await own_facts(storage, ns, entity, attribute, who)
+                existing = own[0] if own else existing
             if existing is None:
                 raise ConflictError(f"no current fact {entity}.{attribute} in namespace {ns!r}")
         else:
@@ -76,6 +81,10 @@ async def correct(
             raise ConflictError(f"record {existing.record_id} is not live — nothing to correct")
         if existing.memory_type == "shared":
             raise ConflictError("memory_type 'shared' is engine-internal — use grant()")
+        authors = await record_authors(storage, existing)
+        kept = _merge_correction_tags(existing.tags, tags, ns)
+        if not written_by(kept):  # it stays its authors', all of them
+            kept.extend(f"{AUTHOR_PREFIX}{name}" for name in sorted(authors))
         now = eng._clock()
         src = source or SourceInfo(role=actor, channel="correction")
         incoming = MemoryRecord(
@@ -86,7 +95,7 @@ async def correct(
             entity=existing.entity,
             attribute=existing.attribute,
             group_id=existing.group_id,
-            tags=_merge_correction_tags(existing.tags, tags, ns),
+            tags=kept,
             pii_tier=existing.pii_tier,
             consent_tags=list(existing.consent_tags),
             axes=existing.axes,  # ADR-106: a correction keeps the audience of what it corrects

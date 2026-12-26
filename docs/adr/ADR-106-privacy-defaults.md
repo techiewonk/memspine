@@ -32,7 +32,11 @@ Phase 19 named below. No model decides any of this: every step is a rule.
      A person cannot share, correct or delete a memory they may not see. Of those they do see, only
      the author's own may be shared, unshared, corrected, forgotten or deleted (owner, 2026-12-26): what
      was made from messages belongs to the people who said them, a note to the people it was written
-     for, and a memory that names nobody to everybody. The app itself can always do all of it. The admin routes of REST
+     for, and a memory that names nobody to everybody. The app itself can always do all of it.
+     A record written through such a handle or key keeps its writer (the engine's own tag `written_by:`), and a correction
+     keeps the authors of what it corrects. Work in the background acts for nobody, whoever started it. A write on the same key never replaces another person's
+     fact: both stay, flagged. What several people said may be removed by each of them, but shared
+     only by the app. The admin routes of REST
      see the whole space. Agent tools and MCP apply it when `ToolContext.viewer` (`--viewer`) is set.
    - A private message of the assistant belongs to the person it is addressed to, else to the last
      person who spoke. Its reply to a private message is private too.
@@ -71,8 +75,8 @@ Phase 19 named below. No model decides any of this: every step is a rule.
    - What the person's correction had replaced holds again, unless it was closed in another way since.
    - An id counts as a word when others write it in lower case and never with a capital inside a
      sentence. Then a capital at the start of a sentence is not enough to replace it.
-   - The sealed audit log (`audit.actions`, off by default) keeps who did what, with the actor's id: a
-     change would break its proof. It holds no text of a memory.
+   - The sealed audit log (`audit.actions`, off by default) keeps who did what, with the actor's id
+     and the short reason code: a change would break its proof. It holds no text of a memory.
    - The name leaves the other texts first and the person's own messages go last, so an erase that was
      interrupted can be repeated with the same id.
    - No list of erased people is kept, not even as a hash: a first name is easy to guess from a hash,

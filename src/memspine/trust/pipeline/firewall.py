@@ -17,7 +17,12 @@ from memspine.observability.logging import get_logger
 from memspine.store.events import EventKind, MemoryEvent, fingerprint_payload
 from memspine.store.records import MemoryRecord, PiiTier, RecordStatus, SourceInfo
 from memspine.store.scope import grant_allows, validate_namespace
-from memspine.store.visibility_policy import VISIBILITY_PREFIX, audience_key
+from memspine.store.visibility_policy import (
+    AUTHOR_PREFIX,
+    VISIBILITY_PREFIX,
+    audience_key,
+    written_by,
+)
 from memspine.trust.pipeline import gates
 from memspine.trust.pipeline.state import (
     _CORROBORATION_ROLES,
@@ -26,7 +31,7 @@ from memspine.trust.pipeline.state import (
     held_for_forgetting,
 )
 from memspine.trust.privacy import inherited_consent, inherited_pii
-from memspine.trust.visibility import WRITING_FOR, restrict_to_parents
+from memspine.trust.visibility import ACTING_AS, WRITING_FOR, restrict_to_parents
 
 _log = get_logger(__name__)
 
@@ -590,6 +595,24 @@ async def _belongs_to(
     )
 
 
+async def _authored_by(
+    eng: Any, event: MemoryEvent, snapshot: dict[str, Any], who: str
+) -> MemoryEvent:
+    """A new record that ``who`` wrote through a handle or key of their own keeps their name."""
+    tags = [str(t) for t in snapshot.get("tags") or []]
+    source = snapshot.get("source") or {}
+    if (
+        written_by(tags)
+        or (source.get("message") or {}).get("sender")
+        or await eng._storage.get_record(str(snapshot.get("record_id"))) is not None
+    ):
+        return event
+    payload = {**event.payload, "record": {**snapshot, "tags": [*tags, f"{AUTHOR_PREFIX}{who}"]}}
+    return event.model_copy(
+        update={"payload": payload, "fingerprint": fingerprint_payload(payload)}
+    )
+
+
 async def _inherit_governance(
     eng: Any, event: MemoryEvent, *, audience: bool = False
 ) -> MemoryEvent:
@@ -611,6 +634,9 @@ async def _inherit_governance(
     snapshot = event.payload.get("record")
     if not isinstance(snapshot, dict):
         return event
+    if (writer := ACTING_AS.get()) is not None:
+        event = await _authored_by(eng, event, snapshot, writer)
+        snapshot = event.payload["record"]
     if audience and (who := WRITING_FOR.get()) is not None:
         event = await _belongs_to(eng, event, snapshot, who)
         snapshot = event.payload["record"]
