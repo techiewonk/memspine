@@ -15,7 +15,7 @@ Keep one row per stable ID. PA IDs preserve the 136-item provider program; BI ID
 | EXCLUDED | 4 |
 | IN_PROGRESS | 12 |
 | OPEN | 38 |
-| PROPOSED | 19 |
+| PROPOSED | 22 |
 | REVIEW | 2 |
 | VERIFY | 1 |
 
@@ -24,10 +24,10 @@ Keep one row per stable ID. PA IDs preserve the 136-item provider program; BI ID
 | BI | 12 |
 | DS | 21 |
 | PA | 136 |
-| RM | 219 |
+| RM | 222 |
 | RS | 9 |
 
-Total: **397 unique task IDs**. Provider-only historical denominator stays 136; the combined total also includes BI, DS, RS and imported review suggestions.
+Total: **400 unique task IDs**. Provider-only historical denominator stays 136; the combined total also includes BI, DS, RS and imported review suggestions.
 <!-- CURRENT_SUMMARY_END -->
 
 ## Status and column legend
@@ -513,6 +513,9 @@ RM-145's expanded gateway response-loss repair passed distinct full-source R1/R2
 | RM-217 | OPEN | P1 | Owner decides; Claude implements; separate reviewer | One check that covers everything | 2026-12-26: `tests/integration/test_storage_backends.py::test_storage_contract[sqlite]` fails (event without the required record ID) and the usual full run leaves that folder out; 10 files unformatted; 254 skipped-test sites, 143 reviewed; `test_rm49_real_default_embedder` fails on its first case (local bind counted as network, one reviewer's run) | The full check includes the integration folder and ends with 0 failures; formatting clean; skip review current. Plan: v0.4 Phase 18 (BASE-04) | Note: found by RM-214 |
 | RM-218 | OPEN | P1 | Owner decides; Claude implements; separate reviewer | Forget and erase faults | 2026-12-26, reproduced twice: 'Forget that I live in X' adds support to the fact, which survives a hard forget of the first message; `erase_subject` leaves the person's own message; a fact fixed with `correct()` is not closed by a later move | Tests for each fault pass in several wordings. Plan: v0.4 Phase 19 (PRIV-01, PRIV-02, PRIV-06) | Feeds: RM-187, RM-210 |
 | RM-219 | OPEN | P1 | Owner decides; Claude implements; separate reviewer | Choose the default search settings by measurement | 2026-12-26: the README calls `v2-PICK3-j` the adopted default, but no template uses its settings and the named file is gone | Measured on development data with local models, owner decides, docs name the real default. Plan: v0.4 Phase 23 (ANS-07) and Phase 24 (REL-07) | Note: found by RM-214 |
+| RM-220 | PROPOSED | P2 | Owner decides; Claude implements; separate reviewer | Restructure incoming messages into clear, complete sentences | Owner idea 2026-12-26, for the future. Today extraction rules read the message as written, and an optional path can use a model. SimpleMem-style rewriting was compared in the 2026-12-25 research | The original message stays unchanged and is the only evidence; a restructured sentence never adds, drops or changes a fact in tests; erasing the message erases it. Plan: v0.5 | Related: RM-209 (they, it, there), RM-182 (restructured questions, v0.4 ANS-08) |
+| RM-221 | PROPOSED | P2 | Owner decides; Claude implements; separate reviewer | Scenarios beyond the 44 | Owner 2026-12-26: more scenarios follow after the first 44 | A list agreed with the owner, each labelled with benchmark category and sub-category. Plan: v0.5 | After RM-167 to RM-210 |
+| RM-222 | PROPOSED | P2 | Owner decides; Claude implements; separate reviewer | Prompt optimisation | Owner 2026-12-25: keep the idea and `prompts/optimize.py`; plan it later | Planned once the brain has decisions to measure. Plan: v0.5 or later | After RM-166 |
 <!-- TASK_REGISTER_END -->
 
 ## Imported roadmap detail (no independent statuses)

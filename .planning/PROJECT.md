@@ -50,7 +50,7 @@ See the table in [REQUIREMENTS.md](REQUIREMENTS.md).
 - **Sources of truth:** decisions in `docs/adr/` and the register in `docs/memspine-structure-plan.md`;
   task status in `docs/PROVIDER_TODO.md`; plan and order of work in `.planning/ROADMAP.md`. If a plan
   and a decision disagree, the decision wins.
-- **History:** 102 decision records. The code was restructured several times, last on 2026-12-25.
+- **History:** The code was restructured several times, last on 2026-12-25.
 - **Code layout:** `ingest / derive / read / compose / store / trust / runtime / api / memories /
   semantics / services / providers`; `derive` is split into information, knowledge, wisdom and run.
 - **Known limits:** live databases and real GLiNER models were not part of the 2026-12-26 check.
@@ -66,13 +66,34 @@ See the table in [REQUIREMENTS.md](REQUIREMENTS.md).
 
 ## Key Decisions
 
-| Decision | Rationale | Outcome |
-|----------|-----------|---------|
-| Archive old plans, one new plan (owner 2026-12-26) | About 12 plans described code that has changed | ✓ Done |
-| Privacy and forgetting come first (owner 2026-12-26) | A forget request strengthened the fact | - Pending |
-| Rules and small local models by default (owner 2026-12-26) | Private, free, runs on a CPU | - Pending |
-| Core first, the rest in v0.5 (owner 2026-12-26) | A finished version sooner | - Pending |
-| An enabled model may download itself (owner 2026-12-26) | Enabling it in settings is the consent | - Pending |
+Every owner decision of 2026-12-25 and 2026-12-26. A new decision gets a row here and, if it changes
+a contract, a record in `docs/adr/`.
+
+| Area | Decision | State | In the plan |
+|------|----------|-------|-------------|
+| Structure | Folders follow the steps: information, knowledge, wisdom, run; crowded files split; skeleton first, then the brain | Built; the largest files remain | BASE-05 |
+| Structure | A fact is stored once; memory type, layer and tags are labels on it (ADR-100) | Direction accepted, not built | CHG-01 |
+| Structure | Each memory type and layer has its own method and settings | Partly | CHG-09 |
+| Brain | Order of deciding: configuration, rules, small model, language model only if allowed, else keep both and flag (ADR-101) | Built for homes and jobs | CHG-02 |
+| Brain | Local model first and on by default; it may download itself when enabled (ADR-105) | Built | BASE-01 |
+| Brain | Jev is supported directly, off for now; the key only from the environment; a live call needs approval (ADR-104) | Built, tested on a fake server | - |
+| Brain | A model never decides privacy, permission or deletion | Rule for every phase | PRIV, CHG |
+| Brain | Understand messages with rules and small local models by default; a language model is optional | Not built | FACT-01 to FACT-09 |
+| Facts | A stated move or job change ends the old one; a plain restatement goes to the model; unsure keeps both, flagged (ADR-099, ADR-103) | Built for homes and jobs | CHG-02, CHG-03 |
+| Facts | The newest by when it happened is current; the older stays as history (ADR-102) | Built for homes and jobs | CHG-03, TIME-03 |
+| Time | Both dates are kept: when it happened and when it was said (ADR-102) | Built; visits and other events have gaps | TIME-01 |
+| Time | Time zones are kept: the sender's if given or found, else the default 00 (UTC) | Built | TIME-01 |
+| Forgetting | A summary that used a deleted message is rewritten without it during sleep | Built | PRIV-01 |
+| Forgetting | Privacy and forgetting come first after the base | Next phase | PRIV-01 to PRIV-06 |
+| Questions | A question is restructured (rewritten or split) before the search; the original is searched too | Splitting exists, off by default; rewriting not built | ANS-08 |
+| Messages | Incoming messages are restructured into clear, complete sentences; the original is always kept as the evidence | Future, v0.5 | RM-220 |
+| Scenarios | All 44 scenarios are tracked one by one; more are added after them | 26 in v0.4, 18 in v0.5 | RM-167 to RM-210, RM-221 |
+| Scenarios | Solutions are generic; no benchmark name, category or held-out question is used to tune | Rule for every phase | REL-07 |
+| Later | Prompt optimisation comes after the brain has decisions to measure; `prompts/optimize.py` is kept | Future | RM-222 |
+| Work | One new plan; old plans are archived; status only in the tracker | Done | - |
+| Work | Core in v0.4, the rest in v0.5; for each phase agree the behaviour, then build | In use | - |
+| Work | A separate local commit for each step, only without new test failures; other branches need approval | In use | - |
+| Left out | Renaming fields and layers, one single read/write verb, parallel safety checks, separate storage for documents | Kept as a note with the reason | REQUIREMENTS.md, Out of Scope |
 
 ## Evolution
 

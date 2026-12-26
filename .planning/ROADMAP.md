@@ -181,6 +181,9 @@ Phases are numbered when v0.4 closes.
 - **Using memory well**: RM-193 preferences in advice (with strength and end date); RM-194 standing instructions; RM-195 stay relevant; RM-196 do not agree with false claims about the past; RM-197 do not repeat a topic; RM-198 what the assistant said earlier
 - **Memory over time**: RM-180 session summary; RM-181 update derived memory when facts change (redo only affected facts); RM-185 context budget (works today); RM-186 fading (works today); RM-200 long summary; RM-201 long or noisy history
 - **Wider coverage**: RM-188 other languages; RM-203 repeated false claims; RM-205 goals and reminders; RM-206 learned skills; RM-207 images and documents; RM-208 crash and retry (works on SQLite today)
+- **Restructuring messages**: RM-220 incoming messages become clear, complete sentences; the original is kept
+- **More scenarios**: RM-221 beyond the 44
+- **After the brain**: RM-222 prompt optimisation
 
 ## Progress
 

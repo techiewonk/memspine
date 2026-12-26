@@ -64,7 +64,7 @@ Finished v0.1 requirements: [archive](archive/before-v0.4/REQUIREMENTS.md), chec
 - [ ] **ANS-05**: Lists and counts are complete, or marked as incomplete (RM-190)
 - [ ] **ANS-06**: Conclusions that follow from memory but were never said can be reached and are marked as concluded (RM-192)
 - [ ] **ANS-07**: The default search settings are chosen by measurement on development data, and the docs name the real default (RM-219)
-- [ ] **ANS-08**: A question is rewritten or split when that helps it match how memories are stored; the original question is always searched too (RM-182)
+- [ ] **ANS-08**: A question is restructured (rewritten or split) when that helps it match how memories are stored; the original question is always searched too (RM-182)
 
 ### Release
 
@@ -104,9 +104,17 @@ Milestone v0.5, planned after v0.4.
 - RM-207 images and documents
 - RM-208 crash and retry (works on SQLite today)
 
+### Restructuring messages (future)
+
+- RM-220 an incoming message is restructured into clear, complete sentences (who, what, where, when); the original stays unchanged as the evidence, and a fact is never supported by the restructured text alone
+
+### More scenarios
+
+- RM-221 scenarios beyond the 44, each labelled with its benchmark category and sub-category
+
 ### Later ideas
 
-- Prompt optimisation (`prompts/optimize.py`, `ingest/timeparse.py` and `store/export_view.py` are kept for later work)
+- RM-222 prompt optimisation, once the brain has decisions to measure (`prompts/optimize.py`, `ingest/timeparse.py` and `store/export_view.py` are kept for later work)
 - Prompt `diff`, `set` and `rollback` commands
 - WebSocket and gRPC
 
