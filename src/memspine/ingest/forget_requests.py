@@ -17,7 +17,7 @@ from collections.abc import Iterable, Sequence
 from typing import Any
 
 from memspine.config import constants
-from memspine.core.forget_request import forget_target, forget_targets
+from memspine.core.forget_request import EVERYTHING, forget_target, forget_targets
 from memspine.derive.information.extract.non_generative_facts import mine_grounded_facts
 from memspine.exceptions import ConflictError, StorageError
 from memspine.memories.episodic.lifecycle import session_of
@@ -35,7 +35,6 @@ _log = get_logger(__name__)
 _HOLD = constants.FORGET_HOLD_TAG_PREFIX
 _WAS = constants.FORGET_WAS_TAG_PREFIX
 _LIVE = (RecordStatus.ACTIVATED, RecordStatus.ARCHIVED, RecordStatus.RESOLVING)
-_FIRST_PERSON = re.compile(r"\bI\b|\bI'")
 #: A stated fact: predicate, value and whether it is affirmed.
 _Claim = tuple[str, str, str]
 
@@ -55,6 +54,10 @@ def _speaker(record: MemoryRecord) -> str:
     return _norm(spoken)
 
 
+def _message_id(record: MemoryRecord) -> str | None:
+    return (record.source.message or {}).get("message_id")
+
+
 def _is_request(record: MemoryRecord) -> bool:
     return constants.FORGET_REQUEST_TAG in record.tags
 
@@ -63,13 +66,64 @@ def _held_by(record: MemoryRecord) -> str | None:
     return next((t[len(_HOLD) :] for t in record.tags if t.startswith(_HOLD)), None)
 
 
+def _bases(word: str) -> set[str]:
+    """``word`` and what it may be a form of: ``lives`` -> ``live``, ``worked`` -> ``work``."""
+    out = {word, word.removesuffix("'s")}
+    if word.endswith("s") and not word.endswith("ss") and len(word) > 3:
+        out.add(word[:-1])
+        if word.endswith(("ses", "xes", "zes", "ches", "shes", "oes")):
+            out.add(word[:-2])
+    if word.endswith(("ies", "ied")) and len(word) > 4:
+        out.add(word[:-3] + "y")
+    for ending in ("ed", "ing"):
+        stem = word.removesuffix(ending)
+        if stem != word and len(stem) >= 3:
+            out.add(stem + "e")
+            if len(stem) >= 4:  # "cared" is a form of "care", not of "car"
+                out.add(stem)
+                if stem[-1] == stem[-2]:
+                    out.add(stem[:-1])
+    return out
+
+
 def _same_word(a: str, b: str) -> bool:
-    """``live`` and ``lives``, ``work`` and ``worked``: one stem, without a language model."""
-    if a == b:
-        return True
-    short, long = sorted((a, b), key=len)
-    stem = short.removesuffix("e")
-    return len(stem) >= 3 and long.startswith(stem) and len(long) - len(stem) <= 3
+    """``live`` and ``lives``, ``work`` and ``worked``; not ``cat`` and ``catch``."""
+    return bool(_bases(a) & _bases(b))
+
+
+#: "my car", "my old car"; not "my car key" and not "my dog's car"
+_QUALIFIER = (
+    r"(?:(?:own|old|new|current|former|previous|first|last|full|real|home|work|private|personal|"
+    r"favou?rite|main|second|other|big|little|small|red|blue|green|black|white|grey|gray) )?"
+)
+_NEGATION = re.compile(r"\b(?:not|never|no longer|cannot|\w+n't)\b", re.IGNORECASE)
+
+
+def _flat(text: str) -> str:
+    """Lower-case words with single spaces, short forms written out, for comparing phrases."""
+    plain = text.casefold().replace("\u2019", "'")
+    for short, full in (("i'm", "i am"), ("i've", "i have"), ("we're", "we are")):
+        plain = plain.replace(short, full)
+    return " ".join(re.findall(r"[\w']+", plain))
+
+
+def _says(target: str, content: str) -> bool:
+    """``content`` has the very words of ``target`` ("I was ill" in "I was ill last week")."""
+    return f" {_flat(target)} " in f" {_flat(content)} "
+
+
+def _owns(thing: str, content: str) -> bool:
+    """``content`` is about the author's own ``thing``: "my car ...", "I have a red car"."""
+    text = _flat(content)
+    name = rf"{re.escape(thing)}s?(?:'s)?\b(?! (?:key|number|name)s?\b)"
+    return bool(
+        re.search(rf"\bmy {_QUALIFIER}{name}", text)
+        or re.search(
+            rf"\bi (?:have|had|own|got|bought|drive|am) (?:got )?(?:an?|the|two|three|\d+) "
+            rf"(?:[^\W_]+ ){{0,2}}?{name}",
+            text,
+        )
+    )
 
 
 def _share(wanted: Iterable[str], text: str) -> float:
@@ -96,6 +150,14 @@ def _states(fact: MemoryRecord, claims: set[_Claim]) -> bool:
     )
 
 
+#: "Forget where I live": the question names a kind of fact, not its value.
+_ASKED_FACTS = (
+    (re.compile(r"^where (?:i|we) (?:live|stay)\b", re.IGNORECASE), "resides_in"),
+    (re.compile(r"^(?:where|who) (?:i|we) work\b", re.IGNORECASE), "employed_by"),
+    (re.compile(r"^my (?:job|employer|company)$", re.IGNORECASE), "employed_by"),
+)
+
+
 class _Matcher:
     """The memories of one namespace that one request may hide."""
 
@@ -103,6 +165,15 @@ class _Matcher:
         self._request = request
         self._who = _speaker(request)
         self._ns = request.namespace
+        own = _message_id(request)
+        points_here = constants.FORGET_OWN_MESSAGE_TAG in request.tags
+        #: the rest of the same message: what the user goes on to say is not what to forget
+        self._same = {
+            r.record_id
+            for r in records
+            if own is not None and not r.source.parents and _message_id(r) == own
+        }
+        self._here = self._same if points_here else set()
         self.by_id = {
             r.record_id: _readable(eng, r)
             for r in records
@@ -110,6 +181,7 @@ class _Matcher:
             and not r.quarantined
             and not _is_request(r)
             and r.record_id != request.record_id
+            and (points_here or r.record_id not in self._same)
         }
 
     def _own(self, record: MemoryRecord) -> bool:
@@ -134,6 +206,8 @@ class _Matcher:
 
     def _just_said(self) -> list[MemoryRecord]:
         """The requester's last message of the same conversation."""
+        if self._here:
+            return [self.by_id[i] for i in self._here if i in self.by_id]
         session = self._request.source.message_id
         for record in self._earlier():
             if (
@@ -147,20 +221,34 @@ class _Matcher:
 
     def _named(self, target: str) -> tuple[list[MemoryRecord], list[MemoryRecord]]:
         claims = _claims(self._request, target, self._ns)
+        asked = next((kind for rule, kind in _ASKED_FACTS if rule.search(target)), None)
         wanted = content_words(target)
+        numbers = set(re.findall(r"\d+", target))
+        negated = _NEGATION.search(target) is not None
         sure: list[MemoryRecord] = []
         maybe: list[MemoryRecord] = []
         for record in self._earlier():
+            if record.record_id in self._here:
+                continue
             share = _share(wanted, record.content)
-            if claims and record.source.parents:
+            if asked is not None:
+                match = f"predicate:{asked}" in record.tags
+            elif claims and record.source.parents:
                 match = _states(record, claims)
             elif claims and record.source.role == "user":
-                match = bool(
-                    any(value in record.content.casefold() for _, value, _ in claims)
-                    and claims & _claims(record, record.content, self._ns)
-                ) or (share == 1.0 and _FIRST_PERSON.search(record.content) is not None)
+                match = bool(claims & _claims(record, record.content, self._ns)) or _says(
+                    target, record.content
+                )
+            elif len(wanted) < 2:  # "my car": one word is in many sentences
+                thing = re.fullmatch(rf"(?:about )?my {_QUALIFIER}([\w-]+)", _flat(target))
+                match = _says(target, record.content) if thing is None else False
+                match = match or (thing is not None and _owns(thing[1], record.content))
             else:
-                match = share >= constants.FORGET_HIDE_SHARE
+                match = (
+                    share >= constants.FORGET_HIDE_SHARE
+                    and numbers <= set(re.findall(r"\d+", record.content))
+                    and negated == (_NEGATION.search(record.content) is not None)
+                )
             if match:
                 sure.append(record)
             elif share >= constants.FORGET_MATCH_SHARE:
@@ -174,13 +262,16 @@ class _Matcher:
         """``(hide, suggest)``: record ids, best first."""
         hide: list[str] = []
         suggest: list[str] = []
+        everything: list[str] = []
         for target in forget_targets(self._request.content):
+            if target == EVERYTHING:
+                everything.extend(r.record_id for r in self._earlier())
+                continue
             sure, maybe = self._named(target) if target else (self._just_said(), [])
             hide.extend(r.record_id for r in sure)
             suggest.extend(r.record_id for r in maybe)
         hide = list(dict.fromkeys(hide))
-        suggest = [*hide[constants.FORGET_MATCH_LIMIT :], *suggest]
-        hide = hide[: constants.FORGET_MATCH_LIMIT]
+        hide = list(dict.fromkeys([*hide, *everything]))
         return hide, [i for i in dict.fromkeys(suggest) if i not in hide]
 
     def derived(self, hidden: Sequence[str]) -> list[str]:
@@ -249,7 +340,9 @@ async def settle(eng: Any, request_id: str, namespace: str, *, actor: str = "use
             request is None
             or request.namespace != ns
             or not _is_request(request)
-            or request.status is not RecordStatus.ACTIVATED
+            # the firewall may hold the request itself; what it asks for still counts
+            or request.status not in (RecordStatus.ACTIVATED, RecordStatus.QUARANTINED)
+            or _held_by(request) is not None
             or constants.FORGET_CANCELLED_TAG in request.tags
         ):
             return []
@@ -286,7 +379,7 @@ def _waiting(record: MemoryRecord) -> bool:
         _is_request(record)
         and constants.FORGET_CANCELLED_TAG not in record.tags
         and record.status in (RecordStatus.ACTIVATED, RecordStatus.QUARANTINED)
-        and (_held_by(record) == record.record_id or not record.quarantined)
+        and _held_by(record) in (record.record_id, None)
     )
 
 
@@ -331,7 +424,7 @@ async def forget_requests(
                 "request_id": request.record_id,
                 "target": target,
                 "state": "not_applied"
-                if not request.quarantined
+                if _held_by(request) is None
                 else ("hidden" if held else "nothing_matched"),
                 "hidden": [
                     {"record_id": r.record_id, "memory_type": r.memory_type, "content": r.content}
@@ -356,7 +449,7 @@ async def confirm_forget(
     ns = validate_namespace(namespace)
     storage = eng._require_started()
     request = await _open_request(eng, ns, request_id, viewer)
-    if not request.quarantined:  # written, then interrupted before anything was hidden
+    if _held_by(request) is None:  # written, then interrupted before anything was hidden
         await settle(eng, request_id, ns, actor=actor)
     held = [r for r in await storage.list_records(ns) if _held_by(r) == request_id]
     # Sources first: what was derived only from them goes with them. The request is last, so an
@@ -385,18 +478,24 @@ async def cancel_forget(
     ns = validate_namespace(namespace)
     storage = eng._require_started()
     async with eng._write_locks.setdefault(ns, asyncio.Lock()):
-        request = await _open_request(eng, ns, request_id, viewer)
+        await _open_request(eng, ns, request_id, viewer)
         restored: list[str] = []
         held = [r for r in await storage.list_records(ns) if _held_by(r) == request_id]
         for record in [r for r in held if r.record_id != request_id]:
             await _restore(eng, record, actor, await _status_after(eng, record))
             restored.append(record.record_id)
-        await _restore(
-            eng,
-            request,
-            actor,
-            {"status": RecordStatus.ACTIVATED},
-            add=[constants.FORGET_CANCELLED_TAG],
+        # The request stays out of reads: its words are those of the memory it named.
+        await eng._append_and_project(
+            MemoryEvent(
+                kind=EventKind.DECAY_TRANSITION,
+                namespace=ns,
+                actor=actor,
+                payload={
+                    "record_id": request_id,
+                    "set": {"tags_add": [constants.FORGET_CANCELLED_TAG]},
+                    "reason": "forget_cancelled",
+                },
+            )
         )
         _refresh(eng, ns)
     await _derive_again(eng, ns, restored)
@@ -447,10 +546,9 @@ async def _restore(
     record: MemoryRecord,
     actor: str,
     change: dict[str, object],
-    add: Sequence[str] = (),
 ) -> None:
     tags = [t for t in record.tags if not t.startswith((_HOLD, _WAS))]
-    back = record.model_copy(update={"quarantined": False, "tags": [*tags, *add], **change})
+    back = record.model_copy(update={"quarantined": False, "tags": tags, **change})
     await eng._append_and_project(
         MemoryEvent(
             kind=EventKind.WRITE,

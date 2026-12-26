@@ -601,12 +601,12 @@ FORGET_MATCH_SHARE = 0.6
 #: ADR-106: a memory of the requester holding at least this share of the named words is hidden at
 #: once; below it (and above ``FORGET_MATCH_SHARE``) it is only suggested to the application.
 FORGET_HIDE_SHARE = 0.75
-#: ADR-106: at most this many memories are matched and hidden by one request, newest first
-#: (what was derived from them is hidden too); the others are suggested.
-FORGET_MATCH_LIMIT = 20
 #: ADR-106: on a hidden memory, the request that hides it and the status it had before.
 FORGET_HOLD_TAG_PREFIX = "forget_hold:"
 FORGET_WAS_TAG_PREFIX = "forget_was:"
+#: ADR-106: on a request that points at the first part of its own message ("My salary is 50.
+#: Don't store that.").
+FORGET_OWN_MESSAGE_TAG = "forget_own_message"
 #: ADR-106: on a request the user took back.
 FORGET_CANCELLED_TAG = "forget_cancelled"
 

@@ -17,6 +17,7 @@ from memspine.exceptions import ConflictError, MemspineError
 from memspine.ingest.write import _NEIGHBOUR_BATCH, _message_sender
 from memspine.observability import tap
 from memspine.observability.logging import get_logger
+from memspine.read.pipeline import scope_guard
 from memspine.schemas.durable.evidence import TurnRef
 from memspine.services.vector.base import VectorHit
 from memspine.store.events import EventKind, EventLogMode, MemoryEvent, fingerprint_payload
@@ -29,6 +30,7 @@ from memspine.trust.pipeline import gates
 from memspine.trust.pipeline.quarantine import _taint_archive_delta
 from memspine.trust.pipeline.state import _REPLACED_CONTENTS, _as_options_dict
 from memspine.trust.privacy import pii_rank
+from memspine.trust.visibility import restrict_to_parents
 from memspine.workers.list_cards import fact_statement
 
 _log = get_logger(__name__)
@@ -357,6 +359,8 @@ async def _feedback(
                         role="user", channel="feedback", principal=draft.provenance.principal
                     ),
                 )
+                if scope_guard.audience_inherited(eng):  # it repeats the target's text (ADR-106)
+                    record = restrict_to_parents(record, [target])
                 written.append(await eng._write_locked(storage, ns, record, mem_type, actor))
     if turn is None and kind in ("correction", "rejection"):
         turn = await _read_turn(eng, ns)

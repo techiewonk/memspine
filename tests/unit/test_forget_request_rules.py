@@ -4,7 +4,14 @@ from __future__ import annotations
 
 import pytest
 
-from memspine.core.forget_request import forget_target, is_forget_request, split_request
+from memspine.core.forget_request import (
+    EVERYTHING,
+    asks_about_own_message,
+    forget_target,
+    forget_targets,
+    is_forget_request,
+    split_request,
+)
 
 REQUESTS = [
     ("Forget that I live in Porto.", "I live in Porto", ""),
@@ -33,6 +40,24 @@ REQUESTS = [
     ),
     ("I like tea. Forget my address.", "my address", "I like tea."),
     ("My salary is 50 thousand. Don't store that.", "", "My salary is 50 thousand."),
+    ("I want you to forget that I live in Porto.", "I live in Porto", ""),
+    ("I'd like you to forget my address.", "my address", ""),
+    ("Could you please delete my address?", "my address", ""),
+    ("Delete my address.", "my address", ""),
+    ("You can forget my address.", "my address", ""),
+    ("Hi Sam, forget that I live in Porto.", "I live in Porto", ""),
+    ("Btw forget that I live in Porto.", "I live in Porto", ""),
+    ("Forget where I live.", "where I live", ""),
+    ("Forget everything.", "", ""),
+    ("Forget everything about me.", "", ""),
+    ("Forget everything I told you.", "", ""),
+    ("Forget my address and my phone number.", "my address; my phone number", ""),
+    (
+        "Forget that I live in Porto and that I work at Acme.",
+        "I live in Porto; I work at Acme",
+        "",
+    ),
+    ("Forget that, I moved to Braga.", "", "I moved to Braga."),
     (
         "Forget that I like jazz because I like rock now.",
         "I like jazz",
@@ -62,6 +87,20 @@ NOT_REQUESTS = [
     "Stop using the car.",
     "I deleted the app last week.",
     "Remember the milk!",
+    "Don't remember my PIN. Do you know it?",
+    "Don't remember my locker code, can you tell me?",
+    "Forget about Paris, let's go to Rome instead.",
+    "Forget about dinner, I already ate.",
+    "Forget about work for a minute and tell me a joke.",
+    "Forget everything, let's dance!",
+    "Forget that! What a goal!",
+    "Forget I asked.",
+    "Forget my manners, how are you?",
+    "Stop using my laptop!",
+    "Do not store my bike outside.",
+    "Never save my seat.",
+    "Delete that app from the memory stick.",
+    "Delete my old bike from the photo.",
     "",
 ]
 
@@ -83,3 +122,15 @@ def test_two_requests_in_one_message_are_both_taken_out() -> None:
     request, rest = split_request("Forget my address. I like tea. Forget that I live in Porto.")
     assert "address" in request and "Porto" in request
     assert rest == "I like tea."
+
+
+def test_everything_is_a_target_of_its_own_and_just_said_is_not() -> None:
+    assert forget_targets("Forget everything about me.") == [EVERYTHING]
+    assert forget_targets("Forget everything I told you.") == [EVERYTHING]
+    assert forget_targets("Forget everything I just said.") == [""]
+
+
+def test_a_pointer_means_its_own_message_only_when_something_stands_before_it() -> None:
+    assert asks_about_own_message("My salary is 50 thousand. Don't store that.")
+    assert not asks_about_own_message("Forget that, I moved to Braga.")
+    assert not asks_about_own_message("I like tea. Forget my address.")

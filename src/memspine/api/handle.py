@@ -28,7 +28,7 @@ from memspine.read.tiers import ReadRequestError
 from memspine.schemas.durable import OwnerScope
 from memspine.store.records import MemoryRecord, PiiTier, RecordStatus, chrono_key
 from memspine.store.scope import validate_namespace
-from memspine.trust.visibility import visible_to
+from memspine.trust.visibility import WRITING_FOR, visible_to
 
 if TYPE_CHECKING:
     from memspine.api.engine import Engine
@@ -223,6 +223,10 @@ async def ingest_data(
     return await intake_gateway.ingest_data(eng, path, ns, pii_tier)
 
 
+#: Verbs that store one new record; for a viewer it is theirs (ADR-106).
+_WRITES_ONE = frozenset(
+    {"add_skill", "feedback", "record_plan", "reflect", "subscribe", "watch", "write_ex"}
+)
 _BOUND_KEYS = frozenset({"namespace", "viewer", "purpose"})
 
 
@@ -425,7 +429,11 @@ class Memory:
     async def _scoped(self, verb: str, *args: Any, **kwargs: Any) -> Any:
         """Call engine ``verb`` with this scope's namespace (the handle owns it)."""
         self._check(kwargs)
-        out = await getattr(self._engine, verb)(*args, namespace=self.namespace, **kwargs)
+        token = WRITING_FOR.set(self.viewer if verb in _WRITES_ONE else None)
+        try:
+            out = await getattr(self._engine, verb)(*args, namespace=self.namespace, **kwargs)
+        finally:
+            WRITING_FOR.reset(token)
         # The verbs that take no viewer: a handle bound to a person still shows only their own.
         return out if self.viewer is None else only_visible(verb, self.namespace, out, self.viewer)
 
@@ -434,12 +442,39 @@ class Memory:
         return await self._scoped("write_ex", content, **self._written_for(kwargs))
 
     async def ingest_messages(self, turns: Sequence[Mapping[str, Any]], **kwargs: Any) -> Any:
-        """Write chat turns (``Engine.ingest_messages``)."""
-        return await self._scoped("ingest_messages", turns, **kwargs)
+        """Write chat turns (``Engine.ingest_messages``). A handle bound to a viewer writes only
+        that person's own words, and the assistant's."""
+        return await self._scoped("ingest_messages", self._own_turns(turns), **kwargs)
 
     async def write_episode(self, turns: Sequence[Mapping[str, Any]], **kwargs: Any) -> Any:
         """Write chat turns as one episode (``Engine.write_episode``)."""
-        return await self._scoped("write_episode", turns, **kwargs)
+        return await self._scoped("write_episode", self._own_turns(turns), **kwargs)
+
+    def _own_turns(self, turns: Sequence[Mapping[str, Any]]) -> Sequence[Mapping[str, Any]]:
+        """ADR-106: what a person says can hide or replace their memories, so nobody says it for
+        them. A turn without a sender is the viewer's."""
+        if self.viewer is None or not audience_inherited(self._engine):
+            return turns
+        out: list[Mapping[str, Any]] = []
+        for turn in turns:
+            if isinstance(turn, Mapping) and turn.get("role") == "user":
+                sender = turn.get("sender")
+                who = sender.get("id") if isinstance(sender, Mapping) else None
+                if who is None:
+                    turn = {
+                        **turn,
+                        "sender": {
+                            **(sender if isinstance(sender, Mapping) else {}),
+                            "id": self.viewer,
+                        },
+                    }
+                elif str(who).strip().casefold() != self.viewer.casefold():
+                    raise ValueError(
+                        f"a handle bound to {self.viewer!r} cannot write a message of another "
+                        "sender; use the engine or an admin key for a whole conversation"
+                    )
+            out.append(turn)
+        return out
 
     async def retrieve(self, **kwargs: Any) -> Any:
         """List records of one type (``Engine.retrieve``); the handle's purpose applies."""
@@ -450,6 +485,7 @@ class Memory:
 
     async def feedback(self, record_id: str, signal: Any, **kwargs: Any) -> Any:
         """Utility feedback on one record (``Engine.feedback``)."""
+        await self._may_change(record_id)
         return await self._scoped("feedback", record_id, signal, **kwargs)
 
     async def list_quarantined(self) -> Any:
@@ -458,10 +494,12 @@ class Memory:
 
     async def approve_quarantined(self, record_id: str, **kwargs: Any) -> Any:
         """Release a held record (``Engine.approve_quarantined``)."""
+        await self._may_change(record_id)
         return await self._scoped("approve_quarantined", record_id, **kwargs)
 
     async def reject_quarantined(self, record_id: str, **kwargs: Any) -> Any:
         """Reject a held record (``Engine.reject_quarantined``)."""
+        await self._may_change(record_id)
         return await self._scoped("reject_quarantined", record_id, **kwargs)
 
     async def add_skill(self, content: str, name: str, **kwargs: Any) -> Any:
@@ -470,10 +508,12 @@ class Memory:
 
     async def promote_skill(self, record_id: str, **kwargs: Any) -> Any:
         """Promote a skill (``Engine.promote_skill``)."""
+        await self._may_change(record_id)
         return await self._scoped("promote_skill", record_id, **kwargs)
 
     async def deprecate_skill(self, record_id: str) -> Any:
         """Deprecate a skill (``Engine.deprecate_skill``)."""
+        await self._may_change(record_id)
         return await self._scoped("deprecate_skill", record_id)
 
     async def record_plan(self, task: str, content: str, **kwargs: Any) -> Any:
@@ -486,6 +526,8 @@ class Memory:
 
     async def reflect(self, content: str, source_record_ids: Sequence[str], **kwargs: Any) -> Any:
         """Write a reflection (``Engine.reflect``)."""
+        for source in source_record_ids:
+            await self._may_change(source)
         return await self._scoped("reflect", content, source_record_ids, **kwargs)
 
     async def watch(self, content: str, **kwargs: Any) -> Any:
@@ -498,6 +540,7 @@ class Memory:
 
     async def acknowledge_watch(self, record_id: str) -> Any:
         """Acknowledge a watch (``Engine.acknowledge_watch``)."""
+        await self._may_change(record_id)
         return await self._scoped("acknowledge_watch", record_id)
 
     async def grant(self, to_namespace: str, **kwargs: Any) -> Any:
@@ -533,6 +576,7 @@ class Memory:
 
     async def audit_taint(self, record_id: str) -> Any:
         """Taint report seeded in this scope (``Engine.audit_taint``)."""
+        await self._may_change(record_id)
         return await self._scoped("audit_taint", record_id)
 
     async def get_record(self, record_id: str) -> MemoryRecord | None:

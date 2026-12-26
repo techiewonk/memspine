@@ -415,8 +415,10 @@ async def test_concurrent_parent_forget_never_strands_reply_intent(
         result = await asyncio.gather(child_task, return_exceptions=True)
         await forget_task
         ledger = await gateway.gateway_of(eng)._ledger()
-        if forgotten_before_acceptance:
-            assert isinstance(result[0], Exception)
+        # On a busy machine the forget can still win after the wait above, so the outcome decides.
+        refused = isinstance(result[0], ReplyParentUnavailable)
+        assert refused or not forgotten_before_acceptance
+        if refused:
             rows = await lookup_messages(ledger, "a", ["race-child"])
             assert rows["race-child"]["intent_status"] == "failed"
             assert rows["race-child"]["record_id"] is None

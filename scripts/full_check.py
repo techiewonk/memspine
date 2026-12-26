@@ -87,7 +87,7 @@ def silent_files(output: str, files: list[str]) -> list[str]:
         name
         for name in files
         if not re.search(rf"{re.escape(name)}[: ]", shown)
-        and "mark.perf" not in (ROOT / name).read_text(encoding="utf-8")
+        and "pytest.mark.perf" not in (ROOT / name).read_text(encoding="utf-8")
     ]
 
 
@@ -99,7 +99,7 @@ def untracked_code(root: Path, *, ignored: bool = True) -> list[str]:
         [
             *("git", "ls-files", "--others", "--exclude-standard"),
             *(["--ignored"] if ignored else []),
-            *("--", "*.py", "src/memspine", ":!*.pyc"),
+            *("--", "*.py", "src/memspine", "tests", ":!*.pyc"),
         ],
         cwd=root,
         capture_output=True,

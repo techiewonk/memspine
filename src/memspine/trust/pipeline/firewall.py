@@ -17,7 +17,7 @@ from memspine.observability.logging import get_logger
 from memspine.store.events import EventKind, MemoryEvent, fingerprint_payload
 from memspine.store.records import MemoryRecord, PiiTier, RecordStatus, SourceInfo
 from memspine.store.scope import grant_allows, validate_namespace
-from memspine.store.visibility_policy import audience_key
+from memspine.store.visibility_policy import VISIBILITY_PREFIX, audience_key
 from memspine.trust.pipeline import gates
 from memspine.trust.pipeline.state import (
     _CORROBORATION_ROLES,
@@ -26,7 +26,7 @@ from memspine.trust.pipeline.state import (
     held_for_forgetting,
 )
 from memspine.trust.privacy import inherited_consent, inherited_pii
-from memspine.trust.visibility import restrict_to_parents
+from memspine.trust.visibility import WRITING_FOR, restrict_to_parents
 
 _log = get_logger(__name__)
 
@@ -570,6 +570,26 @@ async def _inherited_audience(
     return {"tags": list(fitted.tags), "axes": fitted.axes.model_dump(mode="json")}
 
 
+async def _belongs_to(
+    eng: Any, event: MemoryEvent, snapshot: dict[str, Any], who: str
+) -> MemoryEvent:
+    """A new record that names nobody, written through ``who``'s handle, belongs to ``who``."""
+    axes = snapshot.get("axes") or {}
+    if (
+        axes.get("participants")
+        or any(str(t).startswith(VISIBILITY_PREFIX) for t in snapshot.get("tags") or [])
+        or await eng._storage.get_record(str(snapshot.get("record_id"))) is not None
+    ):
+        return event
+    payload = {
+        **event.payload,
+        "record": {**snapshot, "axes": {**axes, "participants": [who]}},
+    }
+    return event.model_copy(
+        update={"payload": payload, "fingerprint": fingerprint_payload(payload)}
+    )
+
+
 async def _inherit_governance(
     eng: Any, event: MemoryEvent, *, audience: bool = False
 ) -> MemoryEvent:
@@ -591,6 +611,9 @@ async def _inherit_governance(
     snapshot = event.payload.get("record")
     if not isinstance(snapshot, dict):
         return event
+    if audience and (who := WRITING_FOR.get()) is not None:
+        event = await _belongs_to(eng, event, snapshot, who)
+        snapshot = event.payload["record"]
     source = snapshot.get("source")
     raw_parents = source.get("parents") if isinstance(source, dict) else None
     if not raw_parents or not isinstance(raw_parents, list):

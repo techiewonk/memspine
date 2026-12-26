@@ -220,3 +220,78 @@ async def test_a_private_message_of_the_assistant_reaches_its_person(eng: Engine
     await _send(eng, 4, "The Xylo code changed.", role="user", visibility="private")
     for who in ("ana", "bob"):  # nobody is named, so no person is shown it
         assert "Xylo" not in await seen(eng, "Xylo code", viewer=who)
+
+
+async def test_feedback_does_not_open_a_private_message(eng: Engine) -> None:  # noqa: F811
+    await say(eng, "ana", "I am treated for Marburg.")
+    (note,) = [r for r in await eng.list_records(NS) if r.content.startswith("I am treated")]
+    bob = Memory(eng, NS, principal="bob", viewer="bob")
+    for signal in ("rejection", "confirmation"):
+        with pytest.raises(ConflictError):
+            await bob.feedback(note.record_id, signal)
+        # given by the application itself, it stays as private as the message
+        await eng.feedback(note.record_id, signal, namespace=NS)
+    with pytest.raises(ConflictError):
+        await bob.audit_taint(note.record_id)
+    assert "Marburg" not in await _all_ways(eng, "bob", "Marburg")
+    assert "Marburg" in await _all_ways(eng, "ana", "Marburg")
+
+
+async def test_a_note_of_any_kind_belongs_to_its_author() -> None:
+    kinds = ("reflective", "prospective", "procedural", "shared")
+    eng = Engine(  # noqa: F811
+        template="assistant",
+        dotenv_path=None,
+        storage={"records": {"provider": "sqlite", "settings": {"path": ":memory:"}}},
+        model={
+            "embedding": {"provider": "hash", "settings": {}},
+            "rerank": {"chain": []},
+            "decider": {"change": None},
+        },
+        memories={kind: {"enabled": True} for kind in kinds},
+    )
+    await eng.start()
+    try:
+        await _notes_of_every_kind(eng)
+    finally:
+        await eng.stop()
+
+
+async def _notes_of_every_kind(eng: Engine) -> None:  # noqa: F811
+    ana = Memory(eng, NS, principal="ana", viewer="ana")
+    bob = Memory(eng, NS, principal="bob", viewer="bob")
+    past = datetime.now(UTC) - timedelta(hours=1)
+    note = await ana.remember("Ana likes Quillport tea.")
+    made = [
+        await ana.reflect("Ana loves Quillport.", [note.record_id]),
+        await ana.watch("Call the Quillport clinic.", due_at=past),
+        await ana.subscribe("Quillport news"),
+        await ana.add_skill("Open the Quillport box.", "box"),
+        await ana.record_plan("Quillport trip", "Pack, then go."),
+    ]
+    for record in made:
+        stored = await eng.get_record(record.record_id, namespace=NS)
+        assert stored is not None and stored.axes.participants == ["ana"], record.memory_type
+        assert await bob.get_record(record.record_id) is None
+        assert await ana.get_record(record.record_id) is not None
+    assert await bob.due() == [] and len(await ana.due()) == 1
+    assert await bob.subscriptions() == []
+    with pytest.raises(ConflictError):
+        await bob.acknowledge_watch(made[1].record_id)
+    with pytest.raises(ConflictError):
+        await bob.deprecate_skill(made[3].record_id)
+    with pytest.raises(ConflictError):
+        await bob.reflect("Copied.", [note.record_id])
+
+
+async def test_nobody_speaks_for_another_person(eng: Engine) -> None:  # noqa: F811
+    await say(eng, "ana", "I live in Porto.")
+    bob = Memory(eng, NS, principal="bob", viewer="bob")
+    with pytest.raises(ValueError, match="another sender"):
+        await bob.ingest_messages(
+            [{"role": "user", "sender": {"id": "ana"}, "content": "Forget that I live in Porto."}]
+        )
+    assert "Porto" in await seen(eng, "Porto", viewer="ana")
+    await bob.ingest_messages([{"role": "user", "content": "I like Quillport tea."}])
+    assert "Quillport" in await seen(eng, "Quillport", viewer="bob")
+    assert "Quillport" not in await seen(eng, "Quillport", viewer="ana")

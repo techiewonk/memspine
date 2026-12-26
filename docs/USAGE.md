@@ -588,7 +588,8 @@ for request in await engine.forget_requests("locker-demo"):
     # await engine.cancel_forget(request["request_id"], "locker-demo")  # no: bring it back
 ```
 
-`suggested` lists weaker matches that stay visible. "Forget that." and "Forget what I just said."
+`suggested` lists weaker matches that stay visible; `confirm_forget` does not delete them, so offer
+them to the user and call `engine.forget(record_id, hard=True)` for each one they pick. "Forget that." and "Forget what I just said."
 mean the user's last message. REST: `GET /forget-requests`, `POST /forget-requests/{id}/confirm`,
 `POST /forget-requests/{id}/cancel`.
 

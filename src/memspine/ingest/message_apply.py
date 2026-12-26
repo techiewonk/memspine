@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 from memspine.config import constants
 from memspine.core.correction import detect_correction
-from memspine.core.forget_request import split_request
+from memspine.core.forget_request import asks_about_own_message, split_request
 from memspine.core.reference_edges import REF_PREFIX, antecedent_kind
 from memspine.ingest import forget_requests, role_wiring
 from memspine.ingest.index_view import PENDING_INDEX_PREFIX
@@ -294,6 +294,8 @@ async def apply_turns(
             if asked and not only_asked:
                 own = tuple(f"{p}:" for p in ("message_id", "session_id", "conversation_id"))
                 keep = [t for t in turn_tags if t.startswith((*own, "sender_", "spk:"))]
+                if asks_about_own_message(_turn_content(turn)):
+                    keep.append(constants.FORGET_OWN_MESSAGE_TAG)
                 request = await write(asked, tags=_request_tags(keep))
         finally:
             if pending_token is not None:

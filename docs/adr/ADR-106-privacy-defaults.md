@@ -18,6 +18,11 @@ Phase 19 named below. No model decides any of this: every step is a rule.
      `owner_shared` (everyone in the space).
    - A read with `viewer` returns what that person may see. A read without `viewer` is the app's own
      read and sees everything; `isolation.viewer_required: true` refuses it.
+   - A handle or API key bound to a person writes only that person's own messages (and the
+     assistant's), because what somebody says can hide or replace their memories. An admin key, or the
+     engine itself, imports whole conversations. Any other new record written through such a handle (a
+     skill, a plan, a watch, feedback) belongs to that person.
+   - Whoever knows the id of a conversation can join it. Use ids that cannot be guessed.
    - Everything made from a message has at most the audience of the message. This is enforced where
      every event is stored, so it also covers the background stages. A summary never mixes messages
      with different audiences, and two people's identical private notes stay two records.
@@ -40,6 +45,13 @@ Phase 19 named below. No model decides any of this: every step is a rule.
    - `Engine.forget_requests`, `confirm_forget` and `cancel_forget`, also on the handle and REST. Not
      as MCP tools: there a model makes the call, and a model never decides a permanent deletion.
    - "Forget that I live in Porto, I moved to Lisbon" is stored as two records, so Lisbon is learned.
+     "Forget that, I moved to Braga" means the message before, "My salary is 50. Don't store that."
+     means its own first part.
+   - Only a clear match is hidden: the same fact, the same words, or the named thing as the person's
+     own ("my car" is not "my car key" or "I care"). A statement with "not" is not a match for one
+     without. Weaker matches are suggested, and a confirmation does not delete them.
+   - "Forget everything" hides all of that person's memories in the space, and nobody else's.
+   - A request that was taken back stays out of reads, because it repeats the memory's words.
 3. **Erasing a person (19-03).** Their own messages and every fact about them are deleted. What others
    said stays, with the name replaced by `[removed person]`, and no fact is made from it again.
 4. **Secrets (19-04).** Passwords, keys, card numbers and codes are masked before anything is saved.

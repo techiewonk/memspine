@@ -90,6 +90,15 @@ another, and an outsider could share it. No test covered these ways out. Fixed a
 audience at the event door, viewer on every handle method, one summary per audience, no merge across
 audiences. Tests: `tests/scenarios/test_scenario_audience.py`, one per finding.
 
+### Second re-check (2026-12-26, at e3495dc0)
+
+The leaks above are closed. New and fixed: feedback republished a private text (N1), one person's key
+could speak for another (N2), skills, plans, watches and reflections had no owner (N3); "Forget that,
+I moved to Braga" hid the new statement (F1), one-word targets hid unrelated memories (F2), harmless
+sentences counted as requests (F3), clear requests were missed (F4, F5) or swallowed by the firewall
+(F6). Kept and documented: joining a conversation by its id (N4), an answer that mentions a private
+message later (N5), suggestions survive a confirmation (F7).
+
 ## Order, checks and commits
 
 One commit per step, in this order: 19-01, 19-05 (owner on every record; the others need it), 19-02,

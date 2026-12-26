@@ -34,6 +34,7 @@ from memspine.scope import (
     system_scope,
 )
 from memspine.store.visibility_policy import VISIBILITY_PREFIX
+from memspine.trust.pipeline.state import held_for_forgetting
 from memspine.trust.visibility import participants_of, visible_to
 
 __all__ = [
@@ -147,7 +148,8 @@ def only_visible(verb: str, namespace: str, result: Any, viewer: str) -> Any:
                 reason="not_visible",
             )
         return kept
-    if hasattr(result, "tags") and not visible_to(result, viewer):
+    # A memory hidden by a "forget that" request is not opened by its id either.
+    if hasattr(result, "tags") and (held_for_forgetting(result) or not visible_to(result, viewer)):
         tap.event("scope.filtered", verb=verb, namespace=namespace, dropped=1, reason="not_visible")
         return None
     return result

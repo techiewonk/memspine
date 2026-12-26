@@ -528,6 +528,6 @@ async def test_forget_requests_are_listed_confirmed_and_cancelled() -> None:
                 assert (await http.post(url, headers=ns(f"u{i}"))).status_code == 200
                 assert (await http.get("/forget-requests", headers=ns(f"u{i}"))).json() == []
                 left = [r.content for r in await eng.list_records(f"u{i}")]
-                assert left == (texts if answer == "cancel" else [])
+                assert left == (texts[:1] if answer == "cancel" else [])
     finally:
         await eng.stop()

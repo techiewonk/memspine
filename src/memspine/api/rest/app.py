@@ -386,6 +386,10 @@ def build_app(
         turns = [turn.model_dump(exclude_none=True) for turn in body.messages]
         actor = _actor(request, body.actor)
         mem = scope(request, ns)
+        caller = _principal(request)
+        if caller is not None and caller.admin:
+            # the application's own key imports whole conversations, whoever speaks in them
+            mem = Memory(engine, ns)
         if body.as_episode:
             if body.session_id is not None or body.conversation_id is not None:
                 raise HTTPException(

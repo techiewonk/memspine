@@ -8,6 +8,7 @@ Derived records inherit parent participants and the strictest visibility policy.
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
+from contextvars import ContextVar
 
 from memspine.store.records import MemoryRecord
 from memspine.store.visibility_policy import (
@@ -49,6 +50,11 @@ def visible_to(record: MemoryRecord, viewer: str) -> bool:
     if audience[0] == "default" and len(audience) == 1:
         return True
     return _norm(viewer) in audience[1:]
+
+
+#: ADR-106: the person a handle is bound to while it writes. A new record that names nobody is
+#: theirs, whatever its kind (a skill, a plan, a watch).
+WRITING_FOR: ContextVar[str | None] = ContextVar("memspine_writing_for", default=None)
 
 
 def restrict_to_parents(record: MemoryRecord, parents: Sequence[MemoryRecord]) -> MemoryRecord:
