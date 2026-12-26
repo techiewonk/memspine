@@ -77,29 +77,28 @@ async def prepare_window_correction_compensation(
                 matches.append(str(snapshot["record_id"]))
         assert batch[-1].seq is not None
         after = batch[-1].seq
-    if len(matches) != 1:
-        return
-    if (successor_id, matches[0], source_id) in existing_intents:
-        return
-    prior = await storage.get_record(matches[0])
-    if (
-        prior is None
-        or prior.namespace != ns
-        or prior.status is not RecordStatus.ARCHIVED
-        or prior.evolve_to != successor_id
-        or not visible_id(eng, prior.record_id)
-    ):
-        return
-    await _marker(
-        eng,
-        ns,
-        {
-            "marker": "window_correction_compensation",
-            "successor_id": successor_id,
-            "prior_id": prior.record_id,
-            "source_id": source_id,
-        },
-    )
+    for prior_id in dict.fromkeys(matches):  # one statement may have closed several claims
+        if matches.count(prior_id) != 1 or (successor_id, prior_id, source_id) in existing_intents:
+            continue
+        prior = await storage.get_record(prior_id)
+        if (
+            prior is None
+            or prior.namespace != ns
+            or prior.status is not RecordStatus.ARCHIVED
+            or prior.evolve_to != successor_id
+            or not visible_id(eng, prior.record_id)
+        ):
+            continue
+        await _marker(
+            eng,
+            ns,
+            {
+                "marker": "window_correction_compensation",
+                "successor_id": successor_id,
+                "prior_id": prior.record_id,
+                "source_id": source_id,
+            },
+        )
 
 
 async def _restore_window_compensation(
@@ -150,9 +149,10 @@ async def _restore_erased_correction(
     *,
     compensation: tuple[str, str] | None = None,
 ) -> bool:
-    """Restore a claim only when an erased rules correction is its sole closure.
+    """Restore each claim whose sole closure is an erased rules correction.
 
-    The existing canonical WRITE event records both the exact target and successor. Requiring
+    One message may have closed several claims (two facts, or one fact in two audiences); each
+    is proven and restored on its own. The existing canonical WRITE event records both the exact target and successor. Requiring
     that proof and the pre-closure snapshot avoids guessing from graph lineage or a dangling
     ``evolve_to`` alone. Ambiguous, chained, changed or unsupported claims stay closed.
     """
@@ -168,7 +168,6 @@ async def _restore_erased_correction(
         )
     ):
         return False
-    correction_owner = witness.sender_id
     events: list[MemoryEvent] = []
     after = 0
     while True:
@@ -209,21 +208,40 @@ async def _restore_erased_correction(
             and witness.record_id in _record_evidence_sources(successor_record)
         ):
             matches.append(entry)
-    if len(matches) != 1:
-        return False
-    close_event, prior_id, successor_id = matches[0]
+    restored = False
+    for match in matches:
+        if sum(prior_id == match[1] for _, prior_id, _ in matches) == 1:
+            restored |= await _restore_closed(
+                eng, storage, ns, witness, events, closures, match, compensation is not None
+            )
+    return restored
+
+
+async def _restore_closed(
+    eng: Any,
+    storage: Any,
+    ns: str,
+    witness: _CorrectionWitness,
+    events: list[MemoryEvent],
+    closures: list[tuple[MemoryEvent, str, str]],
+    match: tuple[MemoryEvent, str, str],
+    compensating: bool,
+) -> bool:
+    """Restore the one claim ``match`` closed, when every proof for it still holds."""
+    correction_owner = witness.sender_id
+    close_event, prior_id, successor_id = match
     close_seq = close_event.seq
     if close_seq is None:
         return False
-    lost_id = successor_id if compensation is not None else witness.record_id
+    lost_id = successor_id if compensating else witness.record_id
     correction_lost = lost_id in (state(eng).erased | state(eng).hidden)
     if not correction_lost:
         return False
     successor = await storage.get_record(successor_id)
     if (
-        (successor is None and compensation is None)
+        (successor is None and not compensating)
         or (successor is not None and successor.namespace != ns)
-        or (successor is not None and not successor.source.parents and compensation is None)
+        or (successor is not None and not successor.source.parents and not compensating)
         or visible_id(eng, successor_id)
     ):
         # The corrected claim still has independent surviving support; keep it as the

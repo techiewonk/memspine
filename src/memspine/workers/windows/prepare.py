@@ -524,6 +524,7 @@ class PreparePart(WindowState):
                         result = result.model_copy(update={"facts": (*result.facts, bound)})
                         cited.append(parent)
                 result = await self._resolve_moves(ns, records, result, facts)
+                result = await self._resolve_endings(ns, record, scope, result, facts, targets)
                 result = await self._resolve_changes(ns, record, scope, result, facts, targets)
                 compiled = compile_grounded_facts(result, [*records, *cited], scope)
                 for index, target in compiled.targets.items():

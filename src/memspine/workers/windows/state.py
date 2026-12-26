@@ -409,6 +409,16 @@ class WindowState:
             self, ns: str, records: Sequence[MemoryRecord], result: Any, window: Sequence[Any]
         ) -> Any: ...
 
+        async def _resolve_endings(
+            self,
+            ns: str,
+            record: MemoryRecord,
+            scope: OwnerScope,
+            result: Any,
+            window: Sequence[Any],
+            targets: Mapping[str, Any],
+        ) -> Any: ...
+
         async def _resolve_changes(
             self,
             ns: str,

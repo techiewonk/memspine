@@ -106,6 +106,7 @@ class DepositPart(WindowState):
                 if prior is not None:
                     door = {"end": "ends", "history": "ended_by", "contest": "contests"}
                     change = {door.get(target.action, "supersedes"): prior}
+            also = [deposited.get(key, key) for key in target.also] if target is not None else []
             stored_envelope = envelope
             if target is not None and target.action in ("end", "history", "contest"):
                 # ADR-101: every choice is kept with the option taken and who chose it
@@ -170,6 +171,7 @@ class DepositPart(WindowState):
                 require_live=source_ids,
                 trust_cap=envelope.assessment.source_trust,
                 envelope=stored_envelope.model_dump(mode="json"),
+                also_ends=also,
                 **change,
             )
             if stored is None:

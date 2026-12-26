@@ -522,3 +522,39 @@ async def test_an_older_word_of_ones_own_never_stays(eng: Engine) -> None:  # no
     await ana.remember("Three.", **key)
     mine = await seen(eng, "one two three", viewer="ana")
     assert "Three." in mine and "Two." not in mine
+
+
+@pytest.mark.parametrize(
+    ("first", "ending"),
+    [
+        ("I live in Porto.", "I no longer live in Porto."),
+        ("I work at Northwind.", "I quit my job."),
+        ("I like chess.", "I no longer like chess."),
+    ],
+)
+async def test_an_ending_closes_the_fact_for_every_audience(
+    eng: Engine,  # noqa: F811
+    first: str,
+    ending: str,
+) -> None:
+    await say(eng, "ana", first)
+    await together(eng, ("bob", "Hello all."), ("ana", first), ("ana", ending))
+    facts = [r for r in await eng.list_records(NS) if r.memory_type == "semantic"]
+    assert (
+        len([r for r in facts if r.content.startswith("ana") and "no longer" not in r.content]) == 2
+    )
+    left = [r.content for r in facts if r.status.value == "activated"]
+    assert [c for c in left if c.startswith("ana") and "no longer" not in c] == []
+    assert any("no longer" in c for c in left)
+    await eng.rebuild()
+    for viewer in ("ana", "bob"):
+        hits = (await seen(eng, first, viewer=viewer)).splitlines()
+        assert not [h for h in hits if h.startswith("ana ") and "no longer" not in h]
+    [message] = [r for r in await eng.list_records(NS) if r.content == ending]
+    before = {r.record_id: r.tags for r in facts if "no longer" not in r.content}
+    await eng.forget(message.record_id, NS, hard=True)
+    await eng.rebuild()
+    after = [r for r in await eng.list_records(NS) if r.record_id in before]
+    mine = [r for r in after if r.content.startswith("ana")]
+    assert [r.status.value for r in mine] == ["activated"] * 2
+    assert all(set(r.tags) == set(before[r.record_id]) for r in mine)  # each for its own people

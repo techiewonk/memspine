@@ -72,6 +72,7 @@ def _r(attribute: str, kind: str, pattern: str) -> Rule:
 RULES: tuple[Rule, ...] = (
     _r("home", "state", rf"{_I} (?:just |recently |finally )?(?:moved|relocated) to {_V}"),
     _r("home", "state", rf"\bI (?:now |currently )?live in {_V}"),
+    _r("home", "state", rf"\bI also live in {_NAME}"),
     # "since" makes it current; without it the sentence may tell of a past stay
     _r("home", "state", rf"\bI(?:'ve| have) (?:lived|been living) in {_SINCE_V}"),
     _r("origin", "state", rf"{_IM} (?:originally )?from {_V}"),
@@ -79,6 +80,7 @@ RULES: tuple[Rule, ...] = (
     _r("job", "state", rf"\bI(?:'ve)? work(?:ed)? as (?:a|an) {_V}"),
     _r("job", "state", rf"\bmy job (?:is|as) (?:a |an )?{_V}"),
     _r("employer", "state", rf"\bI work (?:at|for) {_V}"),
+    _r("employer", "state", rf"\bI (?:now|currently|also) work (?:at|for) {_NAME}"),
     _r("employer", "state", rf"\bI(?:'ve| have) (?:worked|been working) (?:at|for) {_SINCE_V}"),
     _r(
         "relationship_status",

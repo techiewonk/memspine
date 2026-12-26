@@ -7,7 +7,7 @@ Order of work (the owner asked to go one by one; each step is tested before the 
 
 | Step | Plan | What | Files |
 |---|---|---|---|
-| 1 | 20-04 | Endings without a new value | `derive/information/extract/discourse_rules.py`, `workers/windows/resolve.py`, `tests/scenarios/test_scenario_endings.py` |
+| 1 | 20-04 | Endings without a new value | `derive/information/extract/endings.py`, `workers/windows/resolve.py`, `tests/scenarios/test_scenario_endings.py` |
 | 2 | 20-03 | A change rule per kind of fact in the vocabulary (one at a time, several, never changes), read by one resolver | `semantics/catalog.json`, `semantics/registry.py`, `trust/claim_disputes.py`, `derive/knowledge/claim_change.py`, `workers/windows/resolve.py` |
 | 3 | 20-04 | Corrections: "Actually ...", "Correction: ..." | `derive/information/extract/discourse_rules.py`, `core/correction.py`, `workers/windows/resolve.py` |
 | 4 | 20-05 | Edited and late messages; two people who disagree | `ingest/`, `workers/windows/deposit.py`, `trust/claim_disputes.py` |
@@ -25,3 +25,6 @@ Order of work (the owner asked to go one by one; each step is tested before the 
 - A private move does not close a home known to a wider group.
 - Deleting a joint correction that names an erased person reopens the outdated original
   (review of 19-05, low to medium).
+- Endings not read yet: one inside a longer message about other things, "I quit Northwind" (may be a product), "I retired", lowercase place names,
+  a job named and quit in one message, and a quit that arrives before the job. The local model
+  (step 5) is meant for these.

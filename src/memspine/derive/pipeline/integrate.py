@@ -378,6 +378,7 @@ async def _deposit_mined_fact(
     envelope: dict[str, Any] | None = None,
     supersedes: str | None = None,
     ends: str | None = None,
+    also_ends: Sequence[str] = (),
     ended_by: str | None = None,
     contests: str | None = None,
 ) -> MemoryRecord | None:
@@ -513,7 +514,8 @@ async def _deposit_mined_fact(
             roles=evidence_roles or None,
         )
         if ends is not None and not written.quarantined:
-            await _close_superseded(eng, storage, ns, ends, written, closed_at=closed_at)
+            for prior in (ends, *also_ends):  # one copy of a fact per audience
+                await _close_superseded(eng, storage, ns, prior, written, closed_at=closed_at)
             await settle_disputes(eng, storage, ns)
         if ended_by is not None and written.record_id == record.record_id:
             newer = await storage.get_record(ended_by)

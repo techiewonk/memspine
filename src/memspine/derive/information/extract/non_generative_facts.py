@@ -92,6 +92,7 @@ UnresolvedReason = Literal[
     "cancellation_target_ambiguous",
     "ambiguous_antecedent",
     "ambiguous_move",
+    "ambiguous_ending",
     "ambiguous_visit_object",
     "visit_object_not_place",
     "ambiguous_measurement",
@@ -99,7 +100,7 @@ UnresolvedReason = Literal[
     "missing_unit",
     "missing_currency",
 ]
-_OBJECT_TYPES: Mapping[str, tuple[ValueKind, EntityType | None]] = {
+OBJECT_TYPES: Mapping[str, tuple[ValueKind, EntityType | None]] = {
     "resides_in": ("entity", "place"),
     "employed_by": ("entity", "organisation"),
     "likes": ("text", None),
@@ -129,6 +130,8 @@ class ClaimTarget(_Candidate):
     window_write_id: str | None = Field(default=None, min_length=1)
     #: who decided a change (ADR-101): ``rules``, ``default`` (nobody was sure) or a model id
     decided_by: str = "rules"
+    #: more copies of the same prior fact that end with it, one per audience (RM-169)
+    also: tuple[str, ...] = ()
     confidence: float | None = None
 
     @model_validator(mode="after")
@@ -523,7 +526,11 @@ def compile_grounded_facts(
         compiled = compiler.compile(
             [
                 {
-                    "text": f"{candidate.subject} {candidate.predicate} {candidate.object}",
+                    "text": (
+                        f"{candidate.subject} no longer {candidate.predicate} {candidate.object}"
+                        if candidate.polarity == "negative"
+                        else f"{candidate.subject} {candidate.predicate} {candidate.object}"
+                    ),
                     # an append-only contextual property (a measurement) never supersedes
                     "kind": (
                         "state"
@@ -709,7 +716,7 @@ def mine_grounded_facts(record: MemoryRecord, scope: OwnerScope) -> FactStageRes
     (RM-22). The miner is invoked directly and has no LLM/provider seam, making the
     zero-generative-call guarantee structural rather than an accounting convention.
     """
-    from memspine.derive.information.extract import discourse_rules
+    from memspine.derive.information.extract import discourse_rules, endings
     from memspine.derive.information.extract.stated_dates import (
         DATED_ATTRIBUTES,
         split_stated_date,
@@ -800,8 +807,8 @@ def mine_grounded_facts(record: MemoryRecord, scope: OwnerScope) -> FactStageRes
                 predicate=predicate,
                 object=value,
                 event_start=discourse_rules.event_ref(phrase, record),
-                object_kind=_OBJECT_TYPES[predicate][0],
-                object_entity_type=_OBJECT_TYPES[predicate][1],
+                object_kind=OBJECT_TYPES[predicate][0],
+                object_entity_type=OBJECT_TYPES[predicate][1],
                 modality="planned" if mined.attribute == "plans" else "asserted",
                 assertion_owner=owner,
                 evidence=Evidence(
@@ -820,6 +827,16 @@ def mine_grounded_facts(record: MemoryRecord, scope: OwnerScope) -> FactStageRes
     # RM-22 / RM-54 (ADR-088 amendment 2026-11-02): moves, visits, pronoun coreference and
     # typed measurements; an explicit cancellation is a pending change of a prior claim.
     ruled = discourse_rules.message_rules(record, scope, owner)
+    ruled.facts.extend(endings.endings(record, scope, owner))
+    facts = [
+        f
+        for f in facts  # "I no longer like chess" ends a like; it is not a dislike
+        if not (
+            f.predicate == "dislikes"
+            and f.evidence.span is not None
+            and endings.NOT_ANY_MORE.search(f.evidence.span.quote or "")
+        )
+    ]
     held = {(f.subject, f.predicate, f.object.casefold()) for f in facts}
     for fact in ruled.facts:
         if (fact.subject, fact.predicate, fact.object.casefold()) not in held:

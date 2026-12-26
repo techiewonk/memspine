@@ -354,6 +354,7 @@ class BackgroundPart(EngineState):
         envelope: dict[str, Any] | None = None,
         supersedes: str | None = None,
         ends: str | None = None,
+        also_ends: Sequence[str] = (),
         ended_by: str | None = None,
         contests: str | None = None,
     ) -> MemoryRecord | None:
@@ -378,6 +379,7 @@ class BackgroundPart(EngineState):
             envelope=envelope,
             supersedes=supersedes,
             ends=ends,
+            also_ends=also_ends,
             ended_by=ended_by,
             contests=contests,
         )

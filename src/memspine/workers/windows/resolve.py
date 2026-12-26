@@ -11,6 +11,7 @@ from memspine.derive.information.check import role_filter
 from memspine.observability import tap
 from memspine.schemas.durable.common import OwnerScope
 from memspine.schemas.durable.semantic import SemanticEnvelope
+from memspine.schemas.durable.temporal import TemporalRef
 from memspine.store.records import MemoryRecord, RecordStatus
 from memspine.workers.windows.sources import _evidence_sources
 from memspine.workers.windows.state import WindowState
@@ -97,6 +98,132 @@ class ResolvePart(WindowState):
             update={"facts": tuple(facts), "unresolved": (*result.unresolved, *unresolved)}
         )
 
+    async def _resolve_endings(
+        self,
+        ns: str,
+        record: MemoryRecord,
+        scope: OwnerScope,
+        result: Any,
+        window: Sequence[SemanticEnvelope],
+        targets: Mapping[str, Any],
+    ) -> Any:
+        """RM-169: let "I no longer X" end the known fact it names, and "I quit my job" the one
+        known job. No value takes its place and no opposite fact is written. A fact that was said
+        before its own ending but arrives later is history, and a fact stated again after its
+        ending ends the ending."""
+        from memspine.derive.information.extract import endings
+        from memspine.derive.information.extract.non_generative_facts import (
+            OBJECT_TYPES,
+            ClaimTarget,
+            assertion_owner,
+        )
+        from memspine.derive.knowledge import claim_change as change
+
+        owner = assertion_owner(record)
+        facts = list(result.facts)
+        quitting = result.extraction_assessment == "no_supported_rule" or bool(facts)
+        if (
+            self._list_claims is None
+            or owner is None
+            or not (quitting or any(f.predicate in OBJECT_TYPES for f in facts))
+        ):
+            return result
+        closed = {t.record_id or t.window_write_id for t in targets.values() if t.action == "end"}
+        closed |= {key for t in targets.values() for key in t.also}
+        closed |= {write_id for write_id, t in targets.items() if t.action == "history"}
+        known: list[tuple[dict[str, str], SemanticEnvelope]] = []
+        for claim in await self._list_claims(ns):
+            try:
+                env = SemanticEnvelope.model_validate(claim.fingerprint.envelope)
+            except ValueError:
+                continue
+            known.append(({"record_id": claim.record_id}, env))
+        known += [({"window_write_id": env.write_id}, env) for env in window]
+        known = [
+            (ref, env)
+            for ref, env in known
+            if next(iter(ref.values())) not in closed
+            and env.registry is not None
+            and env.registry.predicate in OBJECT_TYPES
+            and env.status == "active"
+            and env.assessment.modality in ("asserted", "negated", "planned")
+            and env.provenance.principal == owner
+            and env.subject is not None
+            and env.subject.surface.casefold() == owner.casefold()
+            and env.object is not None
+        ]
+
+        sources: dict[str, MemoryRecord | None] = {record.record_id: record}
+        for _, env in known:
+            for item in env.evidence:
+                if item.turn is not None and item.turn.source_id not in sources:
+                    sources[item.turn.source_id] = await self._get(item.turn.source_id)
+
+        def said(source_id: str) -> datetime | None:
+            source = sources.get(source_id)
+            return (source.source_at or source.valid_from) if source is not None else None
+
+        now = record.source_at or record.valid_from
+        stated = [(ref, env, change.stated_of(env, said)) for ref, env in known]
+
+        def later(fact: change.Stated, event: TemporalRef | None) -> bool:
+            """``fact`` holds from after the ending: "I was laid off in 2015" is an old job."""
+            ended = change.Stated("", "", now, event).latest_start
+            return fact.said_at > now or fact.known_from > ended
+
+        unresolved = list(result.unresolved)
+        if not any(f.predicate == "employed_by" and f.polarity == "negative" for f in facts):
+            for span, when in endings.job_endings(record)[:1]:
+                jobs = {
+                    fact.value.casefold(): fact.value
+                    for _, env, fact in stated
+                    if fact is not None
+                    and env.registry is not None
+                    and env.registry.predicate == "employed_by"
+                    and env.assessment.modality == "asserted"
+                    and not later(fact, when)
+                }
+                if len(jobs) == 1:
+                    [job] = jobs.values()
+                    facts.append(
+                        endings.ended_fact(record, scope, owner, span, "employed_by", job, when)
+                    )
+                elif jobs:
+                    unresolved.append(endings.ambiguous_ending(record, span))
+        for index, fact in enumerate(facts):
+            if fact.predicate not in OBJECT_TYPES or fact.target is not None:
+                continue
+            ending = fact.polarity == "negative"
+            past: list[str] = []
+            newer: list[tuple[datetime, str]] = []
+            stored: dict[str, str] = {}
+            for ref, env, other in stated:
+                if (
+                    other is None
+                    or env.registry is None
+                    or env.registry.predicate != fact.predicate
+                    or other.value.casefold() != fact.object.casefold()
+                    or (env.assessment.modality == "negated") is ending
+                ):
+                    continue
+                [(kind, key)] = ref.items()
+                stored[key] = kind
+                if later(other, fact.event_start) if ending else other.said_at > now:
+                    newer.append((other.said_at, key))
+                else:
+                    past.append(key)
+            if not stored:
+                continue
+            action = "history" if newer else "end"
+            first = max(newer)[1] if newer else past[0]
+            target = ClaimTarget.model_validate(
+                {"action": action, stored[first]: first, "also": () if newer else tuple(past[1:])}
+            )
+            facts[index] = fact.model_copy(update={"target": target})
+            self._counts["claim_endings"] += 1
+            tap.event("write.claim_ending", action=action, predicate=fact.predicate, ns=ns)
+        return result.model_copy(update={"facts": tuple(facts), "unresolved": tuple(unresolved)})
+
     async def _resolve_changes(
         self,
         ns: str,
@@ -126,7 +253,11 @@ class ResolvePart(WindowState):
             return result
         owner = assertion_owner(record)
         closed = {t.record_id or t.window_write_id for t in targets.values() if t.action == "end"}
+        closed |= {key for t in targets.values() for key in t.also}
         closed |= {write_id for write_id, t in targets.items() if t.action == "history"}
+        for t in (f.target for f in facts if f.polarity == "negative" and f.target is not None):
+            if t.action == "end":  # by this very message: "I no longer live in X. I live in Y."
+                closed |= {t.record_id or t.window_write_id, *t.also}
 
         def current(env: SemanticEnvelope) -> bool:
             return (
@@ -228,7 +359,9 @@ class ResolvePart(WindowState):
             if outcome == "both":
                 continue
             action: Any = {"replaces": "end", "history": "history", "unclear": "contest"}[outcome]
-            target = ClaimTarget(action=action, decided_by=by, confidence=confidence, **ref)
+            target = ClaimTarget.model_validate(
+                {"action": action, "decided_by": by, "confidence": confidence, **ref}
+            )
             if action == "end" and again and fact.predicate == "resides_in":
                 # the known home keeps its own record, so the move itself ends the old one
                 facts.append(move_event(fact).model_copy(update={"target": target}))

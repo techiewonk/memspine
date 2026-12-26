@@ -1,0 +1,213 @@
+"""RM-169, ADR-107: a fact ends without a new value. It stays in history with its end date and no
+opposite fact is written. Invented names and wordings; none comes from a benchmark."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from scenario_harness import (
+    assert_replay,
+    boot,
+    by_predicate,
+    claims,
+    msg,
+    send,
+    settle,
+    unresolved,
+)
+
+from memspine import Engine
+
+
+async def _say(eng: Engine, *texts: str) -> list[object]:
+    out: list[object] = []
+    for n, text in enumerate(texts):
+        out += await send(eng, [msg(f"e-{n}", "Ravi", text, f"2026-0{n + 1}-01T09:00Z")])
+    await settle(eng)
+    return out
+
+
+async def _state(eng: Engine, predicate: str) -> dict[str, str]:
+    """text -> active | superseded"""
+    found = by_predicate(await claims(eng, superseded=True), predicate)
+    out: dict[str, str] = {}
+    for claim in found:
+        stored = await eng._require_started().get_record(claim.record_id)
+        assert stored is not None
+        out[stored.content] = claim.status
+    return out
+
+
+KNOWN = {
+    "resides_in": ("I live in Porto.", "Porto"),
+    "employed_by": ("I work at Northwind.", "Northwind"),
+    "likes": ("I like chess.", "chess"),
+    "dislikes": ("I hate jazz.", "jazz"),
+}
+
+
+@pytest.mark.parametrize(
+    ("predicate", "text"),
+    [
+        ("resides_in", "I no longer live in Porto."),
+        ("resides_in", "I don't live in Porto anymore."),
+        ("employed_by", "I quit my job."),
+        ("employed_by", "I just left my job at Northwind."),
+        ("employed_by", "I got laid off last week."),
+        ("employed_by", "I stopped working at Northwind."),
+        ("employed_by", "I resigned from Northwind."),
+        ("likes", "I no longer like chess."),
+        ("likes", "I don't like chess anymore."),
+        ("likes", "I stopped enjoying chess."),
+        ("dislikes", "I no longer hate jazz."),
+    ],
+)
+async def test_an_ending_closes_the_fact_and_adds_no_opposite(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, predicate: str, text: str
+) -> None:
+    first, value = KNOWN[predicate]
+    eng = await boot(monkeypatch, tmp_path / "end.db")
+    try:
+        _, ending = await _say(eng, first, text)
+        old, new = f"Ravi {predicate} {value}", f"Ravi no longer {predicate} {value}"
+        assert await _state(eng, predicate) == {old: "superseded", new: "active"}
+        if predicate == "likes":
+            assert await _state(eng, "dislikes") == {}
+        [closed] = [c for c in await claims(eng, superseded=True) if c.status == "superseded"]
+        before = await eng._require_started().get_record(closed.record_id)
+        assert before is not None
+        assert before.valid_to is not None and before.valid_to.date().isoformat() == "2026-02-01"
+        await assert_replay(eng, ["Ravi"])
+        await eng.forget(ending.record_id, namespace="a", hard=True)  # type: ignore[attr-defined]
+        assert await _state(eng, predicate) == {old: "active"}
+    finally:
+        await eng.stop()
+
+
+@pytest.mark.parametrize(
+    ("predicate", "text"),
+    [
+        ("employed_by", "I'm thinking about quitting my job."),
+        ("employed_by", "I almost quit my job."),
+        ("employed_by", "If I quit my job, I will travel."),
+        ("employed_by", "Should I say I quit my job?"),
+        ("employed_by", "My sister quit her job."),
+        ("employed_by", "I left my job early today."),
+        ("employed_by", "I no longer work at Fabrikam."),
+        ("resides_in", "Maybe I no longer live in Porto in ten years."),
+        ("resides_in", "I left Porto this morning."),
+        ("likes", "I no longer like chess boxing."),
+    ],
+)
+async def test_look_alikes_end_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, predicate: str, text: str
+) -> None:
+    first, value = KNOWN[predicate]
+    eng = await boot(monkeypatch, tmp_path / "look.db")
+    try:
+        await _say(eng, first, text)
+        assert (await _state(eng, predicate))[f"Ravi {predicate} {value}"] == "active"
+    finally:
+        await eng.stop()
+
+
+async def test_which_of_two_jobs_ended_is_not_guessed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    eng = await boot(monkeypatch, tmp_path / "two.db")
+    try:
+        await _say(eng, "I work at Northwind.", "I also work at Acme.", "I quit my job.")
+        assert set((await _state(eng, "employed_by")).values()) == {"active"}
+        assert [u.reason for u in unresolved(eng)] == ["ambiguous_ending"]
+    finally:
+        await eng.stop()
+
+
+async def test_a_new_home_in_the_same_message_is_no_dispute(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    eng = await boot(monkeypatch, tmp_path / "same.db")
+    try:
+        await _say(eng, "I live in Porto.", "I no longer live in Porto. I live in Lisbon.")
+        found = await _state(eng, "resides_in")
+        assert found["Ravi resides_in Porto"] == "superseded"
+        assert found["Ravi resides_in Lisbon"] == "active"
+        assert not any("disputed" in r.tags for r in await eng.list_records("a"))
+    finally:
+        await eng.stop()
+
+
+async def test_liking_it_again_and_a_late_message(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    eng = await boot(monkeypatch, tmp_path / "again.db")
+    try:
+        await _say(eng, "I like chess.", "I no longer like chess.", "I like chess.")
+        found = await _state(eng, "likes")
+        assert found == {"Ravi likes chess": "active", "Ravi no longer likes chess": "superseded"}
+        await send(eng, [msg("j-2", "Ravi", "I no longer hate jazz.", "2026-05-01T09:00Z")])
+        await send(eng, [msg("j-1", "Ravi", "I hate jazz.", "2026-04-01T09:00Z")])
+        await settle(eng)
+        assert (await _state(eng, "dislikes"))["Ravi dislikes jazz"] == "superseded"
+    finally:
+        await eng.stop()
+
+
+@pytest.mark.parametrize("text", ["I was laid off in 2015.", "In 2019 I quit my job."])
+async def test_an_old_ending_leaves_todays_job(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, text: str
+) -> None:
+    eng = await boot(monkeypatch, tmp_path / "old.db")
+    try:
+        await _say(eng, "I work at Northwind.", text)
+        assert await _state(eng, "employed_by") == {"Ravi employed_by Northwind": "active"}
+    finally:
+        await eng.stop()
+
+
+async def test_a_late_ending_is_history_beside_the_newer_fact(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    eng = await boot(monkeypatch, tmp_path / "late.db")
+    try:
+        await send(eng, [msg("l-2", "Ravi", "I live in Porto.", "2026-06-01T09:00Z")])
+        await send(eng, [msg("l-1", "Ravi", "I no longer live in Porto.", "2026-04-01T09:00Z")])
+        await settle(eng)
+        assert await _state(eng, "resides_in") == {
+            "Ravi resides_in Porto": "active",
+            "Ravi no longer resides_in Porto": "superseded",
+        }
+    finally:
+        await eng.stop()
+
+
+async def test_a_goal_ends(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    eng = await boot(monkeypatch, tmp_path / "goal.db")
+    try:
+        await _say(eng, "I plan to learn Welsh.", "I no longer plan to learn Welsh.")
+        found = await _state(eng, "has_goal")
+        assert found["Ravi has_goal learn Welsh"] == "superseded"
+    finally:
+        await eng.stop()
+
+
+async def test_erasing_a_message_that_ended_two_facts_restores_both(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    eng = await boot(monkeypatch, tmp_path / "both.db")
+    try:
+        *_, ending = await _say(
+            eng,
+            "I live in Porto.",
+            "I work at Northwind.",
+            "I quit my job. I no longer live in Porto.",
+        )
+        assert (await _state(eng, "resides_in"))["Ravi resides_in Porto"] == "superseded"
+        assert (await _state(eng, "employed_by"))["Ravi employed_by Northwind"] == "superseded"
+        await eng.forget(ending.record_id, namespace="a", hard=True)  # type: ignore[attr-defined]
+        await eng.rebuild()
+        assert await _state(eng, "resides_in") == {"Ravi resides_in Porto": "active"}
+        assert await _state(eng, "employed_by") == {"Ravi employed_by Northwind": "active"}
+    finally:
+        await eng.stop()
