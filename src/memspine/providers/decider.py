@@ -96,6 +96,7 @@ def build_read_decider(slot: DeciderSlot | None, *, registry: Any = None) -> Dec
         backend=native.backend,
         workers=slot.workers,
         dtype=native.dtype,
+        local_files_only=native.local_files_only,
         registry=registry,
     )
 
@@ -131,6 +132,7 @@ def build_decider(
     backend: str = "torch",
     workers: int = 1,
     dtype: str = "float32",
+    local_files_only: bool = False,
     registry: Any = None,
 ) -> Decider:
     """``heuristic`` | ``opendecider`` -> the I28 task decider (the model
@@ -147,6 +149,7 @@ def build_decider(
             "backend": backend,
             "workers": workers,
             "dtype": dtype,
+            "local_files_only": local_files_only,
         }
     return cast("Decider", _construct(kind, settings, DeciderBuildContext(registry=registry)))
 

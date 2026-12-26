@@ -11377,7 +11377,14 @@
   },
   "model": {
    "decider": {
-    "change": null,
+    "change": {
+     "min_confidence": 0.6,
+     "provider": "opendecider",
+     "settings": {
+      "backend": "onnx"
+     },
+     "workers": 1
+    },
     "read": null,
     "route": null
    },

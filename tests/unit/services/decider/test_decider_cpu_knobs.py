@@ -95,7 +95,13 @@ async def test_engine_passes_every_knob_to_build_decider(monkeypatch: pytest.Mon
             "opendecider",
             "my/model",
             "cpu",
-            {"threads": 3, "backend": "onnx", "workers": 2, "dtype": "bfloat16"},
+            {
+                "threads": 3,
+                "backend": "onnx",
+                "workers": 2,
+                "dtype": "bfloat16",
+                "local_files_only": False,
+            },
         )
     ]
     assert eng._decider_adapter() is a  # cached while the knobs are unchanged

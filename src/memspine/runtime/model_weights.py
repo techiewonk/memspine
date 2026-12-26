@@ -27,7 +27,7 @@ from memspine.config.schema.providers import OnnxEmbeddingSettings, OnnxReranker
 from memspine.exceptions import MissingServiceError
 from memspine.observability.logging import get_logger
 
-__all__ = ["WeightRequirement", "check_model_weights", "onnx_requirements"]
+__all__ = ["WeightRequirement", "change_decider_onnx", "check_model_weights", "onnx_requirements"]
 
 _log = get_logger(__name__)
 
@@ -103,6 +103,38 @@ def onnx_requirements(config: MemspineConfig) -> list[WeightRequirement]:
     return found
 
 
+def change_decider_onnx(config: MemspineConfig) -> bool:
+    """Does ``model.decider.change`` run the pinned local model (ADR-105)?"""
+    from memspine.clients.weights.opendecider import DEFAULT_MODEL
+
+    slot = config.model.decider.change
+    return (
+        slot is not None
+        and slot.provider == "opendecider"
+        and slot.settings.get("backend") == "onnx"
+        and slot.settings.get("model", DEFAULT_MODEL) == DEFAULT_MODEL
+    )
+
+
+def _check_change_decider(config: MemspineConfig) -> None:
+    """ADR-105: a missing change decider never stops a start. Without it an unclear fact is
+    kept beside the known one and flagged, so this is a warning in strict mode too."""
+    from memspine.clients.weights.opendecider import DEFAULT_MODEL, missing_onnx
+
+    slot = config.model.decider.change
+    if slot is None or not change_decider_onnx(config) or not slot.settings.get("local_files_only"):
+        return
+    if missing := missing_onnx():
+        _log.warning(
+            "service.missing_ignored",
+            detail="unclear changes keep both facts, flagged, until the weights are fetched",
+            slot="model.decider.change",
+            model=DEFAULT_MODEL,
+            missing=missing,
+            hint=fetch_hint(DEFAULT_MODEL),
+        )
+
+
 def catalogue_requirement(model: str) -> WeightRequirement:
     """``--model ID``: a catalogue entry by id (ValueError when it is not catalogued)."""
     if model not in CATALOGUE:
@@ -121,6 +153,7 @@ def check_model_weights(config: MemspineConfig) -> None:
     ``false``: a reranker is skipped with a warning (its lazy build reports it again and stays
     off); the embedder keeps its existing behaviour (the Engine starts, a load fails visibly
     on first use). There is never an automatic download here."""
+    _check_change_decider(config)
     for req in onnx_requirements(config):
         if req.download:
             continue

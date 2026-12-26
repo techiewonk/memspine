@@ -41,6 +41,7 @@ class OpenDeciderSettings(StrictSettings):
     backend: Literal["torch", "onnx"] = "torch"
     workers: int = Field(default=1, ge=1)
     dtype: str = "float32"
+    local_files_only: bool = False
 
 
 def _shared(ctx: Any) -> SharedBuildContext | None:
@@ -70,6 +71,7 @@ class _DeciderBuilder:
                 backend=settings.backend,
                 workers=settings.workers,
                 dtype=settings.dtype,
+                local_files_only=settings.local_files_only,
                 # RM-73: weights shared per process; the holder's aclose releases its lease.
                 registry=(
                     shared.resource_registry()

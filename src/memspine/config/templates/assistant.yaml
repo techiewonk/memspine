@@ -7,3 +7,15 @@
 # the default for Engine() with no template (ADR-032). Reranking stays opt-in.
 extends: base
 profile: assistant
+
+model:
+  decider:
+    # ADR-105 (owner 2026-12-26): a small local model (CPU, no torch) decides whether a new
+    # home or job replaces the known one, only when the words and dates do not say. Unsure
+    # or not available: both facts stay, tagged `disputed`. The pinned files (about 600 MB)
+    # download on first use, or earlier with `memspine models fetch`. `change: null` turns
+    # it off; `local_files_only: true` in its settings forbids the download.
+    change:
+      provider: opendecider
+      min_confidence: 0.6
+      settings: {backend: onnx}

@@ -25,8 +25,8 @@ See: .planning/PROJECT.md (updated 2026-12-26)
 ## Current Position
 
 Phase: 18 of 24 (Finish the Base)
-Plan: Not started
-Status: Ready to plan
+Plan: 1 of 5 done (18-01, local model)
+Status: In progress
 Last activity: 2026-12-26 - old plans checked and archived, v0.4 roadmap written
 
 Progress: [░░░░░░░░░░] 0%
@@ -45,12 +45,11 @@ None yet.
 
 ### Blockers/Concerns
 
-- The local model code for 18-01 is in the work tree, not committed: 3 tests expect the old settings, and docs and the full check are open.
 - Live database tests need Docker running (Phase 24).
 - Status is kept only in `docs/PROVIDER_TODO.md`; this file only says where work stopped.
 
 ## Session Continuity
 
 Last session: 2026-12-26
-Stopped at: v0.4 plan written
+Stopped at: 18-01 done, 18-02 next
 Resume file: None

@@ -139,6 +139,8 @@ class OpenDeciderSettings(ConfigModel):
     backend: Literal["torch", "onnx"] = "torch"
     #: torch weights dtype (``bfloat16`` agreed on 300 of 300 decisions, I38).
     dtype: Literal["float32", "bfloat16"] = "float32"
+    #: Read the weights from the Hugging Face cache only; never download on first use.
+    local_files_only: bool = False
 
 
 class JevSettings(ConfigModel):

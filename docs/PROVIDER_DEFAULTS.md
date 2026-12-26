@@ -61,7 +61,7 @@ slot key (ADR-082), so they are never written in the slot's `settings`.
 | rerank | <code>jina</code> | <code>model = &quot;jinaai/jina-reranker-v3.5&quot;</code><br><code>device = null</code><br><code>max_documents = 64</code> | None | None |
 | extraction | <code>gliner2</code> | <code>max_models = 1</code> | None | None |
 | decider | <code>heuristic</code> | No native options | None | None |
-| decider | <code>opendecider</code> | <code>model = &quot;manjunathshiva/opendecider-nano&quot;</code><br><code>device = &quot;cpu&quot;</code><br><code>threads = 0</code><br><code>backend = &quot;torch&quot;</code><br><code>workers = 1</code><br><code>dtype = &quot;float32&quot;</code> | None | None |
+| decider | <code>opendecider</code> | <code>model = &quot;manjunathshiva/opendecider-nano&quot;</code><br><code>device = &quot;cpu&quot;</code><br><code>threads = 0</code><br><code>backend = &quot;torch&quot;</code><br><code>workers = 1</code><br><code>dtype = &quot;float32&quot;</code><br><code>local_files_only = false</code> | None | None |
 | decider | <code>jev</code> | <code>model = &quot;jev-latest&quot;</code><br><code>api_base = &quot;https://api.typesafe.ai&quot;</code><br><code>api_key_env = &quot;TYPESAFE_API_KEY&quot;</code><br><code>timeout_s = 5.0</code> | None | None |
 | decider | <code>gliner2</code> | <code>model = &quot;fastino/gliner2.5-base-v1&quot;</code><br><code>revision = null</code><br><code>device = &quot;cpu&quot;</code><br><code>local_files_only = true</code><br><code>tasks = [&quot;entities&quot;, &quot;classification&quot;]</code><br><code>inference_concurrency = 1</code> | None | None |
 

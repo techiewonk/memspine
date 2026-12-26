@@ -10,7 +10,7 @@ Finished v0.1 requirements: [archive](archive/before-v0.4/REQUIREMENTS.md), chec
 
 ### Base
 
-- [ ] **BASE-01**: The small local model decides unclear home and job changes in the default template; it downloads by itself on first use, from pinned and checksum-verified files (RM-166)
+- [x] **BASE-01**: The small local model decides unclear home and job changes in the default template; it downloads by itself on first use, from pinned and checksum-verified files (RM-166)
 - [ ] **BASE-02**: A new user can copy the README quickstart and the guide examples and they run (RM-215)
 - [ ] **BASE-03**: Every accepted setting does something: unused ones are connected or rejected with a clear message (`namespaces.<ns>.policies`, `read.graph_leg_k`, usage limits, unused cache keys and helpers) (RM-216)
 - [ ] **BASE-04**: The full check covers the integration folder, the stale storage contract test passes, formatting is clean and every skipped test has a current reason (RM-217)
@@ -123,7 +123,7 @@ Milestone v0.5, planned after v0.4.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| BASE-01 | Phase 18 | Pending |
+| BASE-01 | Phase 18 | Complete |
 | BASE-02 | Phase 18 | Pending |
 | BASE-03 | Phase 18 | Pending |
 | BASE-04 | Phase 18 | Pending |

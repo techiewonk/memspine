@@ -34,14 +34,18 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from memspine.clients.weights.onnx_catalogue import PinnedFile
 from memspine.clients.weights.shared import SharedWeights, WeightRegistry
 
 __all__ = [
     "DEFAULT_MODEL",
+    "ONNX_PINS",
     "ONNX_REPO",
     "NanoModel",
     "NanoOnnx",
+    "fetch_onnx",
     "load_nano",
+    "missing_onnx",
     "nano_ids",
     "nano_weights",
     "noul_options",
@@ -52,6 +56,36 @@ DEFAULT_MODEL = "manjunathshiva/opendecider-nano"
 ONNX_REPO = "manjunathshiva/opendecider-nano-ONNX"
 #: The published 8-bit weight-only build (MatMulNBits, block 32): ``logits`` [batch, tokens].
 _ONNX_FILE = "onnx/model_q8.onnx"
+#: Every file the ``onnx`` backend of :data:`DEFAULT_MODEL` reads: (repo, revision, pin).
+ONNX_PINS: tuple[tuple[str, str, PinnedFile], ...] = (
+    (
+        DEFAULT_MODEL,
+        "1e1f0a7322e446c5ae9bbe840df11680f18a752a",
+        PinnedFile(
+            "opendecider.json",
+            330,
+            "ec0f4e9caa4cd95e2f30ab0e849cf62ce197ce0dcd3bf5fb1eb3eb12f7b480ba",
+        ),
+    ),
+    (
+        DEFAULT_MODEL,
+        "1e1f0a7322e446c5ae9bbe840df11680f18a752a",
+        PinnedFile(
+            "tokenizer.json",
+            3583228,
+            "6c8aaa9a542084f2457eab775d4eeb51f92a70c0fd9de28d5edb0ddec3c08d30",
+        ),
+    ),
+    (
+        ONNX_REPO,
+        "5137ae7b4f1cf8c55f1d05d3f5cdd3694d92da3e",
+        PinnedFile(
+            _ONNX_FILE,
+            594006972,
+            "3920323e41bb107f28566be7b45e6cb55a2bdc1951b27a6e62625857e22542c4",
+        ),
+    ),
+)
 _FILES = (
     "config.json",
     "model.safetensors",
@@ -286,13 +320,54 @@ class NanoOnnx(_Base):
         ]
 
 
-def _snapshot(name: str, files: Sequence[str] = _FILES) -> Path:
+def missing_onnx(cache_dir: str | None = None) -> list[str]:
+    """The pinned ``onnx`` files that are not in the Hugging Face cache; no network."""
+    from huggingface_hub import try_to_load_from_cache
+
+    return [
+        pin.filename
+        for repo, revision, pin in ONNX_PINS
+        if not isinstance(
+            try_to_load_from_cache(repo, pin.filename, cache_dir=cache_dir, revision=revision), str
+        )
+    ]
+
+
+def fetch_onnx(*, cache_dir: str | None = None, local_files_only: bool = False) -> list[Path]:
+    """The pinned ``onnx`` files, in :data:`ONNX_PINS` order, each checked by size and SHA-256.
+    ``local_files_only`` reads the cache and never the network (``MissingServiceError``)."""
+    from memspine.clients.weights.onnx_files import fetch_hint, hf_download, verify_file
+    from memspine.exceptions import MissingServiceError
+
+    if local_files_only and (missing := missing_onnx(cache_dir)):
+        raise MissingServiceError(
+            f"decider weights {DEFAULT_MODEL} ({', '.join(missing)} not in the Hugging Face cache)",
+            hint=fetch_hint(DEFAULT_MODEL),
+        )
+    paths: list[Path] = []
+    for repo, revision, pin in ONNX_PINS:
+        path = hf_download(
+            repo,
+            pin.filename,
+            revision=revision,
+            cache_dir=cache_dir,
+            local_files_only=local_files_only,
+            force_download=False,
+        )
+        verify_file(path, pin, model=DEFAULT_MODEL)
+        paths.append(Path(path))
+    return paths
+
+
+def _snapshot(name: str, files: Sequence[str] = _FILES, *, local_files_only: bool = False) -> Path:
     path = Path(name)
     if path.is_dir():
         return path
     from huggingface_hub import snapshot_download
 
-    return Path(snapshot_download(name, allow_patterns=list(files)))
+    return Path(
+        snapshot_download(name, allow_patterns=list(files), local_files_only=local_files_only)
+    )
 
 
 def load_nano(
@@ -302,10 +377,12 @@ def load_nano(
     *,
     backend: str = "torch",
     threads: int | None = None,
+    local_files_only: bool = False,
 ) -> _Base:
     """Load the model for ``name`` (a Hub id or a local folder) for (device, dtype, backend,
     threads). Uncached: share a load through :func:`nano_weights`. ``backend="onnx"`` uses the
-    published 8-bit ONNX build on CPU. Raises ``MissingServiceError(extra="decider")`` when
+    published 8-bit ONNX build on CPU, at pinned revisions for the default model.
+    ``local_files_only`` never downloads. Raises ``MissingServiceError(extra="decider")`` when
     the dependencies are absent."""
     if backend not in ("torch", "onnx"):
         raise ValueError(f"decider backend must be 'torch' or 'onnx', got {backend!r}")
@@ -321,12 +398,17 @@ def load_nano(
         from memspine.exceptions import MissingServiceError
 
         raise MissingServiceError("opendecider decider", extra="decider") from exc
+    # Named only when set, so a plain load keeps the hub's own defaults.
+    offline: dict[str, Any] = {"local_files_only": True} if local_files_only else {}
     if backend == "onnx":
-        path = _snapshot(name, ("opendecider.json", "tokenizer.json"))
+        if name == DEFAULT_MODEL:
+            meta, _tokenizer, weights = fetch_onnx(local_files_only=local_files_only)
+            return NanoOnnx(meta.parent, weights, threads)
+        path = _snapshot(name, ("opendecider.json", "tokenizer.json"), **offline)
         from huggingface_hub import hf_hub_download
 
-        return NanoOnnx(path, hf_hub_download(ONNX_REPO, _ONNX_FILE), threads)
-    path = _snapshot(name)
+        return NanoOnnx(path, hf_hub_download(ONNX_REPO, _ONNX_FILE, **offline), threads)
+    path = _snapshot(name, **offline)
     dev = device
     if device == "auto":
         dev = "cuda" if torch.cuda.is_available() else "cpu"
@@ -342,17 +424,20 @@ def nano_weights(
     threads: int | None = None,
     registry: WeightRegistry | None = None,
     loader: Any = None,
+    local_files_only: bool = False,
 ) -> SharedWeights[_Base]:
     """A lazy lease on the decider weights for (name, device, dtype, backend, threads): the
     process registry shares one load among every holder and frees it with the last release
     (ADR-079 / RM-73). A failed load is not cached; the next use retries. ``loader``
-    defaults to :func:`load_nano` (resolved at call time so tests can patch it)."""
+    defaults to :func:`load_nano` (resolved at call time so tests can patch it).
+    ``local_files_only`` is how to load, not which weights, so it does not split the share."""
     if backend not in ("torch", "onnx"):
         raise ValueError(f"decider backend must be 'torch' or 'onnx', got {backend!r}")
 
     def _load() -> _Base:
         load = loader if loader is not None else load_nano
-        return load(name, device, dtype, backend=backend, threads=threads)
+        offline: dict[str, Any] = {"local_files_only": True} if local_files_only else {}
+        return load(name, device, dtype, backend=backend, threads=threads, **offline)
 
     return SharedWeights(
         "model.decider.opendecider",

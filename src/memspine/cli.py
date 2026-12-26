@@ -451,21 +451,28 @@ def models_fetch_cmd(
 ) -> None:
     """Download and SHA-256-verify the ONNX weights of a template's model slots.
 
-    Resolves model.embedding, model.rerank.chain and any onnx extraction slot to the pinned
-    catalogue, plus every ``--model``. ``--model`` alone fetches just those models. Prints
-    one line per file; exits non-zero on any failure."""
+    Resolves model.embedding, model.rerank.chain, the local model of model.decider.change and
+    any onnx extraction slot to the pinned files, plus every ``--model``. ``--model`` alone
+    fetches just those models. Prints one line per file; exits non-zero on any failure."""
     from memspine.clients.weights.onnx_files import fetch_model
+    from memspine.clients.weights.opendecider import DEFAULT_MODEL, ONNX_PINS, fetch_onnx
     from memspine.runtime.model_weights import (
         WeightRequirement,
         catalogue_requirement,
+        change_decider_onnx,
         onnx_requirements,
     )
 
     wanted: list[WeightRequirement] = []
+    names = list(model or ())
+    decider = DEFAULT_MODEL in names
+    names = [name for name in names if name != DEFAULT_MODEL]
     try:
         if template is not None or config_file is not None or not model:
-            wanted.extend(onnx_requirements(_load(template, config_file).config))
-        wanted.extend(catalogue_requirement(name) for name in model or ())
+            config = _load(template, config_file).config
+            wanted.extend(onnx_requirements(config))
+            decider = decider or change_decider_onnx(config)
+        wanted.extend(catalogue_requirement(name) for name in names)
     except (ConfigError, ValueError) as exc:
         typer.secho(f"invalid: {exc}", fg=typer.colors.RED, err=True)
         raise typer.Exit(code=1) from exc
@@ -489,7 +496,18 @@ def models_fetch_cmd(
             continue
         for report in reports:
             typer.echo(report.line())
-    if not seen:
+    if decider:
+        try:
+            fetch_onnx(
+                cache_dir=None if cache_dir is None else str(cache_dir), local_files_only=check
+            )
+        except Exception as exc:  # reported like every other failure, then exit 1
+            failures += 1
+            typer.secho(f"{DEFAULT_MODEL} FAILED: {exc}", fg=typer.colors.RED, err=True)
+        else:
+            for _repo, _revision, pin in ONNX_PINS:
+                typer.echo(f"{DEFAULT_MODEL} {pin.filename} sha256 ok {pin.size} bytes")
+    if not seen and not decider:
         typer.echo("no onnx model slots to fetch")
     if failures:
         raise typer.Exit(code=1)

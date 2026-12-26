@@ -338,8 +338,10 @@ class OpenDeciderDecider:
         workers: int = 1,
         dtype: str = "float32",
         registry: WeightRegistry | None = None,
+        local_files_only: bool = False,
     ) -> None:
         self.model = model
+        self.local_files_only = local_files_only
         self.dtype = dtype
         self.device = device
         self.backend = backend
@@ -364,6 +366,7 @@ class OpenDeciderDecider:
                 threads=self.threads,
                 registry=self._registry,
                 loader=lambda *a, **k: load_nano(*a, **k),
+                local_files_only=self.local_files_only,
             )
         return self._weights
 

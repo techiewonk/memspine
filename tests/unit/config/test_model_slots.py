@@ -561,6 +561,7 @@ def test_weights_settings_drop_consumer_fields() -> None:
         "threads": 0,
         "backend": "torch",
         "dtype": "float32",
+        "local_files_only": False,
     }
     assert weights_settings(ModelSlot(provider="jina", settings={"x": 1})) == {"x": 1}
 
