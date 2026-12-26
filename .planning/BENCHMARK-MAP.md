@@ -22,7 +22,7 @@ Scenario N is tracker row RM-(166+N) in [PROVIDER_TODO](../docs/PROVIDER_TODO.md
 | **T** | Time and order | 8, 25, 36 | 22 |
 | **R** | Find and join facts | 16, 17, 23, 26 (32 what the assistant said; 35 long history) | 23 (32, 35: v0.5) |
 | **C** | Complete lists, counts, summaries | 24 (14, 34 summaries) | 23 (14, 34: v0.5) |
-| **N** | Not known, or not relevant | 18 (29 irrelevant; 30 false claims about the past; 31 repetition) | 23 (29, 30, 31: v0.5) |
+| **N** | Not known, or not relevant | 18, 29 (irrelevant), 30 (false claims about the past) (31 repetition) | 23 (31: v0.5) |
 | **P** | Personal use | 27, 28, 39, 40 | v0.5 |
 | none | No benchmark label | 19, 20, 22, 41, 42 | v0.5 |
 
@@ -34,10 +34,10 @@ Scenario N is tracker row RM-(166+N) in [PROVIDER_TODO](../docs/PROVIDER_TODO.md
 | | Temporal | When; how long | 8, 25 | 22 |
 | | Multi-hop | Joining facts; lists; counts | 23, 24 | 23 |
 | | Open-domain | Likely or implied answers | 26 | 23 |
-| | Adversarial | Wrong person; never said | 5, 18, 30 | 21, 23, v0.5 |
-| OP-Bench (development) | Irrelevant | Easy: unrelated question | 29 | v0.5 |
-| | | Hard: wrong person, interest, context, behaviour | 5, 29 | 21, v0.5 |
-| | False agreement | Fact, value, detailed or vague false memory | 30 | v0.5 |
+| | Adversarial | Wrong person; never said | 5, 18, 30 | 21, 23 |
+| OP-Bench (development) | Irrelevant | Easy: unrelated question | 29 | 23 |
+| | | Hard: wrong person, interest, context, behaviour | 5, 29 | 21, 23 |
+| | False agreement | Fact, value, detailed or vague false memory | 30 | 23 |
 | | Diversity | Same topic keeps coming back | 31 | v0.5 |
 | MemoryAgentBench (blind) | Changed facts | One step, at 4 history lengths | 1, 35 | 20, v0.5 |
 | | | Several steps, at 4 history lengths | 1, 23 | 20, 23 |
@@ -62,7 +62,7 @@ Scenario N is tracker row RM-(166+N) in [PROVIDER_TODO](../docs/PROVIDER_TODO.md
 | BEAM | Not known; contradiction; order; time; updates; facts; several sessions | 1, 8, 16, 18, 23, 24, 25, 33 | 20, 22, 23 |
 | | Instructions; preferences; summary | 27, 28, 34 | v0.5 |
 | HaluMem | Extraction; updates; conflict; several steps; never mentioned | 1, 4, 5, 18, 23, 26, 33 | 20, 21, 23 |
-| | False premise; applying a fact | 27, 30 | v0.5 |
+| | False premise; applying a fact | 27, 30 | 23, v0.5 |
 | LoCoMo-Plus | Hidden cause, state, goal, value | 26, 39 | 23, v0.5 |
 | PersonaBench | Basic; social; subjective; outdated preference; 4 noise levels | 1, 5, 27, 35 | 20, 21, v0.5 |
 | PerLTQA | Profile; relationships; events; dialogues | 5, 16 | 21, 23 |
@@ -90,7 +90,7 @@ Candidates for RM-221; the owner agrees the list before any is built.
 
 | Label | Result | Planned |
 |---|---|---|
-| **N** | OP-Bench: 72 of 80 irrelevant questions and 38 of 40 false-memory questions failed | 29, 30 in v0.5 |
+| **N** | OP-Bench: 72 of 80 irrelevant questions and 38 of 40 false-memory questions failed | Phase 23 |
 | **W** | LoCoMo: 39 of 154 failures used the wrong person's fact | Phase 21 |
 | **R** | LoCoMo: 26 never found, 14 found and then cut | Phase 23 |
 | **C, T** | LoCoMo: 10 incomplete lists or counts, 6 wrong dates | Phases 23, 22 |

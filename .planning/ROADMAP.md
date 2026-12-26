@@ -4,8 +4,8 @@
 
 The engine, its nine memory types and its replaceable stores are built and were checked again on 2026-12-26
 ([audit](audit-2026-12-26/README.md)). The weak part is the behaviour people notice: of 44 memory
-scenarios, 3 work fully. v0.4 finishes the base and makes the core of memory reliable (26 scenarios);
-v0.5 covers the other 18.
+scenarios, 3 work fully. v0.4 finishes the base and makes the core of memory reliable (28 scenarios);
+v0.5 covers the other 16.
 
 Benchmark categories, sub-categories and the phase that solves each: [BENCHMARK-MAP](BENCHMARK-MAP.md).
 
@@ -142,19 +142,21 @@ Plans:
 ### Phase 23: Finding the Answer
 **Goal**: The right memories come back, complete, and memspine says when it does not know.
 **Depends on**: Phase 22
-**Requirements**: ANS-01, ANS-02, ANS-03, ANS-04, ANS-05, ANS-06, ANS-07, ANS-08
-**Scenarios**: 16, 17, 18, 23, 24, 26
+**Requirements**: ANS-01, ANS-02, ANS-03, ANS-04, ANS-05, ANS-06, ANS-07, ANS-08, ANS-09, ANS-10
+**Scenarios**: 16, 17, 18, 23, 24, 26, 29, 30
 **Code**: `read/`, `compose/`, `services/decider/`
 **Success Criteria** (what must be TRUE):
   1. A question whose answer was never said returns a clear 'not in memory'
   2. 'Which cities did I visit?' returns all of them or says the list is incomplete
   3. A question that needs two sessions returns both facts
   4. The documented default search settings are the ones in the default template
+  5. A question that has nothing to do with the user gets no personal memories
+  6. 'As I told you, I live in Rome' does not become true when memory says Porto; the result marks the conflict
 **Plans**: 5 plans (refined when the phase is planned)
 
 Plans:
 - [ ] 23-01: Kind of question, and rewriting or splitting it
-- [ ] 23-02: Enough evidence, and 'not in memory'
+- [ ] 23-02: Enough evidence, 'not in memory', no irrelevant memories, and false claims about the past
 - [ ] 23-03: Complete lists and joining sessions
 - [ ] 23-04: Conclusions marked as concluded
 - [ ] 23-05: Measure and choose the default search settings
@@ -180,7 +182,7 @@ Plans:
 
 Phases are numbered when v0.4 closes.
 
-- **Using memory well**: RM-193 preferences in advice (with strength and end date); RM-194 standing instructions; RM-195 stay relevant; RM-196 do not agree with false claims about the past; RM-197 do not repeat a topic; RM-198 what the assistant said earlier
+- **Using memory well**: RM-193 preferences in advice (with strength and end date); RM-194 standing instructions; RM-197 do not repeat a topic; RM-198 what the assistant said earlier
 - **Memory over time**: RM-180 session summary; RM-181 update derived memory when facts change (redo only affected facts); RM-185 context budget (works today); RM-186 fading (works today); RM-200 long summary; RM-201 long or noisy history
 - **Wider coverage**: RM-188 other languages; RM-203 repeated false claims; RM-205 goals and reminders; RM-206 learned skills; RM-207 images and documents; RM-208 crash and retry (works on SQLite today)
 - **Restructuring messages**: RM-220 incoming messages become clear, complete sentences; the original is kept

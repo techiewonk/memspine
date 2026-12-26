@@ -65,6 +65,8 @@ Finished v0.1 requirements: [archive](archive/before-v0.4/REQUIREMENTS.md), chec
 - [ ] **ANS-06**: Conclusions that follow from memory but were never said can be reached and are marked as concluded (RM-192)
 - [ ] **ANS-07**: The default search settings are chosen by measurement on development data, and the docs name the real default (RM-219)
 - [ ] **ANS-08**: A question is restructured (rewritten or split) when that helps it match how memories are stored; the original question is always searched too (RM-182)
+- [ ] **ANS-09**: Personal memories stay out of an answer they do not help, including tempting near matches (RM-195)
+- [ ] **ANS-10**: A false claim about the past is not accepted: the result shows what memory holds and marks the conflict (RM-196)
 
 ### Release
 
@@ -81,8 +83,6 @@ Milestone v0.5, planned after v0.4.
 
 - RM-193 preferences in advice (with strength and end date)
 - RM-194 standing instructions
-- RM-195 stay relevant
-- RM-196 do not agree with false claims about the past
 - RM-197 do not repeat a topic
 - RM-198 what the assistant said earlier
 
@@ -173,14 +173,16 @@ Milestone v0.5, planned after v0.4.
 | ANS-06 | Phase 23 | Pending |
 | ANS-07 | Phase 23 | Pending |
 | ANS-08 | Phase 23 | Pending |
+| ANS-09 | Phase 23 | Pending |
+| ANS-10 | Phase 23 | Pending |
 | REL-04 | Phase 24 | Pending |
 | REL-05 | Phase 24 | Pending |
 | REL-06 | Phase 24 | Pending |
 | REL-07 | Phase 24 | Pending |
 
 **Coverage:**
-- v1 requirements: 44 total
-- Mapped to phases: 44
+- v1 requirements: 46 total
+- Mapped to phases: 46
 - Unmapped: 0
 
 ---
