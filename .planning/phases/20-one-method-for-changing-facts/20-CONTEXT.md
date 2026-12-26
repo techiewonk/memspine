@@ -23,6 +23,15 @@ Order of work (the owner asked to go one by one; each step is tested before the 
 ## Known limits to settle in this phase
 
 - A private move does not close a home known to a wider group.
+- A text to translate or a quoted chat ("Translate: I live in Lisbon.") is still read as a new fact
+  about the speaker. It ends or corrects nothing.
+- "I live in Porto.", "I live in Lisbon.", then a correction that is erased: Porto stays closed,
+  although both should be back and flagged (review of corrections, medium, rare).
+- Seen once and not repeated in more than 20 tries: one fact in two audiences, both endings erased,
+  and the private copy stayed closed. Cause unknown; watch for it.
+- "It's Lisbon, not Porto" long into a conversation about the home corrects nothing. The local model
+  (step 5) may read it.
+- A hidden (not erased) message can leave the fact it closed closed; settled with edited messages.
 - Deleting a joint correction that names an erased person reopens the outdated original
   (review of 19-05, low to medium).
 - Endings not read yet: one inside a longer message about other things, "I quit Northwind" (may be a product), "I retired", lowercase place names,

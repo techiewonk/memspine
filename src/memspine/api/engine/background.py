@@ -355,6 +355,7 @@ class BackgroundPart(EngineState):
         supersedes: str | None = None,
         ends: str | None = None,
         also_ends: Sequence[str] = (),
+        wrong: bool = False,
         ended_by: str | None = None,
         contests: str | None = None,
     ) -> MemoryRecord | None:
@@ -380,6 +381,7 @@ class BackgroundPart(EngineState):
             supersedes=supersedes,
             ends=ends,
             also_ends=also_ends,
+            wrong=wrong,
             ended_by=ended_by,
             contests=contests,
         )

@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from datetime import datetime
-from typing import Any
+from datetime import datetime, timedelta
+from typing import TYPE_CHECKING, Any
 
 from memspine.config import constants
 from memspine.derive.information.check import role_filter
@@ -15,6 +15,14 @@ from memspine.schemas.durable.temporal import TemporalRef
 from memspine.store.records import MemoryRecord, RecordStatus
 from memspine.workers.windows.sources import _evidence_sources
 from memspine.workers.windows.state import WindowState
+
+if TYPE_CHECKING:
+    from memspine.derive.knowledge.claim_change import Stated
+
+#: "It's Lisbon, not Porto" is about something said this shortly before (RM-168)
+_JUST_SAID = timedelta(minutes=10)
+#: "Actually, I live in Lisbon, not Porto" this long after Porto is a change, not a mistake
+_STILL_A_SLIP = timedelta(days=1)
 
 
 class ResolvePart(WindowState):
@@ -98,38 +106,23 @@ class ResolvePart(WindowState):
             update={"facts": tuple(facts), "unresolved": (*result.unresolved, *unresolved)}
         )
 
-    async def _resolve_endings(
+    async def _known_facts(
         self,
         ns: str,
         record: MemoryRecord,
-        scope: OwnerScope,
-        result: Any,
+        owner: str,
         window: Sequence[SemanticEnvelope],
         targets: Mapping[str, Any],
-    ) -> Any:
-        """RM-169: let "I no longer X" end the known fact it names, and "I quit my job" the one
-        known job. No value takes its place and no opposite fact is written. A fact that was said
-        before its own ending but arrives later is history, and a fact stated again after its
-        ending ends the ending. A new dislike ends the like of the same thing (``opposite``)."""
-        from memspine.derive.information.extract import endings
-        from memspine.derive.information.extract.non_generative_facts import (
-            OBJECT_TYPES,
-            ClaimTarget,
-            assertion_owner,
-        )
+    ) -> tuple[
+        list[tuple[dict[str, str], SemanticEnvelope, Stated | None]],
+        dict[str, MemoryRecord | None],
+    ]:
+        """What ``owner`` said about themselves and still stands, stored or earlier in this
+        window, with the messages it cites."""
+        from memspine.derive.information.extract.non_generative_facts import OBJECT_TYPES
         from memspine.derive.knowledge import claim_change as change
-        from memspine.semantics import load_builtin_registry
 
-        predicates = load_builtin_registry().predicates
-        owner = assertion_owner(record)
-        facts = list(result.facts)
-        quitting = result.extraction_assessment == "no_supported_rule" or bool(facts)
-        if (
-            self._list_claims is None
-            or owner is None
-            or not (quitting or any(f.predicate in OBJECT_TYPES for f in facts))
-        ):
-            return result
+        assert self._list_claims is not None
         closed = {t.record_id or t.window_write_id for t in targets.values() if t.action == "end"}
         closed |= {key for t in targets.values() for key in t.also}
         closed |= {write_id for write_id, t in targets.items() if t.action == "history"}
@@ -165,8 +158,211 @@ class ResolvePart(WindowState):
             source = sources.get(source_id)
             return (source.source_at or source.valid_from) if source is not None else None
 
+        return [(ref, env, change.stated_of(env, said)) for ref, env in known], sources
+
+    async def _just_said(
+        self,
+        ns: str,
+        record: MemoryRecord,
+        cited: set[str],
+        value: str,
+        within: timedelta | None,
+    ) -> bool:
+        """Whether ``record`` answers one of ``cited``: it replies to it, or comes right after it
+        in the conversation. Only an assistant's turn that asks nothing and does not name ``value``
+        may stand between; anything else may be what "it" is."""
+        message = record.source.message if isinstance(record.source.message, dict) else {}
+        if (reply_to := message.get("reply_to")) is not None:
+            for source in [await self._get(source_id) for source_id in cited]:
+                its = source.source.message if source is not None else None
+                if isinstance(its, dict) and its.get("message_id") == reply_to:
+                    return True
+            return False
+        if self._list_session is None or not record.source.message_id:
+            return False
+
+        def at(r: MemoryRecord) -> tuple[datetime, datetime]:
+            return r.source_at or r.valid_from, r.recorded_at
+
+        said = await self._list_session(ns, record.source.message_id)
+        before = [
+            r
+            for r in said
+            if r.memory_type == "episodic"
+            and r.record_id != record.record_id
+            and not r.source.parents
+            and at(r) < at(record)
+        ]
+        for r in sorted(before, key=at, reverse=True):
+            if r.record_id in cited:
+                return within is None or at(record)[0] - at(r)[0] <= within
+            text = r.content.casefold()
+            if r.source.role != "assistant" or value.casefold() in text or "?" in text:
+                return False
+        return False
+
+    async def _moves_to(
+        self, ns: str, place: str, told: set[str], window: Sequence[SemanticEnvelope]
+    ) -> list[str]:
+        """The claims that one of the messages ``told`` named ``place`` as where a move went."""
+        assert self._list_claims is not None
+        known = [(env.write_id, env) for env in window]
+        for claim in await self._list_claims(ns):
+            try:
+                env = SemanticEnvelope.model_validate(claim.fingerprint.envelope)
+            except ValueError:
+                continue
+            known.append((claim.record_id, env))
+        return [
+            key
+            for key, env in known
+            if env.registry is not None
+            and env.registry.predicate == "move_destination"
+            and env.status == "active"
+            and env.object is not None
+            and env.object.surface.casefold() == place
+            and any(e.turn is not None and e.turn.source_id in told for e in env.evidence)
+        ]
+
+    async def _resolve_corrections(
+        self,
+        ns: str,
+        record: MemoryRecord,
+        scope: OwnerScope,
+        result: Any,
+        window: Sequence[SemanticEnvelope],
+        targets: Mapping[str, Any],
+    ) -> Any:
+        """RM-168: "Actually, I live in Lisbon, not Porto" closes the known Porto as wrong. The
+        words must name the value, or exactly one must be known. "It's Lisbon, not Porto" does
+        not say what "it" is, so it is only about the message just before or the one replied to."""
+        from memspine.derive.information.extract import corrections
+        from memspine.derive.information.extract.non_generative_facts import (
+            ClaimTarget,
+            assertion_owner,
+        )
+
+        owner = assertion_owner(record)
+        if self._list_claims is None or owner is None or record.source.role != "user":
+            return result
+        found = list(corrections.corrections(record))
+        missed = [u for u in result.unresolved if u.reason == "correction_target_not_found"]
+        found = [c for c in found if not c.meant or missed]
+        if not found and not any(
+            f.predicate in ("resides_in", "employed_by") for f in result.facts
+        ):
+            return result
+        facts, unresolved = list(result.facts), list(result.unresolved)
         now = record.source_at or record.valid_from
-        stated = [(ref, env, change.stated_of(env, said)) for ref, env in known]
+        stated, sources = await self._known_facts(ns, record, owner, window, targets)
+
+        def cites(env: SemanticEnvelope) -> set[str]:
+            return {e.turn.source_id for e in env.evidence if e.turn is not None}
+
+        for index, late in enumerate(facts):  # what a later message already took back
+            if late.target is not None or late.polarity != "positive":
+                continue
+            for ref, env, other in stated:
+                if other is None or other.said_at <= now or env.registry is None:
+                    continue
+                if any(
+                    c.predicate == late.predicate == env.registry.predicate
+                    and (c.old or "").casefold() == late.object.casefold()
+                    for source in map(sources.get, cites(env))
+                    if source is not None
+                    for c in corrections.corrections(source)
+                ):
+                    slip = other.said_at - now <= _STILL_A_SLIP  # else it was true until then
+                    gone = ClaimTarget.model_validate({"action": "history", **ref, "wrong": slip})
+                    facts[index] = late.model_copy(update={"target": gone})
+                    break
+        for item in found:
+            matches: dict[
+                tuple[str, str], list[tuple[dict[str, str], SemanticEnvelope, datetime]]
+            ] = {}
+            for ref, env, fact in stated:
+                if (
+                    fact is None
+                    or env.registry is None
+                    or env.registry.object_kind != "entity"
+                    or env.assessment.modality != "asserted"
+                    or fact.said_at > now
+                    or fact.value.casefold() == item.new.casefold()
+                    or (item.old is not None and fact.value.casefold() != item.old.casefold())
+                    or (item.predicate is not None and env.registry.predicate != item.predicate)
+                    or (
+                        item.predicate is None
+                        and not await self._just_said(
+                            ns, record, cites(env), fact.value, None if item.meant else _JUST_SAID
+                        )
+                    )
+                ):
+                    continue
+                key = (env.registry.predicate, fact.value.casefold())
+                matches.setdefault(key, []).append((ref, env, fact.said_at))
+            if len(matches) != 1:
+                if item.predicate is None and not item.meant:
+                    unresolved.append(
+                        corrections.unresolved_correction(record, item, bool(matches))
+                    )
+                continue
+            [((predicate, value), closing)] = matches.items()
+            keys = [next(iter(ref.values())) for ref, _, _ in closing]
+            wrong = item.mistake or now - max(at for *_, at in closing) <= _STILL_A_SLIP
+            if wrong and predicate == "resides_in":
+                # "I moved from Porto to Lisbon" names the wrong place twice
+                told = {source_id for _, env, _ in closing for source_id in cites(env)}
+                keys += await self._moves_to(ns, value, told, window)
+            target = ClaimTarget.model_validate(
+                {"action": "end", **closing[0][0], "also": tuple(keys[1:]), "wrong": wrong}
+            )
+            if item.meant:
+                unresolved = [u for u in unresolved if u not in missed]
+            corrected = corrections.corrected_fact(record, scope, owner, item, predicate)
+            facts = [
+                f
+                for f in facts
+                if (f.predicate, f.object.casefold()) != (predicate, item.new.casefold())
+            ]
+            facts.append(corrected.model_copy(update={"target": target}))
+            self._counts["claim_corrections"] += 1
+            tap.event("write.claim_correction", predicate=predicate, ns=ns)
+        return result.model_copy(update={"facts": tuple(facts), "unresolved": tuple(unresolved)})
+
+    async def _resolve_endings(
+        self,
+        ns: str,
+        record: MemoryRecord,
+        scope: OwnerScope,
+        result: Any,
+        window: Sequence[SemanticEnvelope],
+        targets: Mapping[str, Any],
+    ) -> Any:
+        """RM-169: let "I no longer X" end the known fact it names, and "I quit my job" the one
+        known job. No value takes its place and no opposite fact is written. A fact that was said
+        before its own ending but arrives later is history, and a fact stated again after its
+        ending ends the ending. A new dislike ends the like of the same thing (``opposite``)."""
+        from memspine.derive.information.extract import endings
+        from memspine.derive.information.extract.non_generative_facts import (
+            OBJECT_TYPES,
+            ClaimTarget,
+            assertion_owner,
+        )
+        from memspine.derive.knowledge import claim_change as change
+        from memspine.semantics import load_builtin_registry
+
+        predicates = load_builtin_registry().predicates
+        owner = assertion_owner(record)
+        facts = list(result.facts)
+        quitting = result.extraction_assessment == "no_supported_rule" or bool(facts)
+        if (
+            self._list_claims is None
+            or owner is None
+            or not (quitting or any(f.predicate in OBJECT_TYPES for f in facts))
+        ):
+            return result
+        now = record.source_at or record.valid_from
+        stated, _ = await self._known_facts(ns, record, owner, window, targets)
 
         def later(fact: change.Stated, event: TemporalRef | None) -> bool:
             """``fact`` holds from after the ending: "I was laid off in 2015" is an old job."""
@@ -437,6 +633,22 @@ class ResolvePart(WindowState):
                     )
                 )
                 continue
+            if change.kind == "correction" and candidate.target is not None:
+                [target] = [c for c in claims if c.record_id == candidate.target.record_id]
+                if not await self._just_said(
+                    ns, record, set(target.source.parents), change.old_value, None
+                ):
+                    unresolved.append(
+                        UnresolvedFactCandidate(
+                            source_id=record.record_id,
+                            source_version=record.version,
+                            reason="correction_target_not_found",
+                            attribute="correction",
+                            value=change.new_value,
+                            span=change.evidence.span,
+                        )
+                    )
+                    continue
             missing = [sid for sid in extra if live.get(sid) is None]
             if missing:
                 unresolved.append(

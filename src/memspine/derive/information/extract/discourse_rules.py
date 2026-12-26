@@ -996,7 +996,7 @@ def resolve_pending(
             evidence=pending.evidence,
             cardinality_scope=dict(typing.cardinality_scope),
             source_time=source_at.isoformat() if source_at is not None else None,
-            target=ClaimTarget(action="supersede", record_id=target.record_id),
+            target=ClaimTarget(action="supersede", record_id=target.record_id, wrong=True),
             producer_revision=pending.producer_revision,
         )
         return candidate, None, []

@@ -134,6 +134,8 @@ class ClaimTarget(_Candidate):
     decided_by: str = "rules"
     #: more copies of the same prior fact that end with it, one per audience (RM-169)
     also: tuple[str, ...] = ()
+    #: the target was never true (a correction), so it keeps no time in which it held (RM-168)
+    wrong: bool = False
     confidence: float | None = None
 
     @model_validator(mode="after")
@@ -718,7 +720,7 @@ def mine_grounded_facts(record: MemoryRecord, scope: OwnerScope) -> FactStageRes
     (RM-22). The miner is invoked directly and has no LLM/provider seam, making the
     zero-generative-call guarantee structural rather than an accounting convention.
     """
-    from memspine.derive.information.extract import discourse_rules, endings
+    from memspine.derive.information.extract import corrections, discourse_rules, endings
     from memspine.derive.information.extract.stated_dates import (
         DATED_ATTRIBUTES,
         split_stated_date,
@@ -740,7 +742,11 @@ def mine_grounded_facts(record: MemoryRecord, scope: OwnerScope) -> FactStageRes
             ),
         )
     ineligible = source_ineligible(record)
-    if ineligible is not None:
+    corrected = list(corrections.corrections(record)) if _owner(record) is not None else []
+    if ineligible is not None and not (
+        ineligible.unresolved[0].reason == "correction_requires_resolution"
+        and any(not c.meant for c in corrected)
+    ):
         owner = _owner(record)
         if (
             owner is not None
@@ -748,7 +754,7 @@ def mine_grounded_facts(record: MemoryRecord, scope: OwnerScope) -> FactStageRes
             and ineligible.unresolved[0].reason == "correction_requires_resolution"
         ):
             change = discourse_rules.pending_changes(record, scope, owner)
-            if change.pending:
+            if change.pending and any(c.meant for c in corrected):
                 return FactStageResult(pending=tuple(change.pending))
         return ineligible
     owner = _owner(record)
@@ -832,6 +838,10 @@ def mine_grounded_facts(record: MemoryRecord, scope: OwnerScope) -> FactStageRes
     ruled.facts.extend(endings.endings(record, scope, owner))
     partners = endings.plain_partners(record) if facts else set()
     facts = [f for f in facts if f.predicate != "partner_of" or f.object.casefold() in partners]
+    # "Correction: I live in Lisbon" states Lisbon, whether or not a known home turns out wrong
+    stated = {c.predicate: c for c in corrected if c.predicate is not None}
+    facts = [f for f in facts if f.predicate not in stated]
+    facts += [corrections.corrected_fact(record, scope, owner, c, p) for p, c in stated.items()]
     facts = [
         f
         for f in facts  # "I no longer like chess" ends a like; it is not a dislike

@@ -75,6 +75,7 @@ class WindowState:
         non_generative_extractor: Any = None,
         remove_derived: RemoveDerivedFn | None = None,
         list_claims: Callable[[str], Awaitable[list[MemoryRecord]]] | None = None,
+        list_session: Callable[[str, str], Awaitable[list[MemoryRecord]]] | None = None,
         resolver: Any = None,
         resolver_enabled: bool = False,
         list_resolver_claims: Callable[[str], Awaitable[list[MemoryRecord]]] | None = None,
@@ -86,6 +87,8 @@ class WindowState:
         #: RM-22 / RM-54: the live (visible, active) canonical claims of a namespace, the
         #: targets a correction or cancellation of the rules path resolves against
         self._list_claims = list_claims
+        #: RM-168: one conversation, to see what "it's X, not Y" answers
+        self._list_session = list_session
         self._resolver = resolver
         self._resolver_enabled = resolver_enabled
         self._list_resolver_claims = list_resolver_claims
@@ -409,6 +412,15 @@ class WindowState:
             self, ns: str, records: Sequence[MemoryRecord], result: Any, window: Sequence[Any]
         ) -> Any: ...
 
+        async def _resolve_corrections(
+            self,
+            ns: str,
+            record: MemoryRecord,
+            scope: OwnerScope,
+            result: Any,
+            window: Sequence[Any],
+            targets: Mapping[str, Any],
+        ) -> Any: ...
         async def _resolve_endings(
             self,
             ns: str,

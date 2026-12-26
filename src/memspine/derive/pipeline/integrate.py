@@ -379,6 +379,7 @@ async def _deposit_mined_fact(
     supersedes: str | None = None,
     ends: str | None = None,
     also_ends: Sequence[str] = (),
+    wrong: bool = False,
     ended_by: str | None = None,
     contests: str | None = None,
 ) -> MemoryRecord | None:
@@ -501,7 +502,9 @@ async def _deposit_mined_fact(
                 if source_id in parents and role in ("support", "binding", "context"):
                     evidence_roles[str(source_id)] = str(role)
         if supersedes is not None:
-            await _close_superseded(eng, storage, ns, supersedes, record, closed_at=closed_at)
+            await _close_superseded(
+                eng, storage, ns, supersedes, record, closed_at=closed_at, wrong=wrong
+            )
         written = await write_derived(
             eng,
             storage,
@@ -515,13 +518,17 @@ async def _deposit_mined_fact(
         )
         if ends is not None and not written.quarantined:
             for prior in (ends, *also_ends):  # one copy of a fact per audience
-                await _close_superseded(eng, storage, ns, prior, written, closed_at=closed_at)
+                await _close_superseded(
+                    eng, storage, ns, prior, written, closed_at=closed_at, wrong=wrong
+                )
             await settle_disputes(eng, storage, ns)
         if ended_by is not None and written.record_id == record.record_id:
             newer = await storage.get_record(ended_by)
             if newer is not None and newer.status is RecordStatus.ACTIVATED:
                 end = max(newer.valid_from, written.valid_from)
-                await _close_superseded(eng, storage, ns, written.record_id, newer, closed_at=end)
+                await _close_superseded(
+                    eng, storage, ns, written.record_id, newer, closed_at=end, wrong=wrong
+                )
         if contests is not None and not written.quarantined:
             await flag_dispute(eng, storage, ns, written)
     if planned and eng._consolidation_option("auto_watch", False):
@@ -558,11 +565,13 @@ async def _close_superseded(
     successor: MemoryRecord,
     *,
     closed_at: datetime | None = None,
+    wrong: bool = False,
 ) -> bool:
     """RM-22 / RM-54 (lock held): archive the live prior claim ``target_id`` as superseded by
     ``successor``. Its canonical envelope keeps every field but ``status`` (``superseded``);
     the record keeps its text and evidence, so a known-time read before the change still finds
-    it. ``closed_at`` is when it ended (default: when the successor became valid). False (nothing written) when the target is not a live claim of ``ns``."""
+    it. ``closed_at`` is when it ended (default: when the successor became valid). A ``wrong``
+    claim never held: its interval is empty, so no date reads it as true. False (nothing written) when the target is not a live claim of ``ns``."""
     from memspine.trust.pipeline.erasure_state import visible_id
 
     target = await storage.get_record(target_id)
@@ -602,7 +611,7 @@ async def _close_superseded(
             fingerprint_updates["restatement_support"] = None
     closed = target.model_copy(
         update={
-            "valid_to": closed_at or successor.valid_from,
+            "valid_to": target.valid_from if wrong else closed_at or successor.valid_from,
             "superseded_at": now,
             "status": RecordStatus.ARCHIVED,
             "evolve_to": successor.record_id,

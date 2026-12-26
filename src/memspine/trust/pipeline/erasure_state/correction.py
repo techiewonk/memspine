@@ -293,6 +293,26 @@ def _value(record: MemoryRecord) -> str | None:
     return str(found).casefold() if found else None
 
 
+async def _true_until(
+    storage: Any, close_event: MemoryEvent, blocker_id: str
+) -> dict[str, Any] | None:
+    """A claim closed as never true, by a correction that is erased, was true after all until
+    the claim that still keeps it closed (RM-168). The record with that end, if it needs one."""
+    closed = close_event.payload["record"]
+    current = await storage.get_record(closed["record_id"])
+    blocker = await storage.get_record(blocker_id)
+    if (
+        current is None
+        or blocker is None
+        or current.status is not RecordStatus.ARCHIVED
+        or current.valid_to != current.valid_from
+        or _said(blocker) <= current.valid_from
+    ):
+        return None
+    ended = current.model_copy(update={"valid_to": _said(blocker)})
+    return dict(ended.model_dump(mode="json"))
+
+
 async def _kept_closed_by(
     eng: Any,
     storage: Any,
@@ -391,9 +411,29 @@ async def _restore_closed(
             "successor_id": successor_id,
             "blocker_id": blocker,
         }
+        ended = await _true_until(storage, close_event, blocker)
+        if ended is not None:
+            waits["valid_to"] = ended["valid_to"]
+        # The note first: a restore can only follow an end that it explains.
         if not any(waits.items() <= e.payload.items() for e in events):
             await _marker(eng, ns, waits)
+        if ended is not None:
+            await eng._append_and_project(
+                MemoryEvent(
+                    kind=EventKind.WRITE, namespace=ns, actor="system", payload={"record": ended}
+                )
+            )
+            if eng._semantic is not None:
+                eng._semantic.invalidate_index(ns)
         return False
+    #: ends given to the claim since, by :func:`_true_until`
+    ends = {
+        e.payload.get("valid_to")
+        for e in events
+        if e.kind is EventKind.MARKER
+        and e.payload.get("marker") == _WAITING
+        and e.payload.get("prior_id") == prior_id
+    } - {None}
     # Multiple recorded successors from this target do not establish a unique predecessor.
     if sum(target_id == prior_id for _, target_id, _ in closures) != 1:
         return False
@@ -431,7 +471,7 @@ async def _restore_closed(
         if (
             snapshot.get("status") != RecordStatus.ARCHIVED.value
             or snapshot.get("evolve_to") != successor_id
-            or snapshot.get("valid_to") != close_snapshot.get("valid_to")
+            or snapshot.get("valid_to") not in {close_snapshot.get("valid_to"), *ends}
             or snapshot.get("superseded_at") != close_snapshot.get("superseded_at")
             or not isinstance(snapshot_envelope, dict)
             or snapshot_envelope.get("status") != "superseded"
@@ -504,7 +544,8 @@ async def _restore_closed(
     else:
         try:
             expected_valid_to = datetime.fromisoformat(str(raw_valid_to).replace("Z", "+00:00"))
-            if expected_valid_to != current.valid_to:
+            known_ends = {expected_valid_to, *(datetime.fromisoformat(str(e)) for e in ends)}
+            if current.valid_to not in known_ends:
                 return False
         except ValueError:
             return False

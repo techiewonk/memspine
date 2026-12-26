@@ -118,6 +118,7 @@ class DepositPart(WindowState):
                                 "action": target.action,
                                 "decided_by": target.decided_by,
                                 "confidence": target.confidence,
+                                **({"wrong": True} if target.wrong else {}),
                             },
                         }
                     }
@@ -172,6 +173,7 @@ class DepositPart(WindowState):
                 trust_cap=envelope.assessment.source_trust,
                 envelope=stored_envelope.model_dump(mode="json"),
                 also_ends=also,
+                wrong=target is not None and target.wrong,
                 **change,
             )
             if stored is None:

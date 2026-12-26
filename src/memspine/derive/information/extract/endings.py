@@ -121,7 +121,7 @@ _OWN_WORDS = re.compile(r"\W*(?:I|I['\u2019]\w+|my|we)\b|\W*$", re.IGNORECASE)
 _TAKES_BACK = re.compile(
     r"\b(?:kidding|joking?|jokes?|almost|nearly|plan\w*|dream\w*|woke|pretend\w*|imagin\w*|not true"
     r"|wish|mean|meant|sa(?:y|id|ying)|sentence|phrase|text|translat\w*|correct\w*|grammar|writ\w*"
-    r"|wrote|read|quot\w*|story|novel|game|again|back|still|changed my mind|will|going to"
+    r"|wrote|read|quot\w*|story|novel|character|game|again|back|still|changed my mind|will|going to"
     r"|never|mistake|at the time|line)\b|\?",
     re.IGNORECASE,
 )

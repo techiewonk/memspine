@@ -62,6 +62,26 @@ resolver:
   kinds an unclear change is flagged.
 - An allergy, illness or medicine ends only on clear words, never by a model.
 
+## Corrections in detail
+
+A correction says the known fact was wrong, not that it is over. The wrong fact is kept, but the
+time in which it held is empty, so no date and no "used to" reads it as true (RM-168).
+
+| Words | What happens |
+|---|---|
+| "Actually / Sorry / No, I live in Lisbon, not Porto." | Porto was wrong, Lisbon holds; also for jobs and partners. More than a day after Porto it is a change, so Porto becomes past |
+| "Correction: I live in Lisbon." | The same, however long after, when exactly one home is known; also for jobs; with several, nothing is guessed and they are flagged |
+| "Sorry, it's Lisbon, not Porto." | The same when it replies to the message that says Porto, or comes right after it, within ten minutes. Only an assistant's turn that asks nothing and does not name Porto may stand between: "it" may be the meeting |
+| "I meant Lisbon, not Porto." | The same, without the ten minutes |
+| "Actually, I live in Lisbon." | Not a correction: it may be new. It is judged like any second value |
+
+The sentence check is the one used for endings: the whole sentence, the speaker's own message, no
+quote, joke, question or text to translate. A corrected home also takes back the move to it, and a
+fact that arrives after its own correction is stored as if it had come first. Erasing the correction brings
+the earlier fact back, or gives it its true end when a later move is what ended it.
+
+Limit: the corrected value holds from the day of the correction, not from the day of the mistake.
+
 ## Consequences
 
 - Endings cover home, employer, partner, likes, dislikes and goals. The change rule covers every

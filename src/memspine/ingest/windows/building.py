@@ -187,6 +187,7 @@ def _build_windows(eng: Any, config: MemspineConfig) -> WindowPipeline | None:
         non_generative_extractor=configured_fact_extractor,
         remove_derived=_remove_window_derived(eng),
         list_claims=_live_claims(eng) if rule_only else None,
+        list_session=storage.list_session_records,
         decide_change=_decide_change(eng),
         resolver=getattr(eng, "_entity_resolve_stage", None),
         resolver_enabled=config.write.resolver,

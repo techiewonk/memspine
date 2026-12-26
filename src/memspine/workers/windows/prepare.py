@@ -518,6 +518,7 @@ class PreparePart(WindowState):
                             )
                         )
                 result, cited = await self._resolve_pending(ns, record, result)
+                result = await self._resolve_corrections(ns, record, scope, result, facts, targets)
                 if self._non_generative_extractor is None:
                     bound, parent = await self._reply_move_origin(ns, record, scope)
                     if bound is not None and parent is not None:
