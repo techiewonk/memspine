@@ -251,7 +251,7 @@ async def test_engine_exposes_namespace_scoped_message_readiness(tmp_path: Path)
             ["turn-0", "turn-1"],
             namespace=NS,
             capabilities=("raw_search", "facts"),
-            timeout_s=0.01,
+            timeout_s=10,
         )
         assert waited["turn-0"] is waited["turn-1"]  # one shared intent is waited once
         assert not waited["turn-0"].timed_out

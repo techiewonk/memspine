@@ -123,8 +123,8 @@ async def test_same_named_people_stay_distinct_and_search_still_works() -> None:
 async def test_public_write_ignores_large_other_namespace_backlog(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(entity_index_module, "_CATCH_UP_PAGE", 2)
-    monkeypatch.setattr(entity_index_module, "_CATCH_UP_PAGES", 1)
+    monkeypatch.setattr(entity_index_module.projector, "_CATCH_UP_PAGE", 2)
+    monkeypatch.setattr(entity_index_module.projector, "_CATCH_UP_PAGES", 1)
     eng = await _engine()
     try:
         await eng.write("Alice paints", namespace=NS, entity="Alice")
@@ -148,8 +148,8 @@ async def test_public_write_ignores_large_other_namespace_backlog(
 async def test_public_write_defers_when_own_namespace_backlog_exceeds_budget(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(entity_index_module, "_CATCH_UP_PAGE", 2)
-    monkeypatch.setattr(entity_index_module, "_CATCH_UP_PAGES", 1)
+    monkeypatch.setattr(entity_index_module.projector, "_CATCH_UP_PAGE", 2)
+    monkeypatch.setattr(entity_index_module.projector, "_CATCH_UP_PAGES", 1)
     eng = await _engine()
     try:
         await eng.write("Alice paints", namespace=NS, entity="Alice")

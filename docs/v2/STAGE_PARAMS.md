@@ -119,7 +119,6 @@ No tunable keys.
 | `firewall.max_content_chars` | `null` | int \| None ge 1 | Quarantine non-privileged writes longer than this (size anomaly). | - | - |
 | `firewall.pii` | `off` | off \\| redact \\| tag | PII pack (phone, Luhn-checked card, US SSN, mod-97 IBAN, IPv4/IPv6) over content, entity, attribute and tags: `redact` masks each match as `[REDACTED:<kind>]`; | - | - |
 | `firewall.pii_extended` | `false` | bool | With `pii` on, the cue-anchored kinds without a checksum: card numbers after a card cue, bank accounts, passports, driving licences, licence plates, street addresses (only the value is masked). | - | - |
-| `firewall.protected_keys` | `[]` | list[str] | Fact keys (`entity` or `entity.attribute`) only operator/system sources may write; others are quarantined. | - | - |
 | `firewall.redact_secrets` | `false` | bool | Replace cloud keys, VCS/chat tokens, JWTs, private keys, `key=value` credentials and emails with `[REDACTED:<kind>]` at write, in content, entity, attribute and tags. | - | - |
 | `firewall.sensitive_topics` | `false` | bool | Tag GDPR art. 9-style topics (health, religion, sexual orientation, politics, ethnicity, legal, financial hardship; | - | - |
 | `firewall.signals.anomaly` | `true` | bool | The embedding-outlier signal. | - | - |
@@ -262,10 +261,6 @@ Models:
 ## A20 Item validation and repair
 
 `windows._compile_items` → `derive/items.process_items` → `envelope_compiler`, `derive/compile.compile_items`
-
-| Key | Default | Type / range | Effect | Rebuild | Screens |
-|---|---|---|---|---|---|
-| `write.role_policy` | `false` | bool | `true`: raw storage keeps every role, and derivation reads only what the role allows. | ingest | S62 |
 
 Prompts:
 

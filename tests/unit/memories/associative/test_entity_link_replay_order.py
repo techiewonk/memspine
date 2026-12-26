@@ -268,8 +268,8 @@ async def test_pending_alias_pins_history_until_lagging_record_arrives() -> None
 async def test_pending_alias_scans_later_forget_before_certifying(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(module, "_CATCH_UP_PAGE", 1)
-    monkeypatch.setattr(module, "_CATCH_UP_PAGES", 1)
+    monkeypatch.setattr(module.projector, "_CATCH_UP_PAGE", 1)
+    monkeypatch.setattr(module.projector, "_CATCH_UP_PAGES", 1)
     storage = IndexStorage()
     evidence = MemoryRecord(
         record_id="evidence", namespace="default", memory_type="semantic", content="evidence"

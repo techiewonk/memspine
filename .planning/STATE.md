@@ -51,5 +51,5 @@ None yet.
 ## Session Continuity
 
 Last session: 2026-12-26
-Stopped at: Phase 18 review findings being fixed; three modules still to split
+Stopped at: Phase 18 review findings fixed; second review next, then Phase 19
 Resume file: None

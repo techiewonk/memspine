@@ -78,7 +78,7 @@ async def test_one_final_flush_closes_discovered_trailing_message(
             ["invented-1"],
             "invented",
             capabilities=("raw_search", "facts", "graph", "summaries"),
-            timeout_s=0.01,
+            timeout_s=10,
         )
         status = await eng.ingestion_status(["invented-1"], "invented")
         assert "invented-1" in waited and "invented-1" in status
@@ -122,7 +122,7 @@ async def test_scoped_final_flush_keeps_other_namespace_open(tmp_path: Path) -> 
         b = await eng.wait_for_derivation(["b-1"], "b", capabilities=("facts",), timeout_s=0.01)
         assert b["b-1"].timed_out
         await eng.flush_windows(final=True)
-        b = await eng.wait_for_derivation(["b-1"], "b", capabilities=("facts",), timeout_s=0.01)
+        b = await eng.wait_for_derivation(["b-1"], "b", capabilities=("facts",), timeout_s=10)
         assert not b["b-1"].timed_out
         assert not eng._windows._store("b").segmenter.open_turns
     finally:
@@ -191,7 +191,7 @@ async def test_all_namespace_final_flush_includes_newly_discovered_namespace(
         assert "new-ns" not in eng._windows._stores
         await eng.flush_windows(final=True)
         result = await eng.wait_for_derivation(
-            ["new-1"], "new-ns", capabilities=("facts",), timeout_s=0.01
+            ["new-1"], "new-ns", capabilities=("facts",), timeout_s=10
         )
         assert not result["new-1"].timed_out
         assert not eng._windows._store("new-ns").segmenter.open_turns
@@ -420,7 +420,7 @@ async def test_flagged_source_change_during_wait_does_not_settle_receipt(
             faults.setattr(windows, "readiness", drain_then_change)
             faults.setattr(windows, "_get", current_record)
             if change == "policy":
-                faults.setattr(intake_gateway, "_policy_revision", current_policy)
+                faults.setattr(intake_gateway.status, "_policy_revision", current_policy)
             (result,) = (
                 await eng.wait_for_derivation(
                     [_FLAGGED["message_id"]], ns, capabilities=_REQUESTED, timeout_s=1

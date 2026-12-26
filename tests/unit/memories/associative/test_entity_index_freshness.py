@@ -110,7 +110,7 @@ async def test_other_namespaces_backlog_never_defers(
     log = _SharedLog()
     a = _Process(log)
     first = await a.write(_rec(make_record, "Alice"))
-    for i in range(module._CATCH_UP_PAGE * module._CATCH_UP_PAGES + 10):
+    for i in range(module.projector._CATCH_UP_PAGE * module.projector._CATCH_UP_PAGES + 10):
         log.append(  # unprojected events of ANOTHER namespace
             MemoryEvent(kind=EventKind.FORGET, namespace="other", payload={"record_id": f"x{i}"})
         )
@@ -124,7 +124,7 @@ async def test_direct_resolution_ignores_other_namespace_only_backlog(
     log = _SharedLog()
     process = _Process(log)
     first = await process.write(_rec(make_record, "Alice"))
-    for i in range(module._CATCH_UP_PAGE * module._CATCH_UP_PAGES + 1):
+    for i in range(module.projector._CATCH_UP_PAGE * module.projector._CATCH_UP_PAGES + 1):
         log.append(
             MemoryEvent(kind=EventKind.FORGET, namespace="other", payload={"record_id": f"x{i}"})
         )
@@ -142,8 +142,8 @@ async def test_direct_resolution_ignores_other_namespace_only_backlog(
 async def test_scoped_catchup_exact_boundary_and_over_budget(
     make_record: Callable[..., MemoryRecord], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(module, "_CATCH_UP_PAGE", 2)
-    monkeypatch.setattr(module, "_CATCH_UP_PAGES", 1)
+    monkeypatch.setattr(module.projector, "_CATCH_UP_PAGE", 2)
+    monkeypatch.setattr(module.projector, "_CATCH_UP_PAGES", 1)
     log = _SharedLog()
     process = _Process(log)
     first = await process.write(_rec(make_record, "Alice"))
@@ -235,8 +235,8 @@ async def test_another_processs_unprojected_write_is_caught_up(
 async def test_a_capped_backlog_defers_then_the_resolution_pass_links_it(
     make_record: Callable[..., MemoryRecord], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(module, "_CATCH_UP_PAGE", 2)
-    monkeypatch.setattr(module, "_CATCH_UP_PAGES", 1)
+    monkeypatch.setattr(module.projector, "_CATCH_UP_PAGE", 2)
+    monkeypatch.setattr(module.projector, "_CATCH_UP_PAGES", 1)
     log = _SharedLog()
     a, b = _Process(log), _Process(log)
     b_event = log.append(await b.resolve(_rec(make_record, "Alice")))

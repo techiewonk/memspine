@@ -226,7 +226,7 @@ async def test_a_discovery_failure_does_not_fail_the_write(
 
     try:
         with monkeypatch.context() as patch:
-            patch.setattr(gateway, "discover_committed_derivations", locked)
+            patch.setattr(gateway.door, "discover_committed_derivations", locked)
             record = await eng.write(
                 "Mira adopted a greyhound named Juno.",
                 namespace="a",

@@ -509,8 +509,8 @@ async def test_an_unprovable_watermark_is_deferred_until_the_backlog_is_caught_u
     log.append(await b.mint(_rec(make_record, "Zed")))  # projected by no one yet
     for i in range(30):
         log.append(await b.mint(_rec(make_record, f"P{i}")))
-    monkeypatch.setattr(entity_index_module, "_CATCH_UP_PAGE", 8)
-    monkeypatch.setattr(entity_index_module, "_CATCH_UP_PAGES", 1)
+    monkeypatch.setattr(entity_index_module.projector, "_CATCH_UP_PAGE", 8)
+    monkeypatch.setattr(entity_index_module.projector, "_CATCH_UP_PAGES", 1)
     deferred = 0
     for _ in range(10):
         known = await cursor("a", "")
