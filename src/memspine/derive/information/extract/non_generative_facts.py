@@ -65,6 +65,7 @@ _RULE_TO_PREDICATE = {
     "likes": "likes",
     "dislikes": "dislikes",
     "plans": "has_goal",
+    "partner": "partner_of",
 }
 _CORRECTION = re.compile(r"\b(?:correction|I meant|rather than|not .+ but)\b", re.IGNORECASE)
 UnresolvedReason = Literal[
@@ -106,6 +107,7 @@ OBJECT_TYPES: Mapping[str, tuple[ValueKind, EntityType | None]] = {
     "likes": ("text", None),
     "dislikes": ("text", None),
     "has_goal": ("text", None),
+    "partner_of": ("entity", "person"),
 }
 
 
@@ -828,6 +830,8 @@ def mine_grounded_facts(record: MemoryRecord, scope: OwnerScope) -> FactStageRes
     # typed measurements; an explicit cancellation is a pending change of a prior claim.
     ruled = discourse_rules.message_rules(record, scope, owner)
     ruled.facts.extend(endings.endings(record, scope, owner))
+    partners = endings.plain_partners(record) if facts else set()
+    facts = [f for f in facts if f.predicate != "partner_of" or f.object.casefold() in partners]
     facts = [
         f
         for f in facts  # "I no longer like chess" ends a like; it is not a dislike

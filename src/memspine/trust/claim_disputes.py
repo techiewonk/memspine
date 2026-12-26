@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
+from memspine.semantics import load_builtin_registry
 from memspine.store.events import EventKind, MemoryEvent
 from memspine.store.records import MemoryRecord, RecordStatus
 
@@ -17,12 +18,19 @@ __all__ = ["CHANGEABLE", "DISPUTED", "claim_key", "claim_value", "flag_dispute",
 
 DISPUTED = "disputed"
 
-#: Facts of which a person usually has one at a time, but may have several.
-CHANGEABLE = frozenset({"resides_in", "employed_by"})
+#: Facts of which a person usually has one at a time, or that never change (ADR-107).
+CHANGEABLE = frozenset(
+    name
+    for name, spec in load_builtin_registry().predicates.items()
+    if spec.change in ("one", "fixed")
+)
 
 
 def claim_key(record: MemoryRecord) -> tuple[str, str] | None:
-    """``(person, predicate)`` of a home or job fact, else None."""
+    """``(subject, predicate)`` of a fact that has one value at a time, else None."""
+    assessment = (record.fingerprint.envelope or {}).get("assessment") or {}
+    if assessment.get("modality") == "negated":  # "no longer X" is no second value
+        return None
     for tag in record.tags:
         if tag.startswith("predicate:") and tag[10:] in CHANGEABLE and record.entity:
             return record.entity.casefold(), tag[10:]

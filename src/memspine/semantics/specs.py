@@ -127,6 +127,13 @@ class PredicateSpec(_Spec):
     cardinality: Cardinality
     cardinality_scope: tuple[CardinalityScopeKey, ...] = ()
     transition_policy: Literal["explicit_only", "append_only"]
+    #: ADR-107: what a second value means. ``one``: usually one at a time, so clear words let the
+    #: new one replace the known one, else both stay, flagged. ``fixed``: never changes, so two
+    #: values are a conflict and both are flagged. ``many``: any number hold at once. ``once``: it
+    #: happened, and nothing replaces it.
+    change: Literal["one", "fixed", "many", "once"] = "many"
+    #: the predicate a newer claim about the same thing ends: likes and dislikes
+    opposite: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]*$")
     closed_world: Literal[False] = False
     allowed_source_origins: tuple[SourceOrigin, ...] = Field(min_length=1)
     property_category: PropertyCategory | None = None
@@ -155,6 +162,8 @@ class PredicateSpec(_Spec):
             raise ValueError("duplicate role declaration")
         if not set(self.required_roles) <= set(self.role_names):
             raise ValueError("required roles must be declared")
+        if (self.semantics == "event") != (self.change == "once"):
+            raise ValueError("an event, and only an event, happens once")
         scope = self.cardinality_scope
         if len(set(scope)) != len(scope):
             raise ValueError("duplicate cardinality scope key")

@@ -24,8 +24,8 @@ BUILTIN_PACK_FILES: Mapping[str, str] = MappingProxyType(
 )
 BUILTIN_PACK_DIGESTS: Mapping[str, str] = MappingProxyType(
     {
-        "memspine.core": "0ce2240f2d3541e8abc97b2c8b956470c4cd7835dc4c4da25f51a6b692efa8d6",
-        "memspine.proposed": "61d5b33823636589ef4c43635ec451d18f23e6a02e41cca88bed724d4e36cefa",
+        "memspine.core": "1ec9e22c51684ffdb9db5c1cb3e7b02ffb501af5dcc147e56c4ab3735554fc54",
+        "memspine.proposed": "c346bd86fb0664ff4cfa9742d61718dbca083ada48e935d75decc00d768c821a",
     }
 )
 
@@ -131,6 +131,11 @@ class SemanticRegistry:
         names |= {("property", n) for n in self.properties} | {("role", n) for n in self.roles}
         if not self._withdrawn <= names:
             raise ValueError("withdrawal names an unknown definition")
+        for name, spec in self.predicates.items():
+            if spec.opposite is not None:
+                other = self.predicates.get(spec.opposite)
+                if other is None or other.opposite != name:
+                    raise ValueError(f"{name} and its opposite must name each other")
         views: dict[str, str] = {}
         families: dict[str, PredicateSpec] = {}
         for predicate in self.predicates.values():

@@ -1,8 +1,8 @@
 """F10 preference (docs/BI01_CONTRACT_REWRITE_PLAN.md "Expanded synthetic fixtures (RM-54)").
 
-Initially likes tea; later explicitly dislikes it. Both claims keep their time and authority
-(the history is preserved), and the later evidence is invisible to an earlier known-time or
-as-of read."""
+Initially likes tea; later explicitly dislikes it. The dislike ends the like (ADR-107), and both
+claims keep their time and authority (the history is preserved). The later evidence is invisible
+to an earlier known-time or as-of read."""
 
 from __future__ import annotations
 
@@ -37,10 +37,11 @@ async def test_f10_preference_history_known_time_replay_and_erasure(
         cut = await tick()
         [disliked] = await send(eng, [msg("p-2", "Mira", "I dislike tea.", "2026-09-01T09:00Z")])
         await settle(eng)
-        found = await claims(eng)
+        found = await claims(eng, superseded=True)
         [like] = by_predicate(found, "likes")
         [dislike] = by_predicate(found, "dislikes")
         assert (like.object, dislike.object) == ("tea", "tea")
+        assert (like.status, dislike.status) == ("superseded", "active")
         assert like.principal == dislike.principal == "Mira"
         assert like.sources == (liked.record_id,) and dislike.sources == (disliked.record_id,)
         assert like.valid_from == datetime(2026, 3, 1, 9, tzinfo=UTC)
@@ -57,7 +58,7 @@ async def test_f10_preference_history_known_time_replay_and_erasure(
         assert await read_claims(eng, QUERY, recorded_before=cut) == ["Mira likes tea"]
         june = datetime(2026, 6, 1, tzinfo=UTC)
         assert await read_claims(eng, QUERY, as_of=june) == ["Mira likes tea"]
-        assert sorted(await semantic_hits(eng, QUERY)) == ["Mira dislikes tea", "Mira likes tea"]
+        assert await semantic_hits(eng, QUERY) == ["Mira dislikes tea"]
 
         await assert_replay(eng, ["Mira", "tea"])
         await assert_erased(eng, disliked, [dislike.record_id], QUERY)

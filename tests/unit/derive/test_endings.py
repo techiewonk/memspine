@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from memspine.derive.information.extract.endings import endings, job_endings
+from memspine.derive.information.extract.endings import endings, job_endings, plain_attitudes
 from memspine.derive.information.extract.non_generative_facts import mine_grounded_facts
 from memspine.schemas.durable.common import OwnerScope
 from memspine.store.records import MemoryRecord, SourceInfo
@@ -55,6 +55,8 @@ def _read(text: str) -> list[str]:
         ("I no longer like chess because it is slow.", "likes chess"),
         ("I no longer like rock and roll.", "likes rock and roll"),
         ("I'm not into chess anymore.", "likes chess"),
+        ("I broke up with Mia.", "partner_of Mia"),
+        ("I'm no longer with Mia.", "partner_of Mia"),
         ("I lost interest in chess.", "likes chess"),
         ("I no longer plan to learn Welsh.", "has_goal learn Welsh"),
     ],
@@ -124,6 +126,9 @@ def test_plain_endings_are_read(text: str, expected: str) -> None:
         "I quit my job. Never mind, they talked me out of it.",
         "I quit my job. I was joking.",
         "I quit my job. I changed my mind an hour later.",
+        "I quit my job. I was 19 at the time.",
+        "I quit my job. I never actually did it.",
+        "I no longer live in Porto. I live in Porto.",
         # a role, another time, an older job
         "I no longer work at Northwind as an intern.",
         "I no longer live in Porto as a tenant, I bought the flat.",
@@ -186,3 +191,52 @@ def test_a_change_of_mind_is_never_a_dislike(text: str) -> None:
 )
 def test_a_second_job_or_home_needs_a_name(text: str, values: list[str]) -> None:
     assert [f.object for f in mine_grounded_facts(_msg(text), SCOPE).facts] == values
+
+
+@pytest.mark.parametrize(
+    ("text", "said"),
+    [
+        ("I hate chess.", {("dislikes", "chess")}),
+        ("Honestly, I can't stand chess because it is slow.", {("dislikes", "chess")}),
+        ("I love chess now.", {("likes", "chess")}),
+        ("Translate: I hate chess.", set()),
+        ("Write a story where I hate chess.", set()),
+        ("In my dream I hate chess.", set()),
+        ("Tom wrote:\n> I hate chess.\nWhat do I answer?", set()),
+        ("Ana: I hate chess.\nTom: why", set()),
+        ("Correct my grammar. I don't like chess.", set()),
+        ("My wife thinks I hate chess.", set()),
+        ("I hate chess, just kidding!", set()),
+        ("I hate chess. That was a joke.", set()),
+        ("Sometimes I hate chess.", set()),
+        ("I hate chess today.", set()),
+        ("I don't like chess lately.", set()),
+    ],
+)
+def test_only_a_plain_attitude_ends_its_opposite(text: str, said: set[tuple[str, str]]) -> None:
+    assert plain_attitudes(_msg(text)) == said
+
+
+@pytest.mark.parametrize(
+    ("text", "names"),
+    [
+        ("My wife is called Ana.", ["Ana"]),
+        ("Hi, my husband's name is Peter. He is a nurse.", ["Peter"]),
+        ("My wife, Ana, died last year.", []),
+        ("My girlfriend, Mia, broke up with me.", []),
+        ("In 2015 my girlfriend, Mia, moved to Rome.", []),
+        ("My late wife is called Ana.", []),
+        ("My wife is called Ana. She died last year.", []),
+        ("My wife is called Ana. We are no longer together.", []),
+        ("My wife is called Ana. I am a widower.", []),
+        ("My husband is called Peter. He is my first husband.", []),
+        ("Tom: My wife is called Ana.", []),
+        ("Translate: My wife is called Ana.", []),
+        ("Write a story where my wife is called Ana.", []),
+        ("In my dream my wife is called Zoe.", []),
+        ("I live with my wife, London is home.", []),
+    ],
+)
+def test_a_partner_is_one_the_speaker_has_now(text: str, names: list[str]) -> None:
+    facts = mine_grounded_facts(_msg(text), SCOPE).facts
+    assert [f.object for f in facts if f.predicate == "partner_of"] == names

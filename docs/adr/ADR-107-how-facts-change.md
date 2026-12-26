@@ -1,7 +1,8 @@
 # ADR-107: How facts change, for every kind of fact
 
 **Status:** accepted (owner 2026-12-26). Extends ADR-099, ADR-101 and ADR-103 (homes and jobs).
-Built so far: endings (point 1, plan 20-04). The other points are decided, not built.
+Built so far: endings (point 1, plan 20-04) and the change rule per kind of fact (plan 20-03). The
+other points are decided, not built.
 
 ## Decision
 
@@ -38,8 +39,32 @@ Built so far: endings (point 1, plan 20-04). The other points are decided, not b
   others then no longer find it, and are not told why.
 - "I don't like X" without "any more" stays a dislike.
 
+## What a second value means
+
+Each kind of fact carries a `change` rule in the vocabulary (`semantics/catalog.json`), read by one
+resolver:
+
+| `change` | Kinds | A second value |
+|---|---|---|
+| `one` | home, workplace, employer, spouse, partner, where something is, due date | clear words replace the known one; otherwise both stay, flagged |
+| `fixed` | birthplace | both stay, flagged: a conflict |
+| `many` | everything else that lasts: likes, goals, friends, belongings, health | both hold; each ends only when it is said |
+| `once` | events | never replaced |
+
+- `likes` and `dislikes` are opposites: the newer one ends the older for the same thing only, and
+  only when it is said as plainly as an ending. "Sometimes I hate chess" or a text to translate
+  leaves both.
+- A partner is read only from a plain "my wife is called Ana". "My wife, Ana, died" or "my
+  girlfriend, Mia, moved to Rome" says nothing certain about today, so nothing is stored.
+- Where somebody grew up and their home country may have several true values ("Porto", "Portugal"),
+  so they are not flagged. Workplace and place have the same problem until places can be compared.
+- The model of ADR-105 was checked on homes and jobs, so it is asked about those only. For other
+  kinds an unclear change is flagged.
+- An allergy, illness or medicine ends only on clear words, never by a model.
+
 ## Consequences
 
-- Kinds of facts covered: home, employer, likes, dislikes, goals. Other kinds follow with their
-  change rule in the vocabulary (plan 20-03).
+- Endings cover home, employer, partner, likes, dislikes and goals. The change rule covers every
+  kind in the vocabulary, but the rules only read those six from a message; the rest needs the
+  local model.
 - English wordings only (RM-188). Unusual wordings are for the local model (point 2).

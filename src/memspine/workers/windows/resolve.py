@@ -110,7 +110,7 @@ class ResolvePart(WindowState):
         """RM-169: let "I no longer X" end the known fact it names, and "I quit my job" the one
         known job. No value takes its place and no opposite fact is written. A fact that was said
         before its own ending but arrives later is history, and a fact stated again after its
-        ending ends the ending."""
+        ending ends the ending. A new dislike ends the like of the same thing (``opposite``)."""
         from memspine.derive.information.extract import endings
         from memspine.derive.information.extract.non_generative_facts import (
             OBJECT_TYPES,
@@ -118,7 +118,9 @@ class ResolvePart(WindowState):
             assertion_owner,
         )
         from memspine.derive.knowledge import claim_change as change
+        from memspine.semantics import load_builtin_registry
 
+        predicates = load_builtin_registry().predicates
         owner = assertion_owner(record)
         facts = list(result.facts)
         quitting = result.extraction_assessment == "no_supported_rule" or bool(facts)
@@ -183,6 +185,8 @@ class ResolvePart(WindowState):
                     and env.assessment.modality == "asserted"
                     and not later(fact, when)
                 }
+                if any(name in record.content.casefold() for name in jobs):
+                    continue  # "I quit my job. I start at Northwind on Monday."
                 if len(jobs) == 1:
                     [job] = jobs.values()
                     facts.append(
@@ -190,10 +194,14 @@ class ResolvePart(WindowState):
                     )
                 elif jobs:
                     unresolved.append(endings.ambiguous_ending(record, span))
+        plainly = endings.plain_attitudes(record)
         for index, fact in enumerate(facts):
             if fact.predicate not in OBJECT_TYPES or fact.target is not None:
                 continue
             ending = fact.polarity == "negative"
+            opposite = None
+            if (fact.predicate, fact.object.casefold()) in plainly:
+                opposite = predicates[fact.predicate].opposite
             past: list[str] = []
             newer: list[tuple[datetime, str]] = []
             stored: dict[str, str] = {}
@@ -201,9 +209,13 @@ class ResolvePart(WindowState):
                 if (
                     other is None
                     or env.registry is None
-                    or env.registry.predicate != fact.predicate
                     or other.value.casefold() != fact.object.casefold()
-                    or (env.assessment.modality == "negated") is ending
+                ):
+                    continue
+                negated = env.assessment.modality == "negated"
+                same = env.registry.predicate == fact.predicate
+                if not (same and negated is not ending) and not (
+                    env.registry.predicate == opposite and not negated
                 ):
                     continue
                 [(kind, key)] = ref.items()
@@ -233,7 +245,7 @@ class ResolvePart(WindowState):
         window: Sequence[SemanticEnvelope],
         targets: Mapping[str, Any],
     ) -> Any:
-        """ADR-103: say what a new home or job of ``record`` means for the ones already known.
+        """ADR-103, ADR-107: say what a new value (home, job, partner, ...) means for the known one.
         Rules decide first; ``decide_change`` (a local model) is asked only when they cannot.
         Without a sure answer both facts stay and are flagged. ``window`` holds the claims of
         this window's earlier turns and ``targets`` what those already ended."""
@@ -346,7 +358,11 @@ class ResolvePart(WindowState):
             by, confidence = "rules", None
             if outcome == "unclear":
                 by = "default"
-                if len(rivals) == 1 and self._decide_change is not None:
+                if (
+                    len(rivals) == 1
+                    and self._decide_change is not None
+                    and fact.predicate in change.ASK_MODEL
+                ):
                     first, last = sorted((stated, new), key=lambda s: s.said_at)
                     answer = await self._decide_change(first.sentence, last.sentence)
                     if answer is not None:

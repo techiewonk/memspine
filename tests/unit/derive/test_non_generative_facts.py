@@ -278,7 +278,13 @@ def test_contextual_cardinality_requires_declared_scope_before_acceptance() -> N
     spec = (
         load_builtin_registry()
         .predicates["likes"]
-        .model_copy(update={"cardinality": "contextual", "cardinality_scope": ("context",)})
+        .model_copy(
+            update={
+                "cardinality": "contextual",
+                "cardinality_scope": ("context",),
+                "opposite": None,
+            }
+        )
     )
     registry = SemanticRegistry([spec], [], [])
 

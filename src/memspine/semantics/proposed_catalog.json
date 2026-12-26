@@ -9,7 +9,7 @@
   "dependencies": [
     {
       "pack_id": "memspine.core",
-      "digest": "0ce2240f2d3541e8abc97b2c8b956470c4cd7835dc4c4da25f51a6b692efa8d6"
+      "digest": "1ec9e22c51684ffdb9db5c1cb3e7b02ffb501af5dcc147e56c4ab3735554fc54"
     }
   ],
   "predicates": [],

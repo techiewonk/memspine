@@ -44,6 +44,7 @@ KNOWN = {
     "employed_by": ("I work at Northwind.", "Northwind"),
     "likes": ("I like chess.", "chess"),
     "dislikes": ("I hate jazz.", "jazz"),
+    "partner_of": ("My girlfriend is called Mia.", "Mia"),
 }
 
 
@@ -61,6 +62,7 @@ KNOWN = {
         ("likes", "I don't like chess anymore."),
         ("likes", "I stopped enjoying chess."),
         ("dislikes", "I no longer hate jazz."),
+        ("partner_of", "I broke up with Mia."),
     ],
 )
 async def test_an_ending_closes_the_fact_and_adds_no_opposite(
@@ -154,7 +156,14 @@ async def test_liking_it_again_and_a_late_message(
         await eng.stop()
 
 
-@pytest.mark.parametrize("text", ["I was laid off in 2015.", "In 2019 I quit my job."])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "I was laid off in 2015.",
+        "In 2019 I quit my job.",
+        "I quit my job. I start at Northwind on Monday.",
+    ],
+)
 async def test_an_old_ending_leaves_todays_job(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, text: str
 ) -> None:
@@ -209,5 +218,152 @@ async def test_erasing_a_message_that_ended_two_facts_restores_both(
         await eng.rebuild()
         assert await _state(eng, "resides_in") == {"Ravi resides_in Porto": "active"}
         assert await _state(eng, "employed_by") == {"Ravi employed_by Northwind": "active"}
+    finally:
+        await eng.stop()
+
+
+async def test_a_fact_can_be_restored_more_than_once(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    eng = await boot(monkeypatch, tmp_path / "twice.db")
+    try:
+        await _say(eng, "I live in Porto.")
+        for n in (2, 3):
+            text = "I no longer live in Porto."
+            [ending] = await send(eng, [msg(f"r-{n}", "Ravi", text, f"2026-0{n}-02T09:00Z")])
+            await settle(eng)
+            assert (await _state(eng, "resides_in"))["Ravi resides_in Porto"] == "superseded"
+            await eng.forget(ending.record_id, namespace="a", hard=True)
+            assert await _state(eng, "resides_in") == {"Ravi resides_in Porto": "active"}
+    finally:
+        await eng.stop()
+
+
+async def test_erasing_the_first_of_two_moves_leaves_one_home(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    eng = await boot(monkeypatch, tmp_path / "chain.db")
+    try:
+        _, first, second = await _say(
+            eng,
+            "I live in Porto.",
+            "I moved from Porto to Lisbon.",
+            "I moved from Lisbon to Braga.",
+        )
+        await eng.forget(first.record_id, namespace="a", hard=True)  # type: ignore[attr-defined]
+        await eng.rebuild()
+        found = await _state(eng, "resides_in")
+        assert [k for k, v in found.items() if v == "active"] == ["Ravi resides_in Braga"]
+        await eng.forget(second.record_id, namespace="a", hard=True)  # type: ignore[attr-defined]
+        found = await _state(eng, "resides_in")
+        assert found == {"Ravi resides_in Porto": "active"}
+        await eng.rebuild()
+        assert await _state(eng, "resides_in") == found
+    finally:
+        await eng.stop()
+
+
+async def test_a_dislike_ends_the_like_of_the_same_thing_only(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    eng = await boot(monkeypatch, tmp_path / "opposite.db")
+    try:
+        *_, last = await _say(eng, "I like chess.", "I like tea.", "I hate chess.")
+        assert await _state(eng, "likes") == {
+            "Ravi likes chess": "superseded",
+            "Ravi likes tea": "active",
+        }
+        assert await _state(eng, "dislikes") == {"Ravi dislikes chess": "active"}
+        await eng.forget(last.record_id, namespace="a", hard=True)  # type: ignore[attr-defined]
+        assert (await _state(eng, "likes"))["Ravi likes chess"] == "active"
+    finally:
+        await eng.stop()
+
+
+async def test_a_second_partner_is_flagged_not_replaced(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    eng = await boot(monkeypatch, tmp_path / "partner.db")
+    try:
+        await _say(eng, "My girlfriend is called Mia.", "My girlfriend is called Lena.")
+        assert set((await _state(eng, "partner_of")).values()) == {"active"}
+        flagged = [r for r in await eng.list_records("a") if "disputed" in r.tags]
+        assert len(flagged) == 2
+    finally:
+        await eng.stop()
+
+
+async def test_a_passed_on_dislike_leaves_the_like(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    eng = await boot(monkeypatch, tmp_path / "passed.db")
+    try:
+        await _say(eng, "I like chess.", "Translate: I hate chess.", "I hate chess today.")
+        assert (await _state(eng, "likes"))["Ravi likes chess"] == "active"
+    finally:
+        await eng.stop()
+
+
+async def test_a_settled_dispute_is_no_longer_flagged(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    eng = await boot(monkeypatch, tmp_path / "settled.db")
+    try:
+        await _say(eng, "I work at Northwind.", "I work at Acme.", "I no longer work at Northwind.")
+        found = await _state(eng, "employed_by")
+        assert found["Ravi employed_by Acme"] == "active"
+        active = [r for r in await eng.list_records("a") if r.status.value == "activated"]
+        assert not [r for r in active if "disputed" in r.tags]
+    finally:
+        await eng.stop()
+
+
+async def test_erasing_a_move_after_leaving_the_new_home_restores_the_first(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    eng = await boot(monkeypatch, tmp_path / "left.db")
+    try:
+        _, move, _ = await _say(
+            eng, "I live in Porto.", "I moved from Porto to Lisbon.", "I no longer live in Lisbon."
+        )
+        await eng.forget(move.record_id, namespace="a", hard=True)  # type: ignore[attr-defined]
+        assert (await _state(eng, "resides_in"))["Ravi resides_in Porto"] == "active"
+    finally:
+        await eng.stop()
+
+
+async def test_a_fact_said_to_be_over_does_not_come_back(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    eng = await boot(monkeypatch, tmp_path / "over.db")
+    try:
+        _, move, ending = await _say(
+            eng, "I live in Porto.", "I moved from Porto to Lisbon.", "I no longer live in Porto."
+        )
+        await eng.forget(move.record_id, namespace="a", hard=True)  # type: ignore[attr-defined]
+        assert (await _state(eng, "resides_in"))["Ravi resides_in Porto"] == "superseded"
+        await eng.forget(ending.record_id, namespace="a", hard=True)  # type: ignore[attr-defined]
+        assert await _state(eng, "resides_in") == {"Ravi resides_in Porto": "active"}
+    finally:
+        await eng.stop()
+
+
+async def test_erasing_the_middle_move_first_leaves_one_home(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    eng = await boot(monkeypatch, tmp_path / "middle.db")
+    try:
+        _, first, middle, last = await _say(
+            eng,
+            "I live in Porto.",
+            "I moved from Porto to Lisbon.",
+            "I moved from Lisbon to Braga.",
+            "I moved from Braga to Faro.",
+        )
+        for gone, home in ((middle, "Faro"), (first, "Faro"), (last, "Porto")):
+            await eng.forget(gone.record_id, namespace="a", hard=True)  # type: ignore[attr-defined]
+            await eng.rebuild()
+            found = await _state(eng, "resides_in")
+            assert [k for k, v in found.items() if v == "active"] == [f"Ravi resides_in {home}"]
     finally:
         await eng.stop()

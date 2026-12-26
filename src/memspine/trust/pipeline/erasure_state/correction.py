@@ -19,6 +19,9 @@ from memspine.trust.pipeline.erasure_state.witness import (
 )
 from memspine.trust.restatement import valid_proof
 
+#: marker of a claim that comes back once the claim that keeps it closed is erased too
+_WAITING = "correction_restore_waiting"
+
 
 async def prepare_window_correction_compensation(
     eng: Any, storage: Any, ns: str, successor_id: str
@@ -195,6 +198,12 @@ async def _restore_erased_correction(
             and isinstance(successor_id, str)
         ):
             closures.append((event, prior_id, successor_id))
+    undone: dict[str, int] = {}  # a closure that was already taken back no longer counts
+    for event in events:
+        restore = event.payload.get("correction_erasure_restore")
+        if isinstance(restore, dict) and event.seq is not None:
+            undone[str(restore.get("prior_id"))] = event.seq
+    closures = [c for c in closures if (c[0].seq or 0) > undone.get(c[1], -1)]
 
     matches: list[tuple[MemoryEvent, str, str]] = []
     for entry in closures:
@@ -214,7 +223,104 @@ async def _restore_erased_correction(
             restored |= await _restore_closed(
                 eng, storage, ns, witness, events, closures, match, compensation is not None
             )
+    # A claim that stayed closed because of a later one is tried again when that one is gone.
+    for event in events:
+        waits = event.payload
+        if event.kind is not EventKind.MARKER or waits.get("marker") != _WAITING:
+            continue
+        pair = (waits.get("prior_id"), waits.get("successor_id"))
+        if visible_id(eng, str(waits.get("blocker_id"))):
+            continue
+        for closed in closures:
+            if closed[1:] == pair and closed not in matches:
+                restored |= await _restore_closed(
+                    eng, storage, ns, witness, events, closures, closed, True
+                )
     return restored
+
+
+def _negated(record: MemoryRecord) -> bool:
+    assessment = (record.fingerprint.envelope or {}).get("assessment") or {}
+    return bool(assessment.get("modality") == "negated")
+
+
+def _same_kind_from(later: MemoryEvent, closed: MemoryEvent, source_id: str) -> bool:
+    """``later`` closed a claim of the same person and kind as ``closed`` did, and that claim
+    came from the message ``source_id``."""
+    a, b = later.payload.get("record"), closed.payload.get("record")
+    if not isinstance(a, dict) or not isinstance(b, dict):
+        return False
+
+    def key(record: dict[str, Any]) -> tuple[Any, list[str]]:
+        kinds = [t for t in record.get("tags") or [] if str(t).startswith("predicate:")]
+        return record.get("entity"), kinds
+
+    parents = (a.get("source") or {}).get("parents") or []
+    return source_id in parents and bool(key(a)[1]) and key(a) == key(b)
+
+
+def _said(record: MemoryRecord) -> datetime:
+    time = (record.fingerprint.envelope or {}).get("time") or {}
+    at = time.get("source_time")
+    if isinstance(at, datetime):
+        return at
+    return datetime.fromisoformat(at) if isinstance(at, str) else record.valid_from
+
+
+def _value(record: MemoryRecord) -> str | None:
+    found = ((record.fingerprint.envelope or {}).get("object") or {}).get("surface")
+    return str(found).casefold() if found else None
+
+
+async def _kept_closed_by(
+    eng: Any,
+    storage: Any,
+    ns: str,
+    witness: _CorrectionWitness,
+    events: list[MemoryEvent],
+    closures: list[tuple[MemoryEvent, str, str]],
+    close_event: MemoryEvent,
+) -> str | None:
+    """The live claim that still says the claim ``close_event`` closed is over, if any."""
+    snapshot = close_event.payload["record"]
+    prior_id = snapshot["record_id"]
+    # "A to B", then "B to C": without the first move, C still came after A.
+    for later, target_id, next_id in closures:
+        if (
+            (later.seq or 0) <= (close_event.seq or 0)
+            or target_id == prior_id
+            or not _same_kind_from(later, close_event, witness.record_id)
+        ):
+            continue
+        behind = [  # B itself may wait for a D, when "B to C" was erased before
+            str(e.payload.get("blocker_id"))
+            for e in events
+            if e.kind is EventKind.MARKER
+            and e.payload.get("marker") == _WAITING
+            and e.payload.get("prior_id") == target_id
+        ]
+        for record_id in (next_id, *behind):
+            if visible_id(eng, record_id):
+                record = await storage.get_record(record_id)
+                if record is not None and not _negated(record):  # "not in B" names no home
+                    return record_id
+    # "I no longer live in A", said after A and still standing
+    prior = await storage.get_record(prior_id)
+    if prior is None:
+        return None
+    kinds = {t for t in prior.tags if t.startswith("predicate:")}
+    for record in await storage.list_records(ns, "semantic"):
+        if (
+            record.status is RecordStatus.ACTIVATED
+            and record.entity == prior.entity
+            and _negated(record)
+            and kinds <= set(record.tags)
+            and _value(record) == _value(prior)
+            and _said(record) >= _said(prior)
+            and visible_id(eng, record.record_id)
+        ):
+            return str(record.record_id)
+    return None
 
 
 async def _restore_closed(
@@ -258,6 +364,18 @@ async def _restore_closed(
             later_record = await storage.get_record(next_id)
             if later_record is not None and visible_id(eng, next_id):
                 return False
+    blocker = await _kept_closed_by(eng, storage, ns, witness, events, closures, close_event)
+    if blocker is not None:
+        # Erasing also removes the trail to it, so what the claim waits for is noted, by id only.
+        waits: dict[str, object] = {
+            "marker": _WAITING,
+            "prior_id": prior_id,
+            "successor_id": successor_id,
+            "blocker_id": blocker,
+        }
+        if not any(waits.items() <= e.payload.items() for e in events):
+            await _marker(eng, ns, waits)
+        return False
     # Multiple recorded successors from this target do not establish a unique predecessor.
     if sum(target_id == prior_id for _, target_id, _ in closures) != 1:
         return False

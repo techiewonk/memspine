@@ -1,4 +1,7 @@
-"""Does a new home or job replace the one already known? (RM-166, ADR-103)
+"""Does a new value replace the one already known? (RM-166, ADR-103, ADR-107)
+
+It is asked for every kind of fact whose ``change`` rule in the vocabulary is ``one`` (home, job,
+partner, ...) or ``fixed`` (birthplace).
 
 The words decide first. "I moved to Y", "I left X for Y" and "no longer live in X" are a change;
 "I also live in Y" is not. The newer fact, by when it happened, is then the current one and the
@@ -21,6 +24,7 @@ from memspine.schemas.durable.temporal import TemporalRef
 from memspine.trust.claim_disputes import CHANGEABLE
 
 __all__ = [
+    "ASK_MODEL",
     "CHANGEABLE",
     "NOT_A_PLACE",
     "Outcome",
@@ -32,6 +36,9 @@ __all__ = [
     "stated_of",
     "states_change",
 ]
+
+#: The kinds the local model was asked about and checked on (ADR-105).
+ASK_MODEL = frozenset({"resides_in", "employed_by"})
 
 #: "I moved to Marketing" is a job move, not a home.
 NOT_A_PLACE = frozenset(

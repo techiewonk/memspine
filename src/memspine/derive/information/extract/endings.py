@@ -33,7 +33,15 @@ from memspine.schemas.durable.evidence import Span
 from memspine.schemas.durable.temporal import TemporalRef
 from memspine.store.records import MemoryRecord
 
-__all__ = ["NOT_ANY_MORE", "ambiguous_ending", "ended_fact", "endings", "job_endings"]
+__all__ = [
+    "NOT_ANY_MORE",
+    "ambiguous_ending",
+    "ended_fact",
+    "endings",
+    "job_endings",
+    "plain_attitudes",
+    "plain_partners",
+]
 
 #: A sentence about a change of mind: never read as the opposite fact.
 NOT_ANY_MORE = re.compile(r"\bno longer\b|\bany ?more\b|\bany longer\b", re.IGNORECASE)
@@ -74,6 +82,8 @@ _ENDINGS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
         ("employed_by", rf"{_HAVE}(?:stopped working (?:at|for)|resigned from) (?P<v>{_NAME})"),
         ("employed_by", rf"{_HAVE}(?:quit|left|lost) my job (?:at|with) (?P<v>{_NAME})"),
         ("employed_by", rf"I used to work (?:at|for) (?P<v>{_NAME})"),
+        ("partner_of", rf"{_HAVE}(?:broke|broken|split) up with (?P<v>{_NAME})"),
+        ("partner_of", rf"{_AM}(?:no longer|(?P<not>not)) (?:with|married to) (?P<v>{_NAME})"),
         ("likes", rf"{_NOT}(?:like|love|enjoy) {_THING}"),
         ("likes", rf"{_HAVE}(?:stopped (?:liking|loving|enjoying)|lost interest in) {_THING}"),
         ("likes", rf"I used to (?:like|love|enjoy) {_THING}"),
@@ -99,6 +109,7 @@ _OTHER_REASON = re.compile(
     r"|(?-i:\b(?!I\b)[A-Z])|\b\w+day\b",
     re.IGNORECASE,
 )
+_GREET = r"(?:and|but|so|also|well|actually|honestly|hi|hello|hey|by the way),?"
 _GREETING = re.compile(
     r"\W*(?:hi|hello|hey|good (?:morning|afternoon|evening)|thanks|thank you|(?:big |sad |some )?news"
     r"|update)(?: (?:all|everyone|there|again|you))?\W*",
@@ -110,7 +121,8 @@ _OWN_WORDS = re.compile(r"\W*(?:I|I['\u2019]\w+|my|we)\b|\W*$", re.IGNORECASE)
 _TAKES_BACK = re.compile(
     r"\b(?:kidding|joking?|jokes?|almost|nearly|plan\w*|dream\w*|woke|pretend\w*|imagin\w*|not true"
     r"|wish|mean|meant|sa(?:y|id|ying)|sentence|phrase|text|translat\w*|correct\w*|grammar|writ\w*"
-    r"|wrote|read|quot\w*|story|novel|game|again|back|still|changed my mind|will|going to)\b|\?",
+    r"|wrote|read|quot\w*|story|novel|game|again|back|still|changed my mind|will|going to"
+    r"|never|mistake|at the time|line)\b|\?",
     re.IGNORECASE,
 )
 
@@ -131,14 +143,64 @@ def _opens(text: str, start: int, end: int) -> bool:
     )
 
 
+#: "I hate chess", said plainly: only then does it end "I like chess".
+_ATTITUDES = tuple(
+    (
+        predicate,
+        re.compile(rf"\s*(?:{_GREET} )?I (?:really |now )?{verb} {_THING}(?: now)?{_WHY}\W*", re.I),
+    )
+    for predicate, verb in (
+        ("likes", "(?:like|love|enjoy|adore)"),
+        (
+            "dislikes",
+            "(?:hate|dislike|can['\u2019]t stand|cannot stand|don['\u2019]t like|do not like)",
+        ),
+    )
+)
+_FOR_NOW = re.compile(
+    r"\b(?:to(?:day|night)|lately|sometimes|these days|right now|at the moment|this \w+|some \w+)\b",
+    re.IGNORECASE,
+)
+_PARTNER = re.compile(
+    rf"\s*(?:{_GREET} )?my (?:wife|husband|partner|boyfriend|girlfriend|fianc\u00e9e?|fiancee?)"
+    rf"(?:['\u2019]s name is| is called| is named) (?P<v>{_NAME})\W*",
+    re.IGNORECASE,
+)
+_ABOUT_THEM = re.compile(r"\W*(?:I|I['\u2019]\w+|my|we|s?he|they)\b|\W*$", re.IGNORECASE)
+_NOT_NOW = re.compile(
+    r"\b(?:died|dead|passed away|late|ex|broke|split|divorc\w*|separat\w*|left|used to|was|were"
+    r"|no longer|not together|widow\w*|would be|first|second|third|made (?:her|him|them) up|caption"
+    r"|(?:19|20)\d\d)\b",
+    re.IGNORECASE,
+)
+
+
+def plain_attitudes(record: MemoryRecord) -> set[tuple[str, str]]:
+    """``(likes | dislikes, thing)`` the message says plainly and not just for today."""
+    if _FOR_NOW.search(record.content):
+        return set()
+    return {
+        (predicate, " ".join(match["v"].split()).casefold())
+        for predicate, pattern in _ATTITUDES
+        for match, _, _ in _plain(record, pattern)
+    }
+
+
+def plain_partners(record: MemoryRecord) -> set[str]:
+    """Who the speaker says their partner is now; a past or passed-on one is not read."""
+    if _NOT_NOW.search(record.content):
+        return set()
+    return {m["v"].casefold() for m, _, _ in _plain(record, _PARTNER, _ABOUT_THEM)}
+
+
 def _plain(
-    record: MemoryRecord, pattern: re.Pattern[str]
+    record: MemoryRecord, pattern: re.Pattern[str], follows: re.Pattern[str] = _OWN_WORDS
 ) -> Iterator[tuple[re.Match[str], Span, TemporalRef | None]]:
     """The sentences that are nothing but the statement ``pattern`` reads, with their date."""
     text = record.content
     sentences = _sentences(text)
     for n, (start, end) in enumerate(sentences):
-        if any(_OWN_WORDS.match(text[a:b]) is None for a, b in sentences[n + 1 :]) or (
+        if any(follows.match(text[a:b]) is None for a, b in sentences[n + 1 :]) or (
             _TAKES_BACK.search(text[end:])
         ):
             continue
@@ -150,6 +212,8 @@ def _plain(
         groups = match.groupdict()
         if groups.get("not") and not groups.get("any"):
             continue  # "I don't like X" is a dislike, not a change
+        if (value := groups.get("v")) and value.casefold() in text[end:].casefold():
+            continue  # "I no longer live in Porto. I live in Porto."
         if _OTHER_REASON.search(groups.get("why") or ""):
             continue
         phrase = groups.get("when") or groups.get("pre")
