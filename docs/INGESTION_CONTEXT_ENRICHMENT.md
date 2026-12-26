@@ -69,7 +69,7 @@ Examples are paraphrased/synthetic. Requirements combine reviewed cases, existin
 ## Current code and proposed extension
 
 - `src/memspine/derive/prompt_context.py`: known names/aliases, not a cited prior-fact snapshot.
-- `src/memspine/ingest/windows.py::_known_from_store`: graph entity aliases, not general prior-value retrieval.
+- `src/memspine/ingest/windows/sources.py::_known_from_store`: graph entity aliases, not general prior-value retrieval.
 - `src/memspine/ingest/index_view.py`: optional deterministic search hints; hints are not grounded facts.
 - `src/memspine/derive/temporal.py` and `temporal_stage.py`: reuse existing precision/relative/interval machinery.
 - `src/memspine/derive/compile.py`: preserve support versus binding evidence and reject context-only assertions.

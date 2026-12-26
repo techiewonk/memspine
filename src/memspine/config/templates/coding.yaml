@@ -7,5 +7,3 @@ memories:
     enabled: true
   semantic:
     enabled: true
-    policies:
-      conflict_bias: newest   # codebases change; prefer recent facts

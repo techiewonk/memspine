@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import datetime
 
+from memspine.api import ops_identity
 from memspine.api.engine.state import EngineState
 from memspine.api.engine.support import _graph_mutation_pinned, _graph_read_pinned
 from memspine.exceptions import MissingServiceError
@@ -159,7 +160,7 @@ class IdentityPart(EngineState):
         ns = validate_namespace(namespace)
         await self._authorize_identity_change(ns, "shared_entity_records")
         with read_scope(purpose) as outer:
-            records = await shared_identity.entity_records(self, entity_id, ns, known_at=known_at)
+            records = await ops_identity.entity_records(self, entity_id, ns, known_at=known_at)
             if outer:
                 await self._audit_read(
                     "shared_entity_records", ns, [record.record_id for record in records]

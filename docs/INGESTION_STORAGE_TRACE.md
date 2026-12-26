@@ -157,8 +157,8 @@ segmentation differs from conversational reply-tree grouping.
 | Graph entities/mentions | Current entity policy consumes `record.entity`, `dst:` tags and optional rule-based turn mentions | **It does not consume the new GLiNER fingerprint annotations yet** |
 | Asserted graph relations | LINK / compiled relation path | Must preserve support, provenance, namespace and invalidation semantics |
 
-Relevant code: [window builder](../src/memspine/ingest/windows.py#L116),
-[stage ordering](../src/memspine/ingest/windows.py#L312),
+Relevant code: [window builder](../src/memspine/ingest/windows/building.py),
+[stage ordering](../src/memspine/ingest/windows/building.py),
 [window compiler](../src/memspine/workers/windows.py#L2025),
 [semantic annotation binding](../src/memspine/memories/semantic/store.py#L259),
 [graph entity selection](../src/memspine/memories/associative/entities.py#L137).

@@ -44,7 +44,6 @@ __all__ = [
     "deep_merge",
     "load_plan",
     "main",
-    "policy_options",
     "project_arm",
     "rehearse",
     "validate_engine_config",
@@ -92,28 +91,12 @@ def arm_engine_config(plan: dict[str, Any], arm: dict[str, Any]) -> dict[str, An
     return deep_merge(base, arm.get("config_delta") or {})
 
 
-#: Policy blocks the engine reads directly (a flag or a small mapping) rather than
-#: through a ``BindablePolicy``; the engine validates their contents itself at start.
-RAW_POLICIES = frozenset(
-    {
-        "entity_nodes",
-        "subject_tagging",
-        "entity_summaries",
-        "extract_graph",
-        "perspective",
-        "related",
-        "sessions",
-        "write",
-    }
-)
-
-
 def validate_engine_config(config: dict[str, Any]) -> None:
-    """Parse ``config`` the way the engine will: the schema, then each policy block.
+    """Parse ``config`` the way the engine will: the schema, then the read options.
 
-    Policy options (``read.scoring``, ``read.assembly``, ``memories.*.policies.*``)
-    are open dicts in the schema and are only bound when a pipeline first runs, so a
-    misspelt key there would otherwise pass start-up silently. Each selected provider's
+    ``read.scoring`` and ``read.assembly`` are open dicts in the schema and are only bound
+    when a pipeline first runs, so a misspelt key there would otherwise pass start-up
+    silently. ``load_config`` checks ``memories.*.policies`` itself. Each selected provider's
     ``settings`` and the deployment rules (``deployment.id`` for a shared provider, locality)
     are checked by ``load_config`` itself (RM-155, ``memspine.providers.validation``).
     """
@@ -130,43 +113,6 @@ def validate_engine_config(config: dict[str, Any]) -> None:
         ScoringOptions.model_validate(parsed.read.scoring)
     if parsed.read.assembly:
         AssemblyOptions.model_validate(parsed.read.assembly)
-    # C-8: every policy block, not only consolidation (conflict, dedup, decay, trust, ...)
-    options = policy_options()
-    blocks = [(f"memories.{n}", m.policies) for n, m in parsed.memories.items()]
-    for where, policies in blocks:
-        for name, raw in policies.items():
-            if name in RAW_POLICIES:
-                # ``perspective`` also takes a mode name ("heuristic", "decider"), I39
-                if not isinstance(raw, (bool, dict) + ((str,) if name == "perspective" else ())):
-                    raise ValueError(f"{where}.policies.{name}: expected true/false or a mapping")
-                continue
-            model = options.get(name)
-            if model is None:
-                raise ValueError(
-                    f"{where}.policies.{name}: unknown policy; known: {sorted(options)}"
-                )
-            model.model_validate(raw or {})
-
-
-def policy_options() -> dict[str, Any]:
-    """Every shipped policy's name -> its ``Options`` model (``BindablePolicy`` subclasses
-    in ``memspine.core.policies``), so a new policy is validated without listing it here."""
-    import importlib
-    import pkgutil
-
-    import memspine.core.policies as package
-    from memspine.core.policies.base import BindablePolicy
-
-    for module in pkgutil.iter_modules(package.__path__):
-        importlib.import_module(f"{package.__name__}.{module.name}")
-    out: dict[str, Any] = {}
-    stack = list(BindablePolicy.__subclasses__())
-    while stack:
-        cls = stack.pop()
-        stack.extend(cls.__subclasses__())
-        if getattr(cls, "name", ""):
-            out[cls.name] = cls.Options
-    return out
 
 
 def arm_config(

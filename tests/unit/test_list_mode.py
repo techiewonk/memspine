@@ -158,17 +158,23 @@ async def test_leg_silent_without_trigger_or_with_two_speakers_or_when_off() -> 
         await off.stop()
 
 
+@pytest.mark.usefixtures("force_list_signal")
 async def test_leg_failure_is_soft(monkeypatch: pytest.MonkeyPatch) -> None:
     eng = _engine(list_mode=True)
     await eng.start()
     try:
         await _two_speakers(eng)
 
+        calls = 0
+
         def boom(*_: Any, **__: Any) -> Any:
+            nonlocal calls
+            calls += 1
             raise RuntimeError("boom")
 
         monkeypatch.setattr("memspine.read.pipeline.legs.session.speaker_vector_leg", boom)
         out = await eng.read("What activities does Bram do?", namespace="a", mode="replay")
+        assert calls  # the leg ran and failed
         assert out.context.records  # the read still answers
     finally:
         await eng.stop()

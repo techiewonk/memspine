@@ -138,7 +138,7 @@ is disabled; these annotations never enter fact or search results.
 |----------|---------|
 | `base` (profile `simple`) | working + episodic + semantic, **with the measured read-path advantages on** (ADR-033): replay reads, relative dates resolved, time order for ordering questions, relative floor, relevance-first scoring, no access recording, dated answer prompt |
 | `core` | the bare configuration (pre-ADR-033 `base`): auto read mode, composite scoring, access recording, base chat prompt |
-| `coding` | + procedural (`conflict_bias: newest`) |
+| `coding` | + procedural |
 | `personal` | + reflective + prospective |
 | `voice` | rolling+zstd event log; tighter working window (`page_size: 8`) |
 | `multi_agent` | + shared; secure defaults: `integrity.enabled`, `untrusted_wrap_below: 0.5`, `redact_secrets`, `pii: redact` |

@@ -1,4 +1,4 @@
-"""EX-1a on the server profile (Postgres): the same five steps as ``test_ex1a_embedded``.
+"""EX-1a on the server profile (Postgres): steps 1 to 4 of ``test_ex1a_embedded``.
 
 The embedded module's step functions are re-used unchanged. An autouse fixture swaps the two
 profile-specific helpers (``_overrides`` -> ``storage.records.provider: postgres``, ``_sql`` -> the lineage /
@@ -10,7 +10,7 @@ roles. Run: ``pytest tests/e2e/test_ex1a_server.py -m milestone -o addopts=""``.
 
 Differences from the embedded run, by design:
 
-* step 5 (``migrate_sqlite`` replay) skips: it replays a SQLite source. The server replay
+* step 5 (replay into a fresh store) is not here: it replays a SQLite source. The server replay
   (``Engine.rebuild`` then read) is the F-16f matrix cell ``test_rebuild_then_read``.
 * step 4 with ``redact_on`` cannot byte-scan a database file; the on-disk check is vacuous here
   (the erased text is gone from every record and event via ``verify_forget``, which step 4 asserts).
@@ -109,14 +109,9 @@ async def test_server_profile_is_live(world: Any) -> None:
     assert _pg_sql(world.db, "SELECT COUNT(*) FROM lineage")[0][0] >= 0
 
 
-async def test_step5_replay_migrate(*_: Any, **__: Any) -> None:
-    pytest.skip("replay: migrate_sqlite replays a SQLite source; the server replay is rebuild")
-
-
 __all__ = [
     "test_step1_workload_written",
     "test_step2_sleep_and_read",
     "test_step3_restart_state",
     "test_step4_hard_erase",
-    "test_step5_replay_migrate",
 ]

@@ -188,3 +188,22 @@ def test_an_unknown_reason_is_not_reviewed(tmp_path):
     )
     rules = {"reasons": [{"texts": ["Windows"], "category": "platform"}]}
     assert _AUDIT.apply_dispositions(records, rules) == [r["id"] for r in records]
+
+
+def test_a_test_that_can_never_run_is_not_reviewed_by_its_reason(tmp_path):
+    records = inventory(
+        tmp_path,
+        "import os, pytest\n"
+        "@pytest.mark.skipif(1 == 1, reason='Windows')\n"
+        "def test_a(): pass\n"
+        "def test_b():\n"
+        "    pytest.skip('Windows')\n"
+        "@pytest.mark.skip(reason='Windows')\n"
+        "def test_c(): pass\n"
+        "@pytest.mark.skipif(os.name == 'nt', reason='Windows')\n"
+        "def test_d():\n"
+        "    if os.sep == '/':\n"
+        "        pytest.skip('Windows')\n",
+    )
+    rules = {"reasons": [{"texts": ["Windows"], "category": "platform"}]}
+    assert [r["line"] for r in records if _AUDIT.reason_rule(r, rules) is None] == [2, 5, 6]

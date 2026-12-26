@@ -3,7 +3,7 @@
 ``process_items`` (W2-06a, the extraction envelope) validates, repairs and compiles the model's items
 into :class:`SemanticEnvelope`s. Before they are deposited, the window pipeline runs them through
 this ordered list of stages. Each Phase 2 write package plugs in here with its own module and one
-builder line in ``ingest/windows.py:_envelope_stages``, so the packages stay independent:
+builder line in ``ingest/windows/building.py:_envelope_stages``, so the packages stay independent:
 
     order  package  stage
     100    W2-14    temporal anchoring (event time, basis, precision, relations)

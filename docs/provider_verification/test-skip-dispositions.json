@@ -238,7 +238,6 @@
         "f'documents provider {case.name!r} is planned (RM-112), not registered yet'",
         "no concurrently open owned package without dependencies",
         "no context field",
-        "replay: migrate_sqlite replays a SQLite source; the server replay is rebuild",
         "replay: replay_sqlite replays a SQLite source; the server replay is rebuild"
       ]
     },

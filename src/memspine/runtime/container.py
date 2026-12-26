@@ -102,6 +102,7 @@ from memspine.runtime.builders.types import (
     Wiring,
     WiringHooks,
 )
+from memspine.runtime.memory_policies import check_memory_policies
 from memspine.runtime.runner import InlineRunner as OutboxRunner
 from memspine.services.cache.base import KVCache
 from memspine.services.documents.base import DocumentStore
@@ -207,6 +208,7 @@ def resolve_config(spec: EngineSpec, secrets: SecretsService) -> ResolvedConfig:
         except ConfigInputError as exc:
             raise ConfigError(f"invalid configuration: {exc}") from None
         # RM-155: load_config validates the selected providers; a prebuilt config is checked here.
+        check_memory_policies(config)
         validate_providers(config)
         return ResolvedConfig(config=config)
     resolved = load_config(

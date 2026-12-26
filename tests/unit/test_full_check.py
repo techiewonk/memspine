@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import importlib.util
+import subprocess
+import sys
 from pathlib import Path
+
+import pytest
 
 _ROOT = Path(__file__).resolve().parents[2]
 _SPEC = importlib.util.spec_from_file_location("full_check", _ROOT / "scripts/full_check.py")
@@ -53,3 +57,31 @@ def test_failed_names_are_read_from_the_summary() -> None:
         "tests/unit/test_a.py::test_x[a b]",
         "tests/unit/test_c.py::test_y",
     ]
+
+
+def test_a_run_that_drops_tests_is_noticed() -> None:
+    """``pytest.exit(returncode=0)`` in a test ends the run with exit code 0."""
+    assert _CHECK.lost_tests("collected 5 items\n\n== 2 passed in 0.10s ==\n") == 3
+    whole = "collected 9 items / 2 deselected / 1 skipped / 7 selected\n\n"
+    assert _CHECK.lost_tests(whole + "= 6 passed, 2 skipped, 2 deselected in 1.0s =\n") == 0
+    assert _CHECK.lost_tests(whole + "= 5 passed, 2 skipped, 2 deselected in 1.0s =\n") == 1
+
+
+def test_a_run_uses_this_checkout_and_no_personal_options(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PYTEST_ADDOPTS", "-k nothing")
+    monkeypatch.setenv("PYTHONPATH", "elsewhere")
+    show = "import os, memspine; print(os.environ.get('PYTEST_ADDOPTS'), memspine.__file__)"
+    code, text = _CHECK._run([sys.executable, "-c", show], tmp_path / "log.txt")
+    options, source = text.split(maxsplit=1)
+    assert code == 0 and options == "None"
+    assert Path(source.strip()).is_relative_to(_ROOT / "src")
+
+
+def test_a_new_file_that_was_never_added_is_reported(tmp_path: Path) -> None:
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src/new.py").write_text("")
+    assert _CHECK.untracked_code(tmp_path, ignored=False) == ["src/new.py"]
+    assert _CHECK.untracked_code(tmp_path) == []

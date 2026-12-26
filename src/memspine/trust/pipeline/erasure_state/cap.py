@@ -155,7 +155,7 @@ async def _prepare_conditional_cap(
         return None
     if not eng._retention(current).may_delete(current):
         return None
-    from memspine.providers.graph_rebuild import read_only_cap_graph_fence
+    from memspine.providers.graph_fence import read_only_cap_graph_fence
 
     graph_fence = await read_only_cap_graph_fence(eng)
     prior = state(eng)

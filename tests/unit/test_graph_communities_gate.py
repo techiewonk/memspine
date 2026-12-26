@@ -45,7 +45,7 @@ def _engine(**read: Any) -> Engine:
             "episodic": {"enabled": True},
             "associative": {
                 "enabled": True,
-                "policies": {"entity_nodes": True, "community": {"algorithm": "lpa"}},
+                "policies": {"entity_nodes": True},
             },
         },
         graph={"edge_compiler": bool(read.get("graph_leg"))},

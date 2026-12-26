@@ -326,6 +326,10 @@ def collect_callsites(root: Path) -> tuple[list[dict[str, Any]], list[dict[str, 
                         "form": form,
                         "node": node_name,
                         "context": context,
+                        "top_level": isinstance(parent_node, ast.Expr)
+                        and isinstance(
+                            parents.get(parent_node), (ast.FunctionDef, ast.AsyncFunctionDef)
+                        ),
                         "category": (
                             "optional_import"
                             if kind == "importorskip"
@@ -392,11 +396,28 @@ def reason_text(record: dict[str, Any]) -> str:
     return str(reason or (f"import {target}" if target else record["kind"]))
 
 
+def always_skips(record: dict[str, Any]) -> bool:
+    """A skip that no machine can satisfy: a condition made of constants only, an unconditional
+    marker, or a ``pytest.skip`` that is the test's own top-level statement."""
+    if record["form"] in {"unconditional marker", "unittest unconditional marker", "bare marker"}:
+        return bool(record["kind"] == "skip")
+    if record["form"] == "runtime call":
+        return bool(record["top_level"])
+    if record["kind"] != "skipif" or record.get("condition_expression") is None:
+        return False
+    if record.get("condition_known_literal") is not None:
+        return bool(record["condition_known_literal"])
+    names = (ast.Name, ast.Attribute, ast.Call)
+    return not any(
+        isinstance(n, names) for n in ast.walk(ast.parse(record["condition_expression"]))
+    )
+
+
 def reason_rule(record: dict[str, Any], metadata: dict[str, Any]) -> dict[str, Any] | None:
     """The reviewed reason (``reasons`` of the review file) that lists this site's text word for
-    word; None for a new text and for a skip whose condition is always true."""
+    word; None for a new text and for a test that is skipped always (it needs its own entry)."""
     text = reason_text(record)
-    if record["kind"] == "skipif" and record.get("condition_known_literal"):
+    if always_skips(record):
         return None
     for rule in metadata.get("reasons", []):
         if text in rule["texts"]:

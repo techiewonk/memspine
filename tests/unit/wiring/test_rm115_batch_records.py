@@ -184,21 +184,34 @@ async def test_search_identical_with_batch_and_per_id_reads(
     )
     real = pipeline_legs._fetch_records
 
+    visible = pipeline_legs._caller_visible_edges
+    fetched: list[int] = []
+
+    async def batch(storage: Any, record_ids: Any) -> dict[str, MemoryRecord]:
+        fetched.append(len(record_ids))
+        return dict(await real(storage, record_ids))
+
     async def per_id(storage: Any, record_ids: Any) -> dict[str, MemoryRecord]:
+        fetched.append(len(record_ids))
         return dict(await real(_PerIdStorage(storage), record_ids))
+
+    async def nothing_loaded(eng: Any, ns: str, edges: Any, by_id: Any) -> Any:
+        return await visible(eng, ns, edges, {})  # a search has them all: force the lookup
 
     eng = await _engine()
     runs: list[list[Any]] = []
     try:
         await _build(eng)
         eng._clock = lambda: LATER
-        for fetch in (real, per_id, real):
+        monkeypatch.setattr(pipeline_legs, "_caller_visible_edges", nothing_loaded)
+        for fetch in (batch, per_id, batch):
             monkeypatch.setattr(pipeline_legs, "_fetch_records", fetch)
             hits = await eng.search(QUERY, namespace=NS, top_k=8, graph_filter=flt)
             runs.append([(rec.record_id, score) for rec, score in hits])
     finally:
         await eng.stop()
     assert runs[0] and runs[0] == runs[1] == runs[2]
+    assert len(fetched) == 3 and all(fetched)
 
 
 async def test_grant_and_viewer_layers_unchanged_with_batch(

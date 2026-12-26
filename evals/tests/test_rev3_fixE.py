@@ -478,10 +478,10 @@ def test_validate_engine_config_checks_every_policy_block() -> None:
     good = {"memories": {"semantic": {"enabled": True, "policies": {"conflict": {}}}}}
     validate_engine_config(good)
     bad = {"memories": {"semantic": {"enabled": True, "policies": {"conflict": {"nope": 1}}}}}
-    with pytest.raises(ValueError):
+    with pytest.raises(ConfigError, match="nope"):
         validate_engine_config(bad)
     unknown = {"memories": {"semantic": {"enabled": True, "policies": {"conflcit": {}}}}}
-    with pytest.raises(ValueError, match="unknown policy"):
+    with pytest.raises(ConfigError, match="unknown policy"):
         validate_engine_config(unknown)
     # not applied by the engine yet, so even a well-formed block is refused at load (BASE-03)
     ns_bad = {"namespaces": {"eval": {"policies": {"dedup": {}}}}}

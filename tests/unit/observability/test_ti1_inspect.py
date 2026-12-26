@@ -322,7 +322,7 @@ async def test_window_extraction_and_edges_and_sleep_items(monkeypatch) -> None:
         content=True,
         memories={
             "episodic": {"enabled": True},
-            "semantic": {"enabled": True, "policies": {"extract_graph": {"mode": "all"}}},
+            "semantic": {"enabled": True, "policies": {"extract_graph": True}},
         },
     )
     try:

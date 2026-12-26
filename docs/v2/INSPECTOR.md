@@ -262,7 +262,7 @@ expected; compare the items and the stage statuses first.
 ## Registry
 
 `docs/v2/data/stage_trace_registry.json` maps every stage of the catalogue (A1-A28, B0-B17, C1-C34) to the tap
-events that trace it, lists the envelope stages (`ingest/windows.py:_envelope_stages`) and the sleep stages
+events that trace it, lists the envelope stages (`ingest/windows/building.py:_envelope_stages`) and the sleep stages
 (`workers/schedule.py`) against their catalogue ids, and marks stages that still lack events with
 `"gap": true` and the inventory gap number (F1-F17). `harness: true` stages live in the evals logs, not the tap.
 `tests/unit/observability/test_stage_trace_coverage.py` checks it against the source.
@@ -334,6 +334,6 @@ The test `tests/unit/observability/test_stage_trace_coverage.py` enforces this a
 
 - an inventory row has no registry entry (or the registry has a row the inventory lacks);
 - a registered event name is not emitted by any `tap.event` / `tap.span` / `tap.request` call in `src`;
-- an envelope stage built in `ingest/windows.py:_envelope_stages`, or a sleep stage in
+- an envelope stage built in `ingest/windows/building.py:_envelope_stages`, or a sleep stage in
   `workers/schedule.py` (`SLEEP_CYCLE_ORDER` and the `*_STAGE` constants), has no registry entry;
 - a stage has neither events nor a listed gap.

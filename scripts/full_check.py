@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The one check that covers everything (RM-217): lint, types and every test file.
+"""The one check that covers everything (RM-217): lint, types, import layers and every test file.
 
     python scripts/full_check.py [--workers N] [--output DIR]
 
@@ -27,6 +27,7 @@ EVIDENCE_DIR = "verification-results"
 GROUP_BYTES = 120_000
 _COUNTS = re.compile(r"(\d+) (passed|failed|skipped|deselected|errors?|xfailed|xpassed)\b")
 _SUMMARY = re.compile(r"^(?:=+ )?(?:\d+ \w+(?:, )?)+ in [\d.]+s.*$", re.MULTILINE)
+_COLLECTED = re.compile(r"^collected (\d+) items?(?:.*? (\d+) skipped)?", re.MULTILINE)
 _FAILED = re.compile(r"^(?:FAILED|ERROR) (.+?\.py(?:::.+?)?)(?: - .*)?$", re.MULTILINE)
 
 
@@ -64,10 +65,25 @@ def counts(output: str) -> dict[str, int]:
     return {name: int(number) for number, name in _COUNTS.findall(lines[-1])} if lines else {}
 
 
-def untracked_code(root: Path) -> list[str]:
-    """Python files that git ignores: they work here but are missing from a clean checkout."""
+def lost_tests(output: str) -> int:
+    """How many collected tests have no result: a run can stop early and still report success."""
+    found = _COLLECTED.search(output)
+    if found is None:
+        return 0
+    expected = int(found[1]) + int(found[2] or 0)
+    ran = counts(output)
+    return max(0, expected - sum(n for name, n in ran.items() if not name.startswith("error")))
+
+
+def untracked_code(root: Path, *, ignored: bool = True) -> list[str]:
+    """Python files that git ignores (or, with ``ignored=False``, that were never added): they
+    work here but are missing from a clean checkout."""
     listed = subprocess.run(
-        ["git", "ls-files", "--others", "--ignored", "--exclude-standard", "--", "*.py"],
+        [
+            *("git", "ls-files", "--others", "--exclude-standard"),
+            *(["--ignored"] if ignored else []),
+            *("--", "*.py"),
+        ],
         cwd=root,
         capture_output=True,
         text=True,
@@ -84,7 +100,9 @@ def failures(output: str) -> list[str]:
 
 
 def _run(command: list[str], log: Path) -> tuple[int, str]:
-    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    # this checkout's source, whatever the interpreter has installed, and no personal test options
+    env = {k: v for k, v in os.environ.items() if k != "PYTEST_ADDOPTS"}
+    env |= {"PYTHONIOENCODING": "utf-8", "PYTHONPATH": str(ROOT / "src")}
     with log.open("wb") as handle:
         code = subprocess.run(
             command, cwd=ROOT, env=env, stdout=handle, stderr=subprocess.STDOUT, check=False
@@ -93,7 +111,7 @@ def _run(command: list[str], log: Path) -> tuple[int, str]:
 
 
 def _pytest(targets: list[str], log: Path) -> tuple[int, str]:
-    flags = ["-p", "no:deepeval", "-p", "no:cacheprovider", "--tb=short", "-rfE"]
+    flags = ["-p", "no:deepeval", "-p", "no:cacheprovider", "--tb=short", "-rfE", "-v"]
     return _run([sys.executable, "-m", "pytest", *flags, *targets], log)
 
 
@@ -111,11 +129,19 @@ def main() -> int:
         "format": [*python, "ruff", "format", "--no-cache", "--check", "."],
         "mypy": [*python, "mypy"],
         "tracker": [sys.executable, "scripts/refresh_tracker.py", "--check"],
+        "imports": [sys.executable, "scripts/ci_importlinter.py"],
+        "skips": [
+            *(sys.executable, "scripts/audit_test_skips.py"),
+            *("--dispositions", "docs/provider_verification/test-skip-dispositions.json"),
+            *("--output", str(out / "skips.json")),
+        ],
     }
     found = test_files(ROOT)
     jobs = [(suite, group) for suite, files in found.items() for group in groups(files)]
     jobs.sort(key=lambda job: -sum(p.stat().st_size for p in job[1]))
     broken = [f"git ignores {path}" for path in untracked_code(ROOT)]
+    broken += [f"not added to git: {path}" for path in untracked_code(ROOT, ignored=False)]
+    broken += [f"no test files found in {suite}" for suite, files in found.items() if not files]
     total: dict[str, int] = {}
     failed: list[str] = []
     with ThreadPoolExecutor(args.workers) as pool:
@@ -140,6 +166,8 @@ def main() -> int:
                 total[name] = total.get(name, 0) + count
             if code not in (0, 1) or not ran or (code == 1 and not names):
                 broken.append(f"{suite}-{number:03} did not finish its tests (exit {code})")
+            elif code == 0 and lost_tests(text):
+                broken.append(f"{suite}-{number:03}: {lost_tests(text)} tests have no result")
     files_found = ", ".join(f"{len(files)} files in {suite}" for suite, files in found.items())
     print(f"{files_found}; {len(jobs)} groups; {time.monotonic() - started:.0f}s; logs in {out}")
     print(", ".join(f"{count} {name}" for name, count in sorted(total.items())))

@@ -344,6 +344,8 @@ def load_config(
     # RM-155 (D-10): each selected provider's settings and the deployment rules, before any
     # caller builds anything (lazy import: providers depend on the config schema).
     from memspine.providers.validation import validate_providers
+    from memspine.runtime.memory_policies import check_memory_policies
 
+    check_memory_policies(config)
     validate_providers(config)
     return ResolvedConfig(config=config, sources=sources)

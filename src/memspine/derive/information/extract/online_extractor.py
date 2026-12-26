@@ -9,7 +9,7 @@ names its parts so they are documented in one place:
                     (W2-06b ``PromptContextBuilder``) and ``process_items`` validates, repairs once
                     and dead-letters (W2-06a), producing :class:`SemanticEnvelope`s.
     3. stages       the envelope stage hook list (``derive/information/envelope/envelope_stages.py``, built by
-                    ``ingest/windows.py:_envelope_stages``) runs in ``order`` over the envelopes:
+                    ``ingest/windows/building.py:_envelope_stages``) runs in ``order`` over the envelopes:
                     W2-14 temporal (100), W2-08 grounding (200), W2-09 resolution (300),
                     W2-10 integration (400), W2-13 pre-pass hints (500). Stages run outside the
                     namespace lock; their drop / rewrite counters land in the window stats under

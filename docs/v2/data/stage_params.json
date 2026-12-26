@@ -146,8 +146,8 @@
      "key": "write.participants",
      "default": "off",
      "type": "Literal['off', 'session']",
-     "description": "I53. `session`: `ingest_messages` tags each turn `participant:<name>` for every speaker of the call (the turn's own `speaker`/`name`, else its role, first) and honours a turn's `visibility`; a derived record (mined fact) inherits its parents' participants and the strictest visibility. `write(participants=, visibility=)` sets them directly (`private` = the speaker only, `participants`, `owner_shared`). They matter only to a read with `viewer=`; the namespace stays the hard isolation boundary.",
-     "effect": "`session`: `ingest_messages` tags each turn `participant:<name>` for every speaker of the call (the turn's own `speaker`/`name`, else its role, first) and honours a turn's `visibility`; a derived record (mined fact) inherits its parents' pa",
+     "description": "I53. `session`: `ingest_messages` tags each turn `participant:<name>` for every speaker of the call (the turn's own `speaker`/`name`, else its role, first); a turn's own `visibility` always counts, whatever this setting; a derived record (mined fact) inherits its parents' participants and the strictest visibility. `write(participants=, visibility=)` sets them directly (`private` = the speaker only, `participants`, `owner_shared`). They matter only to a read with `viewer=`; the namespace stays the hard isolation boundary.",
+     "effect": "`session`: `ingest_messages` tags each turn `participant:<name>` for every speaker of the call (the turn's own `speaker`/`name`, else its role, first); a turn's own `visibility` always counts, whatever this setting; a derived record (mined",
      "rebuild": true,
      "rebuild_scope": "ingest",
      "screen_ids": [],
@@ -160,7 +160,7 @@
      "key": "write.stamping",
      "default": false,
      "type": "bool",
-     "description": "W2-02 (LIB-29; W-04, W-05, W-08, M-08). `true`: every raw turn written by `ingest_messages` / `write_episode` is stamped. Three clocks: `source_at` from the turn's own `created_at` (never \"now\"; an undated turn stays undated), `source_tz` from the turn's `tz` key, else `unknown`, `recorded_at` the engine clock. A naive or date-only time with no declared zone is read as +00:00, recorded as `source_tz = unknown` (flagged `tz_unknown`; ADR-102); a future-skewed or out-of-order time is flagged and kept. Speaker, addressee and a `participants` list become typed columns (`spk`, `addr`, `participants`; participants are filled from the call's speakers, a turn without a name counts as its role, on by default). The provenance class comes from the role (`user_stated`, `assistant_proposed`, `tool`, `document`, `external`). A user turn that answers an assistant turn of the same call goes through the assent check: a real yes (\"yes please\", \"sí, adelante\", \"ja, genau\") is tagged `assent_of:<assistant record id>` for the derivation step to promote the proposal to `user_confirmed`; \"ok, thanks\", a refusal, a question or a conditional yes is not. Runs through the canonical intake gateway. The event interval and its precision are filled at derivation, not here. New columns `source_tz`, `participants` (Alembic `w202_stamping`). Taps `write.stamp.turn`, `write.stamp.assent`. `false` (default): turns are stamped as before.",
+     "description": "W2-02 (LIB-29; W-04, W-05, W-08, M-08). `true`: every raw turn written by `ingest_messages` / `write_episode` is stamped. Three clocks: `source_at` from the turn's own `created_at` (never \"now\"; an undated turn stays undated), `source_tz` from the turn's `tz` key, else `unknown`, `recorded_at` the engine clock. A naive or date-only time with no declared zone is read as +00:00, recorded as `source_tz = unknown` (flagged `tz_unknown`; ADR-102); a future-skewed or out-of-order time is flagged and kept. Speaker, addressee and a `participants` list become typed columns (`spk`, `addr`, `participants`; participants are the people who have spoken in the conversation so far; the assistant, tools and unnamed turns are not counted, and derived records take the audience their sources share, ADR-106). The provenance class comes from the role (`user_stated`, `assistant_proposed`, `tool`, `document`, `external`). A user turn that answers an assistant turn of the same call goes through the assent check: a real yes (\"yes please\", \"sí, adelante\", \"ja, genau\") is tagged `assent_of:<assistant record id>` for the derivation step to promote the proposal to `user_confirmed`; \"ok, thanks\", a refusal, a question or a conditional yes is not. Runs through the canonical intake gateway. The event interval and its precision are filled at derivation, not here. New columns `source_tz`, `participants` (Alembic `w202_stamping`). Taps `write.stamp.turn`, `write.stamp.assent`. `false` (default): turns are stamped as before.",
      "effect": "`true`: every raw turn written by `ingest_messages` / `write_episode` is stamped.",
      "rebuild": true,
      "rebuild_scope": "ingest",
@@ -1631,16 +1631,6 @@
      "effect": "Fact keys (`entity` or `entity.attribute`) only operator/system sources may write; others are quarantined.",
      "rebuild": false,
      "rebuild_scope": "",
-     "screen_ids": []
-    },
-    {
-     "key": "write.online_extractor",
-     "default": false,
-     "type": "bool",
-     "description": "W2-06c / BI-12. `true`: `derive.OnlineExtractor` is the named entry over the durable window stage. With no `model.llm.window_extract` slot and `write.window_extract: facts`, it runs the deterministic grounded-rule path, makes zero generative calls, persists explicit unresolved/empty outcomes and never falls back to generation. With a configured LLM it exposes the envelope-stage counters. The schema and `core` default are `false`; the `base` application profile and templates extending it set `true`.",
-     "effect": "`true`: `derive.OnlineExtractor` is the named entry over the durable window stage.",
-     "rebuild": true,
-     "rebuild_scope": "ingest",
      "screen_ids": []
     },
     {
@@ -8915,8 +8905,9 @@
   "strict_services": "engine start-up check (missing service raises or skips), not a stage knob",
   "workers.resonate.journal_path": "no read site matched an inventory stage",
   "workers.resonate.max_concurrent_tasks": "no read site matched an inventory stage",
-  "workers.resonate.task_timeout_s": "no read site matched an inventory stage"
+  "workers.resonate.task_timeout_s": "no read site matched an inventory stage",
+  "write.online_extractor": "no read site matched an inventory stage"
  },
- "unattributed_count": 130,
+ "unattributed_count": 131,
  "schema_key_count": 591
 }
