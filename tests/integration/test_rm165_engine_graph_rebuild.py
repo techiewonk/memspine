@@ -43,7 +43,9 @@ pytest.importorskip("neo4j")
 OwnedIdentity = tuple[str, str, int, int, LauncherPin]
 
 
-def _owned_services(expected: OwnedIdentity | None = None) -> tuple[dict[str, object], OwnedIdentity]:
+def _owned_services(
+    expected: OwnedIdentity | None = None,
+) -> tuple[dict[str, object], OwnedIdentity]:
     candidate = Path(__file__).resolve().parents[2] / "scripts" / "local_services.py"
     launcher, pin = select_launcher(candidate)
     # Recheck selection, bytes, ROOT and STATE before any teardown operation.

@@ -23,9 +23,7 @@ class _RetiredExecutor:
         self.foreign_relationships = foreign_relationships
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self._database = "neo4j"
-        self._fmt = {
-            "N": "MemNode_" + sha256(b"owned-deployment:graph:active").hexdigest()[:24]
-        }
+        self._fmt = {"N": "MemNode_" + sha256(b"owned-deployment:graph:active").hexdigest()[:24]}
 
     async def run(self, op: str, params: dict[str, Any]) -> list[dict[str, Any]]:
         self.calls.append((op, dict(params)))
@@ -63,20 +61,40 @@ class _Route:
 
 def _operation() -> GraphRebuildOperation:
     source = GraphRouteCertificate(
-        "owned-deployment", "graph:neo4j:v1", "a" * 64, "active", 10, 0,
-        "initial", "initial", "b" * 64,
+        "owned-deployment",
+        "graph:neo4j:v1",
+        "a" * 64,
+        "active",
+        10,
+        0,
+        "initial",
+        "initial",
+        "b" * 64,
     )
-
 
     target = replace(
-        source, generation_id="private-target", checkpoint_seq=12, epoch=1,
-        proof_kind="rebuild", proof_id="operation", proof_sha256="c" * 64,
+        source,
+        generation_id="private-target",
+        checkpoint_seq=12,
+        epoch=1,
+        proof_kind="rebuild",
+        proof_id="operation",
+        proof_sha256="c" * 64,
     )
     return GraphRebuildOperation(
-        "operation", source.deployment_id, source, target.generation_id, "active", 3,
-        target_cursor_seq=12, captured_head_seq=10, source_head_seq=12,
-        erase_checkpoint_seq=12, target=target,
-        verification_report_id="report", verification_sha256=target.proof_sha256,
+        "operation",
+        source.deployment_id,
+        source,
+        target.generation_id,
+        "active",
+        3,
+        target_cursor_seq=12,
+        captured_head_seq=10,
+        source_head_seq=12,
+        erase_checkpoint_seq=12,
+        target=target,
+        verification_report_id="report",
+        verification_sha256=target.proof_sha256,
     )
 
 
@@ -131,9 +149,7 @@ async def test_retirement_refuses_live_reader_without_touching_graph() -> None:
 async def test_retirement_rejects_wrong_physical_handle_before_mutation(wrong: str) -> None:
     operation = _operation()
     executor = _RetiredExecutor(nodes=1, relationships=1)
-    scope = Neo4jPhysicalScope(
-        "owned-deployment", "active", "a" * 64, "neo4j", executor._fmt["N"]
-    )
+    scope = Neo4jPhysicalScope("owned-deployment", "active", "a" * 64, "neo4j", executor._fmt["N"])
     if wrong == "generation":
         scope = replace(scope, physical_generation_id="graph.primary:sibling")
     elif wrong == "label":

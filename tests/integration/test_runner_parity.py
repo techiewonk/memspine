@@ -36,7 +36,11 @@ from memspine.store.events import EventKind, EventLogMode, MemoryEvent
 from memspine.store.records import MemoryRecord, RecordStatus
 from memspine.workers.inline import InlineRunner
 from memspine.workers.runner import TaskRunner
-from memspine.workers.schedule import SLEEP_CYCLE_ORDER, run_sleep_cycle
+from memspine.workers.schedule import (
+    ERASURE_REDERIVE_STAGE,
+    SLEEP_CYCLE_ORDER,
+    run_sleep_cycle,
+)
 
 _OK = {"ok", "noop", "skipped"}
 _SESSION_START = datetime(2025, 1, 1, 9, 0, 0, tzinfo=UTC)
@@ -123,7 +127,8 @@ async def test_sleep_cycle_parity_across_available_runners(tmp_path: Path) -> No
             stats = await run_sleep_cycle(runner, ctx)
 
             # Stats-dict shape parity: one entry per ordered stage, all healthy.
-            assert set(stats) == set(SLEEP_CYCLE_ORDER), name
+            # erasure_rederive runs first and is on by default (ADR-102)
+            assert set(stats) == {ERASURE_REDERIVE_STAGE, *SLEEP_CYCLE_ORDER}, name
             assert all(stage["status"] in _OK for stage in stats.values()), (name, stats)
 
             summaries = await _summary_count(storage)

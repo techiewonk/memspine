@@ -13,7 +13,10 @@ import pytest
 from memspine_evals.contracts import Turn
 from memspine_evals.systems.memspine_system import MemspineSystem
 
+from memspine import Engine
+
 _HASH = {"model": {"embedding": {"provider": "hash"}, "rerank": {"chain": []}}, "dotenv_path": None}
+_MEMORY = {"records": {"provider": "sqlite", "settings": {"path": ":memory:"}}}
 
 
 def _turns() -> list[Turn]:
@@ -67,6 +70,15 @@ async def _run(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, inspect: bool) -
     await system.query("Who repotted the orchid?", 800, 5)
     await system.close()
     return forensics, forensics / "tap"
+
+
+async def test_trace_keeps_its_labels_while_another_engine_is_running(
+    monkeypatch, tmp_path
+) -> None:
+    async with Engine(template="core", storage=_MEMORY, **_HASH):
+        _, tap_dir = await _run(monkeypatch, tmp_path, True)
+    bound = [e["fields"] for e in _events(tap_dir) if e["stage"] == "write.turn.bound"]
+    assert [b.get("turn_id") for b in bound] == ["D1:1", "D1:2", "D1:3", "D1:4"]
 
 
 async def test_inspect_on_writes_tap_and_full_forensics(monkeypatch, tmp_path) -> None:

@@ -3602,3 +3602,26 @@ def test_heldout_stops_when_completed_group_evidence_changes(
             role_calls = attempts["by_arm"][arm][role]
             assert role_calls["attempted"] == role_calls["completed"] == count
             assert role_calls["errors"] == role_calls["unknown_outcome"] == 0
+
+
+def test_trace_rename_waits_for_a_busy_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source, target = tmp_path / "a", tmp_path / "b"
+    source.mkdir()
+    real, refusals = Path.rename, [PermissionError("busy"), PermissionError("busy")]
+
+    def rename(self: Path, to: Path) -> Path:
+        if refusals:
+            raise refusals.pop()
+        return real(self, to)
+
+    monkeypatch.setattr(Path, "rename", rename)
+    monkeypatch.setattr(pilot.time, "sleep", lambda _s: None)
+    pilot._rename_when_free(source, target)
+    assert target.is_dir() and not source.exists()
+
+    refusals.extend(PermissionError("busy") for _ in range(3))
+    with pytest.raises(PermissionError):
+        pilot._rename_when_free(target, source, attempts=3)
+    assert target.is_dir()

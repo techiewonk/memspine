@@ -18,6 +18,8 @@ from pathlib import Path
 from typing import Any
 
 SCAN_DIRS = ("tests", "evals/tests", "evals/conftest.py", "docs/v2/data/test_build_plan.py")
+#: saved copies of old test runs, not active tests
+EVIDENCE_DIR = "verification-results"
 DEFAULT_OUTPUT = "docs/provider_verification/test-skip-inventory.json"
 ENV_PREFIXES = ("MEMSPINE_", "EX1A_", "HF_", "CI", "TEMP")
 
@@ -171,6 +173,8 @@ def collect_callsites(root: Path) -> tuple[list[dict[str, Any]], list[dict[str, 
             parse_errors.append({"file": directory, "error": "scan directory is missing"})
             continue
         for path in [base] if base.is_file() else sorted(base.rglob("*.py")):
+            if EVIDENCE_DIR in path.relative_to(root).parts:
+                continue
             try:
                 source = path.read_text(encoding="utf-8-sig")
                 with warnings.catch_warnings():
@@ -381,13 +385,31 @@ def historical_aggregates(root: Path) -> list[dict[str, Any]]:
     return results
 
 
+def reason_text(record: dict[str, Any]) -> str:
+    """What a skip site says about itself: its reason, else the import it needs."""
+    target = record.get("import_target_known_literal") or record.get("import_target_expression")
+    reason = record.get("reason_known_literal") or record.get("reason_expression")
+    return str(reason or (f"import {target}" if target else record["kind"]))
+
+
+def reason_rule(record: dict[str, Any], metadata: dict[str, Any]) -> dict[str, Any] | None:
+    """The first reviewed reason (``reasons`` of the review file) that covers this site."""
+    text = reason_text(record)
+    for rule in metadata.get("reasons", []):
+        if re.search(rule["match"], text):
+            return dict(rule)
+    return None
+
+
 def apply_dispositions(records: list[dict[str, Any]], metadata: dict[str, Any]) -> list[str]:
-    """Attach reviewed ownership separately from source-inferred facts."""
+    """Attach reviewed ownership separately from source-inferred facts. A site is reviewed by its
+    reason (survives edits of the file) or by its own entry (pinned to the file's hash)."""
     missing: list[str] = []
     categories = metadata.get("categories", {})
     sites = metadata.get("sites", {})
     for record in records:
-        site = sites.get(record["id"], {})
+        by_reason = reason_rule(record, metadata) if record["id"] not in sites else None
+        site = sites.get(record["id"], by_reason or {})
         category = site.get("category", record["category"])
         review = {**categories.get(category, {}), **site}
         record["review"] = review
@@ -396,7 +418,7 @@ def apply_dispositions(records: list[dict[str, Any]], metadata: dict[str, Any]) 
             not site
             or not all(review.get(key) for key in required)
             or "prerequisites" not in site
-            or site.get("source_sha256") != record["source_sha256"]
+            or (by_reason is None and site.get("source_sha256") != record["source_sha256"])
         ):
             missing.append(record["id"])
     return missing
@@ -423,7 +445,11 @@ def main() -> int:
         metadata = json.loads(args.dispositions.read_text(encoding="utf-8"))
         missing_reviews = apply_dispositions(records, metadata)
         current_ids = {record["id"] for record in records}
-        stale_review_sites = sorted(set(metadata.get("sites", {})) - current_ids)
+        used = {rule["match"] for r in records if (rule := reason_rule(r, metadata))}
+        stale_review_sites = sorted(
+            (set(metadata.get("sites", {})) - current_ids)
+            | {rule["match"] for rule in metadata.get("reasons", [])} - used
+        )
     counts: dict[str, int] = {}
     for record in records:
         counts[record["kind"]] = counts.get(record["kind"], 0) + 1

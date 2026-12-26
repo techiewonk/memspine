@@ -56,9 +56,10 @@ async def test_message_identity_clock_retry_and_erasure_survive_reopen(tmp_path:
         assert reply[0].source.message is not None
         assert reply[0].source.message["reply_to"] == "m-aware"
         assert reply[0].source.message["session_id"] == "s49"
-        assert reply[0].source.message["source_clock"]["precision"] == "unknown"
-        assert reply[0].source.message["source_clock"]["timezone"] is None
-        assert reply[0].source_at is None
+        # ADR-102: a time without a zone is read as +00:00, and the record says so
+        clock = reply[0].source.message["source_clock"]
+        assert clock["precision"] == "instant" and clock["timezone_origin"] == "default"
+        assert reply[0].source_at == datetime(2026, 11, 16, 9, 5, tzinfo=UTC)
         before_retry = len(await eng._require_started().read_events())
         assert [
             r.record_id
@@ -101,9 +102,8 @@ async def test_message_identity_clock_retry_and_erasure_survive_reopen(tmp_path:
         assert reopened_civil.source.message["sender"] == {"id": "agent-1", "kind": "agent"}
         assert reopened_civil.source.message["reply_to"] == "m-aware"
         assert reopened_civil.source.message["session_id"] == "s49"
-        assert reopened_civil.source.message["source_clock"]["precision"] == "unknown"
-        assert reopened_civil.source.message["source_clock"]["timezone"] is None
-        assert reopened_civil.source_at is None
+        assert reopened_civil.source.message["source_clock"] == clock
+        assert reopened_civil.source_at == reply[0].source_at
         before_retry = len(await eng._require_started().read_events())
         assert [
             r.record_id

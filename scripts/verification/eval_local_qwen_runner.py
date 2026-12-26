@@ -18,6 +18,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from datetime import UTC, datetime
@@ -1043,7 +1044,20 @@ def _preserve_heldout_trace(root: Path, selection: QwenSelection, arm: str) -> N
     raw = root / "runs" / f"{selection.run_id}--trace"
     if raw.is_dir():
         # The harness uses one trace name per matrix and may gzip it on arm exit.
-        raw.rename(raw.with_name(f"{selection.run_id}--{arm}--trace"))
+        _rename_when_free(raw, raw.with_name(f"{selection.run_id}--{arm}--trace"))
+
+
+def _rename_when_free(source: Path, target: Path, *, attempts: int = 20) -> None:
+    """Rename; Windows refuses while another program (a virus scanner, an indexer) reads a file
+    of the folder, so a refusal is retried for about two seconds before it counts as a failure."""
+    for attempt in range(attempts):
+        try:
+            source.rename(target)
+            return
+        except PermissionError:
+            if attempt + 1 == attempts:
+                raise
+            time.sleep(0.1)
 
 
 def _valid_heldout_manifest(

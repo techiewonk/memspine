@@ -82,7 +82,7 @@ uv sync --locked --extra dev  # install dev env (add --extra <name> for optional
 just test                     # pytest
 just lint                     # ruff + mypy
 just docs                     # mkdocs serve
-just check                    # lint + test (pre-commit gate)
+just check                    # scripts/full_check.py: lint, types, every test file in parallel
 # raw equivalents:
 uv run pytest -q
 uv run ruff check . && uv run ruff format --check .

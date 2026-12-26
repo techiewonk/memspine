@@ -28,7 +28,9 @@ class _OfflineTextEmbedding:
 @pytest.fixture(autouse=True)
 def _no_model_download(monkeypatch: pytest.MonkeyPatch) -> None:
     """These tests check which systems the harness builds, not what they embed (CI has no network)."""
-    onnx = pytest.importorskip("memspine.clients.weights.onnx")
+    pytest.importorskip("memspine")
+    import memspine.clients.weights.onnx as onnx
+
     monkeypatch.setattr(onnx, "OnnxModel", _OfflineTextEmbedding)
 
 

@@ -53,7 +53,10 @@ def test_default_and_valid_explicit_selection_are_pinned(tmp_path: Path) -> None
     assert pin.explicit and pin.path == external.resolve() and pin.sha256 == digest
     assert external.parent.parent.resolve() == module.ROOT
     assert set(pin.public_record()) == {
-        "launcher_path", "launcher_sha256", "launcher_root", "launcher_state_path",
+        "launcher_path",
+        "launcher_sha256",
+        "launcher_root",
+        "launcher_state_path",
         "explicit_selection",
     }
     assert "password" not in str(pin.public_record()).lower()
@@ -76,36 +79,51 @@ def test_explicit_selection_failures_have_no_fallback(tmp_path: Path) -> None:
     with pytest.raises(RuntimeError, match="must be absolute"):
         helper.select_launcher(candidate, {helper.PATH_ENV: "relative.py", helper.HASH_ENV: digest})
     with pytest.raises(RuntimeError, match="missing"):
-        helper.select_launcher(candidate, {helper.PATH_ENV: str(tmp_path / "missing.py"),
-                                           helper.HASH_ENV: digest})
+        helper.select_launcher(
+            candidate, {helper.PATH_ENV: str(tmp_path / "missing.py"), helper.HASH_ENV: digest}
+        )
     with pytest.raises(RuntimeError, match="SHA-256 differs"):
-        helper.select_launcher(candidate, {helper.PATH_ENV: str(external),
-                                           helper.HASH_ENV: "0" * 64})
+        helper.select_launcher(
+            candidate, {helper.PATH_ENV: str(external), helper.HASH_ENV: "0" * 64}
+        )
     changed_root = tmp_path / "changed" / "scripts/local_services.py"
     changed_root.parent.mkdir(parents=True)
-    changed_root.write_text("from pathlib import Path\nROOT=Path('wrong')\nSTATE_DIR=ROOT\nSTATE=ROOT\n")
+    changed_root.write_text(
+        "from pathlib import Path\nROOT=Path('wrong')\nSTATE_DIR=ROOT\nSTATE=ROOT\n"
+    )
     with pytest.raises(RuntimeError, match="ROOT/STATE"):
-        helper.select_launcher(candidate, {helper.PATH_ENV: str(changed_root),
-                                           helper.HASH_ENV: helper._sha256(changed_root)})
+        helper.select_launcher(
+            candidate,
+            {helper.PATH_ENV: str(changed_root), helper.HASH_ENV: helper._sha256(changed_root)},
+        )
 
 
 def test_changed_path_or_bytes_refuse_reuse(tmp_path: Path) -> None:
     helper = _helper()
     candidate = _launcher_file(tmp_path / "candidate")
     first = _launcher_file(tmp_path / "first")
-    _, original = helper.select_launcher(candidate, {
-        helper.PATH_ENV: str(first), helper.HASH_ENV: helper._sha256(first),
-    })
+    _, original = helper.select_launcher(
+        candidate,
+        {
+            helper.PATH_ENV: str(first),
+            helper.HASH_ENV: helper._sha256(first),
+        },
+    )
     second = _launcher_file(tmp_path / "second")
-    _, switched = helper.select_launcher(candidate, {
-        helper.PATH_ENV: str(second), helper.HASH_ENV: helper._sha256(second),
-    })
+    _, switched = helper.select_launcher(
+        candidate,
+        {
+            helper.PATH_ENV: str(second),
+            helper.HASH_ENV: helper._sha256(second),
+        },
+    )
     with pytest.raises(RuntimeError, match="identity changed"):
         helper.require_pin(switched, original)
     first.write_text(first.read_text() + "# changed\n")
     with pytest.raises(RuntimeError, match="SHA-256 differs"):
-        helper.select_launcher(candidate, {helper.PATH_ENV: str(first),
-                                           helper.HASH_ENV: original.sha256})
+        helper.select_launcher(
+            candidate, {helper.PATH_ENV: str(first), helper.HASH_ENV: original.sha256}
+        )
 
 
 def test_engine_fixture_default_skips_but_explicit_missing_state_fails(
@@ -124,9 +142,9 @@ def test_engine_fixture_default_skips_but_explicit_missing_state_fails(
         monkeypatch.setattr(module, "select_launcher", lambda _candidate: (launcher, pin))
         with pytest.raises(pytest.skip.Exception):
             module._owned_services()
-        monkeypatch.setattr(module, "select_launcher", lambda _candidate: (
-            launcher, replace(pin, explicit=True)
-        ))
+        monkeypatch.setattr(
+            module, "select_launcher", lambda _candidate: (launcher, replace(pin, explicit=True))
+        )
         with pytest.raises(RuntimeError, match="no owned stack state"):
             module._owned_services()
     finally:
@@ -137,8 +155,11 @@ def test_exact_postgres_mongo_neo4j_ownership_checks_without_docker() -> None:
     helper = _helper()
     state = {"project": "memspine-rm136-abc", "owner": "owner-marker", "password": "secret"}
     ports = {"POSTGRES": 15432, "MONGO": 27018, "NEO4J": 17687}
-    services = {"postgres": (15432, "5432/tcp"), "mongo": (27018, "27017/tcp"),
-                "neo4j": (17687, "7687/tcp")}
+    services = {
+        "postgres": (15432, "5432/tcp"),
+        "mongo": (27018, "27017/tcp"),
+        "neo4j": (17687, "7687/tcp"),
+    }
 
     class Fake:
         def __init__(self, *, bad_service: str | None = None) -> None:
@@ -151,20 +172,29 @@ def test_exact_postgres_mongo_neo4j_ownership_checks_without_docker() -> None:
         def run(self, args: list[str]) -> SimpleNamespace:
             self.calls.append(args)
             if args[1] == "ps":
-                service = args[args.index("--filter", args.index("--filter") + 1) + 1].split("=")[-1]
+                service = args[args.index("--filter", args.index("--filter") + 1) + 1].split("=")[
+                    -1
+                ]
                 return SimpleNamespace(stdout=f"id-{service}\n")
             service = args[-1].removeprefix("id-")
             port, internal = services[service]
             owner = "wrong-owner" if service == self.bad_service else state["owner"]
             raw = {internal: [{"HostIp": "127.0.0.1", "HostPort": str(port)}]}
-            return SimpleNamespace(stdout=f"{state['project']}|{service}|{owner}|running|{json.dumps(raw)}")
+            return SimpleNamespace(
+                stdout=f"{state['project']}|{service}|{owner}|running|{json.dumps(raw)}"
+            )
 
     fake = Fake()
     assert helper.assert_owned_services(fake, state) == (
-        "memspine-rm136-abc", "owner-marker", 27018, 17687,
+        "memspine-rm136-abc",
+        "owner-marker",
+        27018,
+        17687,
     )
     assert [call[-1] for call in fake.calls if call[1] == "inspect"] == [
-        "id-postgres", "id-mongo", "id-neo4j",
+        "id-postgres",
+        "id-mongo",
+        "id-neo4j",
     ]
     with pytest.raises(RuntimeError, match="postgres labels or status changed"):
         helper.assert_owned_services(Fake(bad_service="postgres"), state)

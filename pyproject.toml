@@ -140,7 +140,9 @@ ignore = ["E501"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
-pythonpath = ["evals"]  # H6: evals/*.py scripts (run_chunked, ...) importable whichever conftest wins
+# H6: evals/*.py scripts (run_chunked, ...) importable whichever conftest wins; tests/scenarios:
+# integration tests share scenario_harness and must also run on their own
+pythonpath = ["evals", "tests/scenarios"]
 # ADR-087: wall-clock threshold tests are `perf`, outside the gate; run them with `-m perf`.
 addopts = "-q -m \"not perf\""
 markers = [

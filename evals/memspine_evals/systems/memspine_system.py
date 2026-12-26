@@ -600,7 +600,9 @@ class MemspineSystem:
             return contextlib.nullcontext()
         from memspine.observability.inspect import inspect_scope
 
-        return inspect_scope(run_id=self._run_id, item=getattr(self, "_item_id", None), **keys)
+        # as this engine: with another engine alive in the process, unbound code reads no switches
+        with contextlib.nullcontext() if self._engine is None else self._engine.bound():
+            return inspect_scope(run_id=self._run_id, item=getattr(self, "_item_id", None), **keys)
 
     def set_query_id(self, query_id: str) -> None:
         """D7: the id of the question about to be asked (forensics rows carry it)."""

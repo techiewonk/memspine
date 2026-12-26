@@ -21,7 +21,8 @@ from memspine.store.records import MemoryRecord, SourceInfo
 
 
 def _ev(namespace: str, content: str) -> MemoryEvent:
-    return MemoryEvent(kind=EventKind.WRITE, namespace=namespace, payload={"content": content})
+    record = {"record_id": f"event-{content}", "namespace": namespace, "content": content}
+    return MemoryEvent(kind=EventKind.WRITE, namespace=namespace, payload={"record": record})
 
 
 def _rec(record_id: str, namespace: str, content: str, **extra: Any) -> MemoryRecord:
@@ -93,7 +94,7 @@ async def test_storage_contract(backend: str) -> None:
         assert e1.seq == 1 and e2.seq == 2
         events = await storage.read_events(after_seq=0)
         assert [e.seq for e in events] == [1, 2]
-        assert events[0].payload == {"content": "alpha"}
+        assert events[0].payload["record"]["content"] == "alpha"
 
         # record read-model round-trip + upsert-updates-in-place.
         await storage.upsert_record(_rec("r1", "ns/a", "content one", entity="e", attribute="a"))

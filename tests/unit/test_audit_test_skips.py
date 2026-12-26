@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
 
 _SPEC = importlib.util.spec_from_file_location(
@@ -165,3 +166,20 @@ def test_cli_rejects_orphan_reviews(tmp_path, monkeypatch):
     result = json.loads(output.read_text())
     assert result["stale_review_sites"] == ["deleted.py:1:skip"]
     assert len(result["missing_reviews"]) == 1
+
+
+def test_every_skip_in_the_repository_has_a_reviewed_reason() -> None:
+    root = Path(__file__).resolve().parents[2]
+    review = root / "docs/provider_verification/test-skip-dispositions.json"
+    metadata = json.loads(review.read_text(encoding="utf-8"))
+    records, errors = _AUDIT.collect_callsites(root)
+    assert not errors
+    assert _AUDIT.apply_dispositions(records, metadata) == []
+    used = {rule["match"] for r in records if (rule := _AUDIT.reason_rule(r, metadata))}
+    assert {rule["match"] for rule in metadata["reasons"]} == used
+
+
+def test_an_unknown_reason_is_not_reviewed(tmp_path):
+    records = inventory(tmp_path, "import pytest\npytest.skip('broken, look later')\n")
+    rules = {"reasons": [{"match": "server", "category": "externalenv"}]}
+    assert _AUDIT.apply_dispositions(records, rules) == [records[0]["id"]]

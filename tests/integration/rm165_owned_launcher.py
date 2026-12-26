@@ -49,7 +49,8 @@ def _sha256(path: Path) -> str:
 
 
 def select_launcher(
-    candidate_path: Path, environment: Mapping[str, str] | None = None,
+    candidate_path: Path,
+    environment: Mapping[str, str] | None = None,
 ) -> tuple[Any, LauncherPin]:
     env = os.environ if environment is None else environment
     raw_path, raw_hash = env.get(PATH_ENV), env.get(HASH_ENV)
@@ -79,10 +80,12 @@ def select_launcher(
     expected_state = expected_state_dir / (
         hashlib.sha256(str(root).encode()).hexdigest()[:16] + ".json"
     )
-    if (Path(module.__file__).resolve() != path
+    if (
+        Path(module.__file__).resolve() != path
         or Path(module.ROOT).resolve() != root
         or Path(module.STATE_DIR).resolve() != expected_state_dir
-        or Path(module.STATE).resolve() != expected_state):
+        or Path(module.STATE).resolve() != expected_state
+    ):
         raise RuntimeError("selected owned-services launcher ROOT/STATE identity differs")
     pin = LauncherPin(path, digest, root, expected_state, explicit)
     return module, pin
@@ -108,20 +111,37 @@ def assert_owned_services(launcher: Any, state: dict[str, object]) -> tuple[str,
         ("mongo", ports["MONGO"], "27017/tcp"),
         ("neo4j", ports["NEO4J"], "7687/tcp"),
     ):
-        ids = launcher.run([
-            "docker", "ps", "-a", "--filter", f"label=com.docker.compose.project={project}",
-            "--filter", f"label=com.docker.compose.service={service}", "--format", "{{.ID}}",
-        ]).stdout.split()
+        ids = launcher.run(
+            [
+                "docker",
+                "ps",
+                "-a",
+                "--filter",
+                f"label=com.docker.compose.project={project}",
+                "--filter",
+                f"label=com.docker.compose.service={service}",
+                "--format",
+                "{{.ID}}",
+            ]
+        ).stdout.split()
         if len(ids) != 1:
             raise RuntimeError(f"owned {service} container is missing or ambiguous")
-        inspected = launcher.run([
-            "docker", "inspect", "--format",
-            '{{index .Config.Labels "com.docker.compose.project"}}|'
-            '{{index .Config.Labels "com.docker.compose.service"}}|'
-            '{{index .Config.Labels "memspine.rm136.owner"}}|'
-            "{{.State.Status}}|{{json .NetworkSettings.Ports}}",
-            ids[0],
-        ]).stdout.strip().split("|", 4)
+        inspected = (
+            launcher.run(
+                [
+                    "docker",
+                    "inspect",
+                    "--format",
+                    '{{index .Config.Labels "com.docker.compose.project"}}|'
+                    '{{index .Config.Labels "com.docker.compose.service"}}|'
+                    '{{index .Config.Labels "memspine.rm136.owner"}}|'
+                    "{{.State.Status}}|{{json .NetworkSettings.Ports}}",
+                    ids[0],
+                ]
+            )
+            .stdout.strip()
+            .split("|", 4)
+        )
         if len(inspected) != 5 or inspected[:4] != [project, service, owner, "running"]:
             raise RuntimeError(f"owned {service} labels or status changed")
         if json.loads(inspected[4]).get(internal) != [

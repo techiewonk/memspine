@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import urllib3.util.connection  # noqa: F401 - probes local IPv6 on first import, so before the guard
 
 from memspine import Engine
 from memspine.clients.weights.onnx_catalogue import CATALOGUE, pinned_file

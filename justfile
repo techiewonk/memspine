@@ -20,8 +20,9 @@ fix:
     uv run ruff format .
     uv run ruff check --fix .
 
-# pre-commit gate: lint then test
-check: lint test
+# pre-commit gate: lint, types, tracker and every test file (tests/ and evals/tests/), in parallel
+check:
+    uv run python scripts/full_check.py
 
 # serve docs locally
 docs:

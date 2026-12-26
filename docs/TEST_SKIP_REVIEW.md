@@ -1,5 +1,13 @@
 # Complete source skip review — PA-038
 
+**Current review: 2026-12-26 (RM-217), 253 sites, all reviewed.** Sites are now reviewed by their
+reason (`reasons` in the [review file](provider_verification/test-skip-dispositions.json)), so
+editing or moving a test does not reopen the review. `tests/unit/test_audit_test_skips.py` fails
+on a skip whose reason nobody has reviewed. Two guards that also hid a broken memspine module now
+skip only when memspine itself is absent. This is a review of reasons, not proof that the skipped
+tests pass. Everything below is the earlier review, by line number
+([its data](provider_verification/test-skip-dispositions-by-site-2026-10-22.json)).
+
 Reviewed **2026-10-18**, refreshed after the selected six M-GUARDS repairs and
 again on **2026-10-22** after the RM-17 repairs that closed M-MODEL, M-BRANCH,
 M-LIVE and M-PLAN (see below). The current inventory has **143 source sites:
@@ -282,7 +290,6 @@ python scripts/audit_test_skips.py `
   --dispositions docs/provider_verification/test-skip-dispositions.json
 ```
 
-Every source change requires review pin refresh; do not automatically approve
-changed guards. Next planning checkpoint remains 2026-10-25, earlier on triggers.
+A new reason needs a reviewed entry under `reasons`; do not approve one without reading the test. Next planning checkpoint remains 2026-10-25, earlier on triggers.
 Source pins hash UTF-8 text after universal-newline normalization; final manifests
 separately hash exact file bytes. No runtime skip counts are inferred from AST.

@@ -637,7 +637,9 @@ def test_native_postgres_claim_snapshot_honors_peer_erasure(
 async def _untyped_fact_case(target: _Target, monkeypatch: pytest.MonkeyPatch) -> None:
     group = ClaimGroup("a", "tenant", "owner", "person", (), "subject", "city", "digest", 1, ())
     monkeypatch.setattr(
-        sql_records, "record_group_of", lambda record: group if record.record_id == "typed" else None
+        sql_records,
+        "record_group_of",
+        lambda record: group if record.record_id == "typed" else None,
     )
     clients = [PostgresClient(PostgresSpec(target.url, connect_timeout_s=3)) for _ in range(2)]
     stores = [PostgresStorage(client) for client in clients]
