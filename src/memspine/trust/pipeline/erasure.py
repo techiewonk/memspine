@@ -20,6 +20,7 @@ from memspine.store.records import MemoryRecord, RecordStatus
 from memspine.store.scope import validate_namespace
 from memspine.store.semantic_cap import SemanticCapAcceptance, SemanticCapAttempt
 from memspine.trust.erasure import redact_record, retained_fields
+from memspine.trust.person_erasure import Person, person_of
 from memspine.trust.pipeline import erasure_state as erasure
 from memspine.trust.pipeline.state import _as_options_dict
 
@@ -107,29 +108,68 @@ async def erase_subject(
     actor: str = "user",
     reason: str | None = None,
 ) -> list[str]:
-    """#43 per-subject erasure: hard-forget every record of ``namespace``
-    about ``subject``, with its descendants.
+    """ADR-106 (PRIV-02): erase one person from ``namespace``.
 
-    A record is about the subject when its fact key's ``entity`` equals
-    ``subject`` (case-insensitive) or its ``source.principal`` is
-    ``subject``. The subject's entity node id is also renamed to an opaque
-    id in the community-partition history. ``actor`` and ``reason`` go into a
-    ``memory.audit`` event under ``audit.actions`` (record ids only, never the
-    subject's name). Returns the erased record ids."""
+    Deleted for good, with everything made from it: what the person said, what
+    only they could see, and every fact about them. What other people said
+    stays, with the name replaced by ``[removed person]`` in the records, the
+    event log and every index; no fact is made from such a text again.
+
+    ``subject`` is the sender id or the name. ``actor`` and ``reason`` go into
+    a ``memory.audit`` event under ``audit.actions`` (record ids only, never
+    the name). Returns the deleted record ids. Safe to repeat after a crash."""
     storage = eng._require_started()
     ns = validate_namespace(namespace)
-    wanted = subject.casefold()
     async with eng._write_locks.setdefault(ns, asyncio.Lock()):
+        records = [_inflated(eng, r) for r in await storage.list_records(ns)]
+        person = person_of(subject, records)
         seeds = [
             r.record_id
-            for r in await storage.list_records(ns)
-            if (r.entity is not None and r.entity.casefold() == wanted)
-            or r.source.principal == subject
+            for r in records
+            # a fact or summary that names the person is about them; a message is not
+            if person.owns(r) or (r.source.parents and person.named_in(r.content))
         ]
         ids = [*seeds, *await eng._descendants(storage, ns, seeds)]
+        gone = set(ids)
         await eng._forget_many(storage, ns, ids, hard=True, subject_names=[subject])
+        await _take_out(eng, storage, ns, person, [r for r in records if r.record_id not in gone])
+        eng._session_people.clear()
     await eng._audit_action("erase_subject", ns, ids, actor=actor, reason=reason)
     return ids
+
+
+def _inflated(eng: Any, record: MemoryRecord) -> MemoryRecord:
+    try:
+        inflated: MemoryRecord = eng._inflate.inflate(record)
+    except StorageError:
+        return record
+    return inflated
+
+
+async def _take_out(
+    eng: Any, storage: RecordsStore, ns: str, person: Person, records: Sequence[MemoryRecord]
+) -> None:
+    """Replace the person's name in what stays (lock held): the log first, then each record."""
+    texts = {r.record_id: r.content for r in records if person.named_in(r.content)}
+    old = [t for r in records if r.record_id in texts for t in eng._erasable_texts(r)]
+    for record_id in texts:
+        if eng._windows is not None:  # an open window still holds the old text
+            await eng._windows.on_forget(ns, record_id)
+    await storage.rewrite_event_payloads(lambda payload: person.scrub(payload, texts), namespace=ns)
+    changed = False
+    for record in records:
+        snapshot = record.model_dump(mode="json")
+        if not person.scrub(snapshot, texts):
+            continue
+        changed = True
+        await eng._append_and_project(
+            MemoryEvent(
+                kind=EventKind.WRITE, namespace=ns, actor="system", payload={"record": snapshot}
+            )
+        )
+    if changed:
+        await eng._purge_caches(old)
+        await _drop_old_copies(eng, storage, ns, next(iter(texts), ""))
 
 
 async def erase_namespace(
@@ -341,20 +381,29 @@ async def _forget_many(
     erase_assets = getattr(eng, "_erase_assets", None)
     if erase_assets is not None:
         await erase_assets(ns, ids)
+    await _drop_old_copies(eng, storage, ns, ids[0])
+
+
+async def _drop_old_copies(eng: Any, storage: RecordsStore, ns: str, record_id: str) -> None:
+    """Drop what the stores keep of deleted or replaced rows."""
     # The vector delete only marks rows deleted; the purge drops their bytes
     # and the older table versions that still return them (verify_forget
     # reports vector history unproven when it did not run).
     purge = getattr(eng._vector, "purge_deleted", None)
     if callable(purge) and not await purge():
-        _log.warning("memory.forget_vector_purge_incomplete", namespace=ns, record_id=ids[0])
+        _log.warning("memory.forget_vector_purge_incomplete", namespace=ns, record_id=record_id)
     if not await _purge_lexical(eng, storage):
-        _log.warning("memory.forget_lexical_purge_incomplete", namespace=ns, record_id=ids[0])
+        _log.warning("memory.forget_lexical_purge_incomplete", namespace=ns, record_id=record_id)
     if not await compact_graph(eng):
-        _log.warning("memory.forget_graph_compact_incomplete", namespace=ns, record_id=ids[0])
+        _log.warning("memory.forget_graph_compact_incomplete", namespace=ns, record_id=record_id)
     if not await compact_cache(eng):
-        _log.warning("memory.forget_cache_compact_incomplete", namespace=ns, record_id=ids[0])
+        _log.warning("memory.forget_cache_compact_incomplete", namespace=ns, record_id=record_id)
     if eng._sql is not None:
         await eng._sql.checkpoint()
+
+
+def _is_ladybug(eng: Any) -> bool:
+    return "ladybug" in type(getattr(eng, "_graph", None)).__name__.lower()
 
 
 async def compact_graph(eng: Any) -> bool:
@@ -710,7 +759,11 @@ async def verify_forget(
         # Tantivy drops a deleted document's terms from its inverted index only
         # when its segment is merged, which the engine cannot force: the
         # document (and its id) is gone, but its terms can linger on disk.
-        "residual_risks": ["lexical_terms_until_segment_merge"] if eng._lexical is not None else [],
+        "residual_risks": [
+            *(["lexical_terms_until_segment_merge"] if eng._lexical is not None else []),
+            # RM-223: LadybugDB writes uninitialised program memory into its file
+            *(["graph_file_program_memory"] if _is_ladybug(eng) else []),
+        ],
         "log_verifiable": log_verifiable,
         "log_redacted": log_clean,
         "log_retained_fields": sorted(retained),

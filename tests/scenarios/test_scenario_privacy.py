@@ -131,7 +131,6 @@ async def test_talking_about_forgetting_hides_nothing(eng: Engine) -> None:
     assert "Porto" in await seen(eng, "Where does Ana live?")
 
 
-@later("19-03")
 async def test_erasing_a_person_removes_their_own_messages(eng: Engine) -> None:
     await say(eng, "ana", "I live in Porto.")
     await say(eng, "bob", "I work at Acme.")
@@ -140,7 +139,6 @@ async def test_erasing_a_person_removes_their_own_messages(eng: Engine) -> None:
     assert "Acme" in await stored(eng)
 
 
-@later("19-03")
 async def test_what_others_said_stays_without_the_name(eng: Engine) -> None:
     await say(eng, "ana", "I live in Porto.")
     await say(eng, "bob", "Ana came to dinner and brought a cake.")

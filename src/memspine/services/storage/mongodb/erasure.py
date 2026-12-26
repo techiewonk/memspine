@@ -544,3 +544,9 @@ class ErasurePart(MongoState):
             return isinstance(payload, dict) and payload.get("marker") == marker and scrub(payload)
 
         return await self._rewrite_events(change, namespace=namespace, kind=EventKind.MARKER)
+
+    async def rewrite_event_payloads(
+        self, change: Callable[[dict[str, Any]], bool], *, namespace: str
+    ) -> list[int]:
+        """As :meth:`SqlStorage.rewrite_event_payloads`."""
+        return await self._rewrite_events(change, namespace=namespace)

@@ -47,8 +47,8 @@ anything in this phase: every step is a rule.
   speaker is the person, and their linked names in the entity index.
 - What others said stays: the name becomes `[removed person]` in content, tags, search index,
   vectors and history; facts about the person made from it are deleted.
-- A one-way mark of the name (hash with a per-store key, never the name) stops new facts about the
-  person: checked in `workers/windows/deposit.py`.
+- Changed while building: no one-way mark of the name (reasons in ADR-106 point 3). A text with
+  `[removed person]` gives no fact: checked in `workers/windows/deposit.py`.
 - RM-223: the LadybugDB file is rebuilt into a new file after a hard erase, so no leftover program
   memory stays in the old one. The upstream report waits for the owner.
 - Tests: byte scan of every store file for the name; replay and rebuild; a second person with the

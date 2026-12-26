@@ -546,16 +546,33 @@ class ErasurePart(SqlState):
         ``scrub`` mutates a decoded payload in place and returns True when it changed anything;
         a changed payload gets the ``redacted`` flag and is rewritten, keeping seq and kind.
         Returns the rewritten seqs."""
+
+        def change(payload: dict[str, Any]) -> bool:
+            return payload.get("marker") == marker and scrub(payload)
+
+        return await self._rewrite_payloads(change, namespace, EventKind.MARKER)
+
+    async def rewrite_event_payloads(
+        self, change: Callable[[dict[str, Any]], bool], *, namespace: str
+    ) -> list[int]:
+        """The same pass over every event of ``namespace`` (ADR-106: a name leaves the log)."""
+        return await self._rewrite_payloads(change, namespace)
+
+    async def _rewrite_payloads(
+        self,
+        change: Callable[[dict[str, Any]], bool],
+        namespace: str,
+        kind: EventKind | None = None,
+    ) -> list[int]:
         if self._mode is EventLogMode.EPHEMERAL:
             return []
         rewritten: list[int] = []
         async with self._client.engine.begin() as conn:
             await self._source_then_entity_lock(conn, namespace)
             await self._guard_event_append(conn)
-            statement = select(memory_events).where(
-                memory_events.c.namespace == namespace,
-                memory_events.c.kind == EventKind.MARKER.value,
-            )
+            statement = select(memory_events).where(memory_events.c.namespace == namespace)
+            if kind is not None:
+                statement = statement.where(memory_events.c.kind == kind.value)
             rows = (await conn.execute(statement)).all()
             for row in rows:
                 mapping = row._mapping
@@ -563,9 +580,7 @@ class ErasurePart(SqlState):
                 if mapping["compressed"]:
                     raw = self._dctx.decompress(raw)
                 payload = orjson.loads(raw)
-                if not isinstance(payload, dict) or payload.get("marker") != marker:
-                    continue
-                if not scrub(payload):
+                if not isinstance(payload, dict) or not change(payload):
                     continue
                 payload["redacted"] = True
                 encoded = canonical_payload(payload)

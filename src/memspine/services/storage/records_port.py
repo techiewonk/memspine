@@ -619,6 +619,12 @@ class ErasurePort(Protocol):
         and keep seq and kind. Returns the rewritten seqs."""
         ...
 
+    async def rewrite_event_payloads(
+        self, change: Callable[[dict[str, Any]], bool], *, namespace: str
+    ) -> list[int]:
+        """The same pass over every event of ``namespace`` (ADR-106: a name leaves the log)."""
+        ...
+
     async def delete_record(self, record_id: str) -> None: ...
 
     async def list_children(

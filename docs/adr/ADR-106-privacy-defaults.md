@@ -54,6 +54,17 @@ Phase 19 named below. No model decides any of this: every step is a rule.
    - A request that was taken back stays out of reads, because it repeats the memory's words.
 3. **Erasing a person (19-03).** Their own messages and every fact about them are deleted. What others
    said stays, with the name replaced by `[removed person]`, and no fact is made from it again.
+   - The name is replaced in place, in the records and in the event log, so ids and other people's facts
+     stay as they are. A summary that names the person is deleted.
+   - The person's names are the given one, their sender id and the names they wrote under. A first name
+     alone counts unless another sender has it. A name that is also a word ("Will") counts capitalised.
+   - No list of erased people is kept, not even as a hash: a first name is easy to guess from a hash,
+     and a new person with the same name must not be blocked. A new message that names the person is
+     therefore stored like any other.
+   - Conversation and message ids of the app stay: they refuse an erased message that is sent again.
+     A kept message also keeps the hash of its original text, so a copy sent again is recognised.
+   - The LadybugDB file can hold leftover program memory (RM-223), so `verify_forget` lists it as a
+     residual risk. `sql_adjacency` does not have it.
 4. **Secrets (19-04).** Passwords, keys, card numbers and codes are masked before anything is saved.
    Phone numbers, e-mail and postal addresses are kept, because people ask an assistant to remember
    them.

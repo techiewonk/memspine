@@ -21,6 +21,7 @@ from memspine.observability.logging import get_logger
 from memspine.schemas.durable import SemanticEnvelope
 from memspine.store.events import fingerprint_payload
 from memspine.store.records import MemoryRecord
+from memspine.trust.person_erasure import REMOVED_PERSON
 from memspine.workers.windows.sections import EpisodeOutcome, validate_edges, validate_episode
 from memspine.workers.windows.sources import _claim_object_tags, _evidence_sources, _generation
 from memspine.workers.windows.state import WindowState
@@ -61,6 +62,8 @@ class DepositPart(WindowState):
             source_ids = _evidence_sources(envelope)
             sources = [by_id[source_id] for source_id in source_ids if source_id in by_id]
             if not sources or prepared.job.cancelled:
+                continue
+            if REMOVED_PERSON in envelope.text:  # ADR-106: nothing more is learned about them
                 continue
             raw_proofs: list[dict[str, Any]] = []
             if self._resolver_enabled:
@@ -328,6 +331,8 @@ class DepositPart(WindowState):
         for env in outcome.envelopes:
             if job.cancelled:
                 return
+            if REMOVED_PERSON in env.text:
+                continue
             parents = list(dict.fromkeys(e.turn.source_id for e in env.evidence))  # type: ignore[union-attr]  # CI-GREEN: pre-existing typing debt
             parents = [p for p in parents if p in by_id]
             raw_proofs: list[dict[str, Any]] = []
