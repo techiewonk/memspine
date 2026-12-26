@@ -133,7 +133,6 @@ def validate_engine_config(config: dict[str, Any]) -> None:
     # C-8: every policy block, not only consolidation (conflict, dedup, decay, trust, ...)
     options = policy_options()
     blocks = [(f"memories.{n}", m.policies) for n, m in parsed.memories.items()]
-    blocks += [(f"namespaces.{n}", ns.policies) for n, ns in _namespaces(parsed).items()]
     for where, policies in blocks:
         for name, raw in policies.items():
             if name in RAW_POLICIES:
@@ -147,11 +146,6 @@ def validate_engine_config(config: dict[str, Any]) -> None:
                     f"{where}.policies.{name}: unknown policy; known: {sorted(options)}"
                 )
             model.model_validate(raw or {})
-
-
-def _namespaces(parsed: Any) -> dict[str, Any]:
-    namespaces = getattr(parsed, "namespaces", None)
-    return dict(namespaces) if isinstance(namespaces, dict) else {}
 
 
 def policy_options() -> dict[str, Any]:

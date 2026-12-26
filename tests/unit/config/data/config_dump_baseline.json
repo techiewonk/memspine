@@ -715,7 +715,7 @@
    "window_topic_k": 2.0
   }
  },
- "json_schema_sha256": "81fb0731b206397f98cb293ad8f0ca239ba1b9e0c588dd760ab2700284e5d304",
+ "json_schema_sha256": "83b122f2b212807b00d93e2789f4e4dbff6fe598019c7add17fd24e3a3967563",
  "preset:chat_roles": {
   "audit": {
    "actions": false,

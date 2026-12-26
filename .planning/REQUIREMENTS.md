@@ -116,6 +116,7 @@ Milestone v0.5, planned after v0.4.
 
 - RM-222 prompt optimisation, once the brain has decisions to measure (`prompts/optimize.py`, `ingest/timeparse.py` and `store/export_view.py` are kept for later work)
 - Prompt `diff`, `set` and `rollback` commands
+- Storage, queue and rate limits per user (`runtime/quotas.py` is built, not connected; no setting offers it)
 - WebSocket and gRPC
 
 ## Out of Scope

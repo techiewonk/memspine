@@ -282,6 +282,22 @@ async def test_convergence_picks_the_bridge_and_fusion_receives_the_leg(
     assert ev["count"] == 2 and ev["empty_reason"] is None
 
 
+@pytest.mark.parametrize(("limit", "expected"), [(1, 1), (2, 2), (10, 2)])
+async def test_graph_leg_k_limits_what_the_leg_adds(
+    monkeypatch: pytest.MonkeyPatch, limit: int, expected: int
+) -> None:
+    eng = await _engine(graph_leg=True, family_fusion=True, graph_leg_k=limit)
+    spy = _Spy(monkeypatch)
+    try:
+        await _build(eng)
+        await eng.search(QUERY, namespace=NS, top_k=4)
+    finally:
+        await eng.stop()
+    legs = spy.graph_leg()
+    assert legs
+    assert {len(leg) for leg in legs} == {expected}
+
+
 async def test_tentative_edges_do_not_bridge(monkeypatch: pytest.MonkeyPatch) -> None:
     eng = await _engine(graph_leg=True)
     spy = _Spy(monkeypatch)

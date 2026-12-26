@@ -56,7 +56,8 @@ class MemoryTypeConfig(ConfigModel):
 
 
 class NamespaceConfig(ConfigModel):
-    """Per-namespace *policy* overrides only (D-14)."""
+    """Reserved for per-namespace *policy* overrides (D-14). Nothing applies them yet, so a
+    non-empty ``policies`` is rejected instead of being silently ignored (BASE-03)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -238,6 +239,12 @@ class MemspineConfig(ConfigModel):
                 raise ConfigError(
                     f"namespaces.{path}.memories is reserved for v0.2 "
                     "per-namespace type enablement (D-14) — remove it"
+                )
+            if isinstance(ns_config, dict) and ns_config.get("policies"):
+                raise ConfigError(
+                    f"namespaces.{path}.policies is not applied yet, so it would have no effect "
+                    "(D-14) — remove it and set memories.<type>.policies, which holds for every "
+                    "namespace"
                 )
             checked[path] = ns_config
         return checked

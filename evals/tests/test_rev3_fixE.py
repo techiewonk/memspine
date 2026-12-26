@@ -473,6 +473,8 @@ def test_plan_report_marks_arms_with_error_rows_partial(
 def test_validate_engine_config_checks_every_policy_block() -> None:
     from memspine_evals.rehearsal import validate_engine_config
 
+    from memspine.exceptions import ConfigError
+
     good = {"memories": {"semantic": {"enabled": True, "policies": {"conflict": {}}}}}
     validate_engine_config(good)
     bad = {"memories": {"semantic": {"enabled": True, "policies": {"conflict": {"nope": 1}}}}}
@@ -481,6 +483,7 @@ def test_validate_engine_config_checks_every_policy_block() -> None:
     unknown = {"memories": {"semantic": {"enabled": True, "policies": {"conflcit": {}}}}}
     with pytest.raises(ValueError, match="unknown policy"):
         validate_engine_config(unknown)
-    ns_bad = {"namespaces": {"eval": {"policies": {"dedup": {"nope": 1}}}}}
-    with pytest.raises(ValueError):
+    # not applied by the engine yet, so even a well-formed block is refused at load (BASE-03)
+    ns_bad = {"namespaces": {"eval": {"policies": {"dedup": {}}}}}
+    with pytest.raises(ConfigError, match="not applied yet"):
         validate_engine_config(ns_bad)

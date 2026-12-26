@@ -415,6 +415,7 @@ class ReadConfig(ConfigModel):
     #: when said on different days. Off: byte-identical.
     count_dedupe: bool = False
     graph_depth: int = Field(default=2, ge=1, le=3)
+    #: The most evidence turns the graph leg contributes, best first.
     graph_leg_k: int = Field(default=10, ge=1)
     #: GP-10 (#16): a graph walk never enters a record below this trust (nor a
     #: quarantined one). Default: the firewall's quarantine threshold.

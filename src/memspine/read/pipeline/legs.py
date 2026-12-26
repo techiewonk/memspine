@@ -638,7 +638,7 @@ async def _graph_hop_leg(
     if captured is not None:
         hit_ids = {hit.record_id for hit in out.hits}
         captured.extend(edge for edge in admitted if edge.properties.get("record_id") in hit_ids)
-    turns = await lift_episode_hits(
+    lifted = await lift_episode_hits(
         eng,
         ns,
         out.hits,
@@ -647,6 +647,7 @@ async def _graph_hop_leg(
         carry=read.graph_leg_carry,
         source="graph",
     )
+    turns = lifted[: read.graph_leg_k]  # best first
     return [NamedLeg("graph", turns)] if turns else []
 
 

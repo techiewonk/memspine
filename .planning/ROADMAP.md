@@ -57,7 +57,7 @@ v0.2 and v0.3 were plan names, not releases; their open items were checked and m
 Plans:
 - [x] 18-01: Finish, test, document and commit the local model (ADR-105)
 - [x] 18-02: Fix the README quickstart and guide examples, with a test that runs them
-- [ ] 18-03: Connect or reject settings and helpers that do nothing
+- [x] 18-03: Connect or reject settings and helpers that do nothing
 - [ ] 18-04: Repair the storage contract test, formatting and skip review; add the integration folder to the full check
 - [ ] 18-05: Split the remaining large modules and remove the import exception
 
@@ -195,7 +195,7 @@ Phases are numbered when v0.4 closes.
 
 | Phase | Milestone | Plans Complete | Status | Completed |
 |-------|-----------|----------------|--------|-----------|
-| 18. Finish the Base | v0.4 | 2/5 | In progress | - |
+| 18. Finish the Base | v0.4 | 3/5 | In progress | - |
 | 19. Privacy and Forgetting | v0.4 | 0/5 | Not started | - |
 | 20. One Method for Changing Facts | v0.4 | 0/5 | Not started | - |
 | 21. What Counts as a Fact | v0.4 | 0/5 | Not started | - |

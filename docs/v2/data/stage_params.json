@@ -5121,6 +5121,19 @@
      }
     },
     {
+     "key": "read.graph_leg_k",
+     "default": 10,
+     "type": "int",
+     "description": "The most evidence turns the graph leg contributes, best first.",
+     "effect": "The most evidence turns the graph leg contributes, best first.",
+     "rebuild": false,
+     "rebuild_scope": "",
+     "screen_ids": [],
+     "range": {
+      "ge": 1
+     }
+    },
+    {
      "key": "read.graph_leg_lift_max_turns",
      "default": 8,
      "type": "int",
@@ -8863,7 +8876,6 @@
   "prompts.overrides": "prompt layout and override selection: applies to every engine prompt, see each stage's prompts list",
   "prompts.partials": "prompt layout and override selection: applies to every engine prompt, see each stage's prompts list",
   "prompts.selection": "prompt layout and override selection: applies to every engine prompt, see each stage's prompts list",
-  "read.graph_leg_k": "no read site matched an inventory stage",
   "read.graph_time_guard": "no read site matched an inventory stage",
   "read.graph_time_guard_shape": "no read site matched an inventory stage",
   "rest.auth.api_keys": "REST server (auth, rate limit): outside the memory pipeline",
@@ -8934,6 +8946,6 @@
   "workers.resonate.task_timeout_s": "no read site matched an inventory stage",
   "workers.temporal": "no read site matched an inventory stage"
  },
- "unattributed_count": 132,
+ "unattributed_count": 131,
  "schema_key_count": 591
 }
