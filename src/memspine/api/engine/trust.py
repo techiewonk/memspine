@@ -13,6 +13,7 @@ from memspine.config import constants
 from memspine.core.integrity import IntegrityPolicy
 from memspine.core.vetting import VetFlag
 from memspine.derive.wisdom.feedback import LatencyStats
+from memspine.read.pipeline import scope_guard
 from memspine.store.events import MemoryEvent
 from memspine.store.records import MemoryRecord, SourceInfo
 from memspine.trust.audit import IntegrityReport, TaintReport
@@ -586,7 +587,9 @@ class TrustPart(EngineState):
         parents in the record's own namespace count (a foreign id is no oracle).
         The event is returned unchanged when nothing changes, so logs without
         tagged or PII-tiered parents stay byte-identical."""
-        return await trust_firewall._inherit_governance(self, event)
+        return await trust_firewall._inherit_governance(
+            self, event, audience=scope_guard.audience_inherited(self)
+        )
 
     async def _offline_live(self, records: list[MemoryRecord]) -> list[MemoryRecord]:
         """FU-SAFE (T5-05): the records an offline stage may read (consent, erasure, quarantine)."""

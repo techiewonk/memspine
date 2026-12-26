@@ -19,6 +19,7 @@ from memspine.memories.episodic.sessions import Session, detect_sessions
 from memspine.observability.logging import get_logger
 from memspine.store.events import EventKind, MemoryEvent
 from memspine.store.records import MemoryRecord, RecordStatus, SourceInfo
+from memspine.store.visibility_policy import audience_key
 from memspine.trust.firewall import instruction_shaped
 
 _log = get_logger(__name__)
@@ -78,13 +79,23 @@ async def consolidate(ctx: PipelineContext) -> dict[str, object]:
         if not episodes:
             continue
         by_id = {record.record_id: record for record in episodes}
-        active_summaries = [
+        audience_of = {record.record_id: audience_key(record) for record in episodes}
+        every_summary = [
             record
             for record in await live_records(ctx, namespace, "semantic")
             if record.source.channel == "consolidation" and record.status is RecordStatus.ACTIVATED
         ]
-        existing_keys = {record.source.message_id for record in active_summaries}
-        for session in detect_sessions(episodes, gap):
+        existing_keys = {record.source.message_id for record in every_summary}
+        # ADR-106: one summary never mixes what different people may see.
+        by_audience: dict[tuple[str, ...], list[MemoryRecord]] = {}
+        for record in episodes:
+            by_audience.setdefault(audience_of[record.record_id], []).append(record)
+        for session in [s for group in by_audience.values() for s in detect_sessions(group, gap)]:
+            active_summaries = [
+                old
+                for old in every_summary
+                if len(by_audience) == 1 or audience_key(old) == audience_of[session.record_ids[0]]
+            ]
             still_open = session.end >= now - gap
             if still_open and not incremental:
                 continue  # session still open — a new record may yet join it

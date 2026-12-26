@@ -16,13 +16,19 @@ from typing import TYPE_CHECKING, Any
 from memspine.compose.pack import estimate_tokens
 from memspine.config import constants
 from memspine.core.escaping import escape_markers
-from memspine.exceptions import MemspineError
+from memspine.core.read_filters import RecordScope, record_scope
+from memspine.exceptions import ConflictError, MemspineError
 from memspine.observability import bindings as _bindings
-from memspine.read.pipeline.scope_guard import declare_multi_party, viewer_required
+from memspine.read.pipeline.scope_guard import (
+    audience_inherited,
+    declare_multi_party,
+    only_visible,
+)
 from memspine.read.tiers import ReadRequestError
 from memspine.schemas.durable import OwnerScope
 from memspine.store.records import MemoryRecord, PiiTier, RecordStatus, chrono_key
 from memspine.store.scope import validate_namespace
+from memspine.trust.visibility import visible_to
 
 if TYPE_CHECKING:
     from memspine.api.engine import Engine
@@ -64,6 +70,7 @@ async def brief(
     *,
     summaries: int = 3,
     recent_turns: int = 6,
+    viewer: str | None = None,
 ) -> list[MemoryRecord]:
     """G-20 (SimpleMem session-start injection): context for the start of a new
     session, with no question. In order, while they fit ``budget_tokens``:
@@ -71,8 +78,16 @@ async def brief(
     - the newest session summaries (``session_summary`` / consolidation records);
     - the last ``recent_turns`` episodic turns, oldest first.
     Every record passes the read gates (status, quarantine, consent, trust), and the
-    blocks carry their own markers. No model call."""
+    blocks carry their own markers. With ``viewer``, only what that person may see goes in.
+    No model call."""
     ns = validate_namespace(namespace)
+    with record_scope(RecordScope.build(viewer=viewer)):
+        return await _brief(eng, ns, budget_tokens, summaries, recent_turns)
+
+
+async def _brief(
+    eng: Any, ns: str, budget_tokens: int, summaries: int, recent_turns: int
+) -> list[MemoryRecord]:
     live = [r for r in await eng._require_started().list_records(ns) if eng._context_eligible(r)]
     blocks: list[MemoryRecord] = []
     used = 0
@@ -116,13 +131,17 @@ async def brief(
     return blocks
 
 
-async def namespace_stats(eng: Any, namespace: str = "default") -> dict[str, Any]:
+async def namespace_stats(
+    eng: Any, namespace: str = "default", viewer: str | None = None
+) -> dict[str, Any]:
     """I5 (isolation review 2026-10-08): how big one user's memory is. Counts of
     live records by memory type and status, distinct conversations, quarantined
     and erased records, an estimate of stored tokens, and the time span covered.
     Read-only; no model call."""
     ns = validate_namespace(namespace)
     records = await eng._require_started().list_records(ns)
+    if viewer is not None:
+        records = [r for r in records if visible_to(r, viewer)]
     by_type: dict[str, int] = {}
     by_status: dict[str, int] = {}
     sessions: set[str] = set()
@@ -277,12 +296,28 @@ class Memory:
             raise TypeError(f"{sorted(clash)} are fixed by the handle's scope and cannot be passed")
 
     def _viewer_kw(self, kwargs: dict[str, Any]) -> dict[str, Any]:
-        """``kwargs`` plus the viewer, for the verbs that did not take one before F-16c. The viewer
-        is passed only under ``isolation.viewer_required``, so a flag-off handle reads as before."""
+        """``kwargs`` plus the viewer: a handle bound to a person returns only what that person
+        may see, on every verb (ADR-106)."""
         self._check(kwargs)
-        if self.viewer is not None and viewer_required(self._engine):
-            return {**kwargs, "viewer": self.viewer}
-        return dict(kwargs)
+        return dict(kwargs) if self.viewer is None else {**kwargs, "viewer": self.viewer}
+
+    async def _may_change(self, target: Any) -> None:
+        """A person changes only a memory they may see; for any other the answer is the same as
+        for one that does not exist."""
+        if self.viewer is None:
+            return
+        storage = self._engine._require_started()
+        record = (
+            await storage.get_record(target)
+            if isinstance(target, str)
+            else await storage.find_active_fact(self.namespace, *target)
+        )
+        if (
+            record is not None
+            and record.namespace == self.namespace
+            and not visible_to(record, self.viewer)
+        ):
+            raise ConflictError(f"no such record {target!r} in namespace {self.namespace!r}")
 
     def _read_kwargs(self, kwargs: dict[str, Any]) -> dict[str, Any]:
         self._check(kwargs)
@@ -295,9 +330,18 @@ class Memory:
         return out
 
     async def remember(self, content: str, **kwargs: Any) -> Any:
-        """Write one memory into this scope (``Engine.write``)."""
+        """Write one memory into this scope (``Engine.write``). For a viewer it is theirs, unless
+        ``participants`` or ``visibility`` says otherwise (ADR-106)."""
+        return await self._engine.write(
+            content, namespace=self.namespace, **self._written_for(kwargs)
+        )
+
+    def _written_for(self, kwargs: dict[str, Any]) -> dict[str, Any]:
         self._check(kwargs)
-        return await self._engine.write(content, namespace=self.namespace, **kwargs)
+        named = kwargs.get("participants") or kwargs.get("visibility")
+        if self.viewer is None or named or not audience_inherited(self._engine):
+            return kwargs
+        return {**kwargs, "participants": [self.viewer]}
 
     async def recall(self, query: str, **kwargs: Any) -> Any:
         """Scored retrieval inside this scope (``Engine.search``)."""
@@ -316,6 +360,7 @@ class Memory:
     async def correct(self, target: Any, new_value: str, **kwargs: Any) -> Any:
         """Correct a memory in this scope (``Engine.correct``)."""
         self._check(kwargs)
+        await self._may_change(target)
         return await self._engine.correct(target, new_value, namespace=self.namespace, **kwargs)
 
     async def share(self, record_id: str, *, shared: bool = True, **kwargs: Any) -> Any:
@@ -328,29 +373,25 @@ class Memory:
     async def forget(self, record_id: str, *, hard: bool = False, **kwargs: Any) -> None:
         """Forget one memory in this scope (``Engine.forget``)."""
         self._check(kwargs)
+        await self._may_change(record_id)
         await self._engine.forget(record_id, namespace=self.namespace, hard=hard, **kwargs)
 
     async def forget_requests(self, **kwargs: Any) -> Any:
         """The "forget that ..." requests waiting for an answer (``Engine.forget_requests``); for
         a viewer, only their own."""
-        self._check(kwargs)
-        if self.viewer is not None:
-            kwargs["viewer"] = self.viewer
-        return await self._engine.forget_requests(self.namespace, **kwargs)
+        return await self._engine.forget_requests(self.namespace, **self._viewer_kw(kwargs))
 
     async def confirm_forget(self, request_id: str, **kwargs: Any) -> list[str]:
         """Delete for good what a request hid (``Engine.confirm_forget``)."""
-        self._check(kwargs)
-        if self.viewer is not None:
-            kwargs["viewer"] = self.viewer
-        return await self._engine.confirm_forget(request_id, self.namespace, **kwargs)
+        return await self._engine.confirm_forget(
+            request_id, self.namespace, **self._viewer_kw(kwargs)
+        )
 
     async def cancel_forget(self, request_id: str, **kwargs: Any) -> list[str]:
         """Bring back what a request hid (``Engine.cancel_forget``)."""
-        self._check(kwargs)
-        if self.viewer is not None:
-            kwargs["viewer"] = self.viewer
-        return await self._engine.cancel_forget(request_id, self.namespace, **kwargs)
+        return await self._engine.cancel_forget(
+            request_id, self.namespace, **self._viewer_kw(kwargs)
+        )
 
     async def sleep(self) -> Any:
         """Run the maintenance cycle (``Engine.sleep``; engine-wide, not scope-wide). A
@@ -384,11 +425,13 @@ class Memory:
     async def _scoped(self, verb: str, *args: Any, **kwargs: Any) -> Any:
         """Call engine ``verb`` with this scope's namespace (the handle owns it)."""
         self._check(kwargs)
-        return await getattr(self._engine, verb)(*args, namespace=self.namespace, **kwargs)
+        out = await getattr(self._engine, verb)(*args, namespace=self.namespace, **kwargs)
+        # The verbs that take no viewer: a handle bound to a person still shows only their own.
+        return out if self.viewer is None else only_visible(verb, self.namespace, out, self.viewer)
 
     async def remember_ex(self, content: str, **kwargs: Any) -> Any:
         """Write one memory and return the outcome (``Engine.write_ex``)."""
-        return await self._scoped("write_ex", content, **kwargs)
+        return await self._scoped("write_ex", content, **self._written_for(kwargs))
 
     async def ingest_messages(self, turns: Sequence[Mapping[str, Any]], **kwargs: Any) -> Any:
         """Write chat turns (``Engine.ingest_messages``)."""
@@ -486,8 +529,7 @@ class Memory:
 
     async def export(self, **kwargs: Any) -> Any:
         """Subject-access export, JSONL lines (``Engine.export``)."""
-        self._check(kwargs)
-        return await self._engine.export(self.namespace, **kwargs)
+        return await self._engine.export(self.namespace, **self._viewer_kw(kwargs))
 
     async def audit_taint(self, record_id: str) -> Any:
         """Taint report seeded in this scope (``Engine.audit_taint``)."""

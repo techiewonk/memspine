@@ -18,6 +18,17 @@ Phase 19 named below. No model decides any of this: every step is a rule.
      `owner_shared` (everyone in the space).
    - A read with `viewer` returns what that person may see. A read without `viewer` is the app's own
      read and sees everything; `isolation.viewer_required: true` refuses it.
+   - Everything made from a message has at most the audience of the message. This is enforced where
+     every event is stored, so it also covers the background stages. A summary never mixes messages
+     with different audiences, and two people's identical private notes stay two records.
+   - A `Memory` handle bound to a viewer, and REST with an API key, apply the viewer to every method.
+     A person cannot share, correct or delete a memory they may not see. The admin routes of REST
+     see the whole space. Agent tools and MCP apply it when `ToolContext.viewer` (`--viewer`) is set.
+   - A private message of the assistant belongs to the person it is addressed to, else to the last
+     person who spoke. Its reply to a private message is private too.
+   - People who speak in the same `ingest_messages` call count as present for all of it.
+   - `Engine.write` without `participants` is a note of the app and visible to everyone in the space.
+     Written through a handle with a viewer, it belongs to that person.
 2. **Forget requests (19-02).** "Forget that ..." hides the matching memories of the same sender at
    once, gives the app the list, and deletes them for good after a confirmation. The request is never
    a source of a fact.

@@ -557,13 +557,17 @@ class ReadingPart(EngineState):
         """Chronological episodic timeline (M13.2), optionally windowed."""
         return await read_timeview.timeline(self, namespace, start, end)
 
-    @scope_guard.viewer_guarded("sessions")
+    @scope_guard.viewer_guarded("sessions", native=True)
     @_graph_read_pinned
     async def sessions(
-        self, namespace: str = "default", gap_minutes: int = constants.SESSION_GAP_MINUTES
+        self,
+        namespace: str = "default",
+        gap_minutes: int = constants.SESSION_GAP_MINUTES,
+        *,
+        viewer: str | None = None,
     ) -> list[Session]:
         """Derived session boundaries over the episodic timeline (M13.2)."""
-        return await read_timeview.sessions(self, namespace, gap_minutes)
+        return await read_timeview.sessions(self, namespace, gap_minutes, viewer)
 
     #: G24: the decision planner's options, label -> (read mode, description). Plain
     #: labels with cue-word descriptions; tuned offline on a frozen LoCoMo set

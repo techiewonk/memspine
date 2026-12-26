@@ -111,15 +111,17 @@ def _snapshot_sessions(episodic: Any) -> None:
     original = episodic.sessions
 
     async def sessions(
-        namespace: str, gap_minutes: int = constants.SESSION_GAP_MINUTES
+        namespace: str,
+        gap_minutes: int = constants.SESSION_GAP_MINUTES,
+        viewer: str | None = None,
     ) -> list[Session]:
         cache = _READ_SNAPSHOT.get()
         if cache is None:
-            found: list[Session] = await original(namespace, gap_minutes)
+            found: list[Session] = await original(namespace, gap_minutes, viewer)
             return found
-        key = ("sessions", namespace, gap_minutes, None)
+        key = ("sessions", namespace, gap_minutes, viewer)
         if key not in cache:
-            cache[key] = await original(namespace, gap_minutes)
+            cache[key] = await original(namespace, gap_minutes, viewer)
         return list(cache[key])
 
     episodic.sessions = sessions
@@ -255,13 +257,16 @@ async def timeline(
 
 
 async def sessions(
-    eng: Any, namespace: str = "default", gap_minutes: int = constants.SESSION_GAP_MINUTES
+    eng: Any,
+    namespace: str = "default",
+    gap_minutes: int = constants.SESSION_GAP_MINUTES,
+    viewer: str | None = None,
 ) -> list[Session]:
     """Derived session boundaries over the episodic timeline (M13.2)."""
     eng._require_started()
     if eng._episodic is None:
         raise MemspineError("episodic memory not enabled — set memories.episodic.enabled: true")
-    return await eng._episodic.sessions(validate_namespace(namespace), gap_minutes)  # type: ignore[no-any-return]  # CI-GREEN: pre-existing typing debt
+    return await eng._episodic.sessions(validate_namespace(namespace), gap_minutes, viewer)  # type: ignore[no-any-return]  # CI-GREEN: pre-existing typing debt
 
 
 _MICRO = timedelta(microseconds=1)

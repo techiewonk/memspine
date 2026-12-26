@@ -23,6 +23,7 @@ from memspine import Engine
 from memspine.protocols.tools import AgentMemoryTools, ToolContext, openai_tools, anthropic_tools
 
 engine = await Engine(template="assistant").start()
+# several people in one namespace: also pass viewer="ana", so tools return only what Ana may see
 tools = AgentMemoryTools(engine, ToolContext(namespace="user/ana", principal="support-bot",
                                              session_id="s-42"))
 openai_tools()      # [{"type": "function", "function": {...}}, ...]

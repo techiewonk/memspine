@@ -81,6 +81,15 @@ anything in this phase: every step is a rule.
 - Tests: Bob never sees Ana's message, fact, summary or graph path on any read method; sharing and
   unsharing; correct, then move, then only the new home is current.
 
+
+### 19-05, second part: findings of the separate review (2026-12-26)
+
+The first part said that everything made from a message takes its audience. That was wrong: sleep
+summaries, reflections, `brief`, handles, REST and exports showed one person's private text to
+another, and an outsider could share it. No test covered these ways out. Fixed at the shared doors:
+audience at the event door, viewer on every handle method, one summary per audience, no merge across
+audiences. Tests: `tests/scenarios/test_scenario_audience.py`, one per finding.
+
 ## Order, checks and commits
 
 One commit per step, in this order: 19-01, 19-05 (owner on every record; the others need it), 19-02,

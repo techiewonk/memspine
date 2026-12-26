@@ -13,11 +13,21 @@ from memspine.read.tiers import ReadRequestError
 from memspine.schemas.durable import OwnerScope
 
 
+class _NoRecords:
+    """A store without any record: the handle looks up what a person wants to change."""
+
+    async def get_record(self, record_id: str) -> None:
+        return None
+
+
 class _Recorder:
     """Stands in for an Engine: records the verb and its arguments."""
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = []
+
+    def _require_started(self) -> _NoRecords:
+        return _NoRecords()
 
     def __getattr__(self, verb: str) -> Any:
         async def call(*args: Any, **kwargs: Any) -> str:

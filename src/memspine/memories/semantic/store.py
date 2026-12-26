@@ -47,6 +47,7 @@ from memspine.store.records import (
     RestatementSupportProof,
     chrono_key,
 )
+from memspine.store.visibility_policy import audience_key
 from memspine.trust.restatement import claim_digest, independent_source, valid_proof
 
 __all__ = ["SemanticMemory", "SemanticWriteResult"]
@@ -403,6 +404,8 @@ class SemanticMemory(BaseMemory):
             # still corroborate through M5; both untyped retain legacy M5.
             if not same_scoped_claim_or_untyped(record, candidate):
                 continue
+            if audience_key(record) != audience_key(candidate):
+                continue  # ADR-106: a merge would show or hide one person's memory to another
             live.append(candidate)
         if not live:
             return None

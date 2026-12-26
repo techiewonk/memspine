@@ -24,6 +24,7 @@ from memspine.ingest.stamping import (
 from memspine.observability import tap
 from memspine.read.pipeline import scope_guard
 from memspine.store.scope import validate_namespace
+from memspine.store.visibility_policy import visibility_of
 
 _RECALL_MARKERS = (
     constants.UNTRUSTED_NOTE_MARKER,
@@ -208,6 +209,41 @@ async def _conversation_people(
         eng._session_people.clear()
     eng._session_people[(ns, session_id)] = people
     return people
+
+
+async def _private_owner(
+    eng: Any,
+    namespace: str,
+    session_id: str | None,
+    turn: Mapping[str, Any],
+    role: str,
+    answered: str | None,
+) -> str | None:
+    """ADR-106: whose private message this is, when its speaker does not say: ``""`` when nobody
+    can be named (then no viewer sees it), None when the turn is not private.
+
+    A private turn of the assistant belongs to the person it is addressed to. A reply of the
+    assistant to a private message is private too, even without a mark of its own."""
+    marked = turn.get("visibility")
+    named = turn.get("speaker") or turn.get("name")
+    if role in PEOPLE_ROLES:
+        return "" if marked == "private" and not named else None
+    if marked not in (None, "private"):
+        return None
+    if marked and isinstance(to := turn.get("addressee"), str) and to.strip():
+        return to
+    storage = eng._require_started()
+    before = await storage.get_record(answered) if answered else None
+    if before is None and session_id:
+        said = await storage.list_session_records(
+            validate_namespace(namespace), session_id, sorted(PEOPLE_ROLES)
+        )
+        before = max(said, key=lambda r: (r.valid_from, r.recorded_at), default=None)
+    speaker = str(before.axes.speaker or "") if before is not None else ""
+    if marked == "private":
+        return speaker
+    private = before is not None and visibility_of(before.tags) == "private"
+    return speaker if private else None
 
 
 async def _participants_mode(eng: Any, namespace: str) -> str:

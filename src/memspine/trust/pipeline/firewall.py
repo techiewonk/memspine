@@ -17,6 +17,7 @@ from memspine.observability.logging import get_logger
 from memspine.store.events import EventKind, MemoryEvent, fingerprint_payload
 from memspine.store.records import MemoryRecord, PiiTier, RecordStatus, SourceInfo
 from memspine.store.scope import grant_allows, validate_namespace
+from memspine.store.visibility_policy import audience_key
 from memspine.trust.pipeline import gates
 from memspine.trust.pipeline.state import (
     _CORROBORATION_ROLES,
@@ -25,6 +26,7 @@ from memspine.trust.pipeline.state import (
     held_for_forgetting,
 )
 from memspine.trust.privacy import inherited_consent, inherited_pii
+from memspine.trust.visibility import restrict_to_parents
 
 _log = get_logger(__name__)
 
@@ -547,7 +549,28 @@ async def review_evidence(
     return verdict  # type: ignore[no-any-return]  # CI-GREEN: pre-existing typing debt
 
 
-async def _inherit_governance(eng: Any, event: MemoryEvent) -> MemoryEvent:
+async def _inherited_audience(
+    eng: Any, event: MemoryEvent, snapshot: dict[str, Any], parents: Sequence[MemoryRecord]
+) -> dict[str, Any]:
+    """The ``tags`` and ``axes`` of a derived record that may not be seen by more people than its
+    ``parents``; empty when it already fits. A later snapshot of the same record keeps what
+    ``Engine.share`` decided."""
+    if "shared" in event.payload:
+        return {}
+    stored = await eng._storage.get_record(str(snapshot.get("record_id")))
+    cited = snapshot["source"]["parents"]
+    if stored is not None and set(map(str, stored.source.parents)) >= set(map(str, cited)):
+        return {}
+    record = MemoryRecord.model_validate(snapshot)
+    fitted = restrict_to_parents(record, parents)
+    if audience_key(fitted) == audience_key(record):
+        return {}
+    return {"tags": list(fitted.tags), "axes": fitted.axes.model_dump(mode="json")}
+
+
+async def _inherit_governance(
+    eng: Any, event: MemoryEvent, *, audience: bool = False
+) -> MemoryEvent:
     """#50: a derived record's purposes and PII tier follow its parents.
 
     A WRITE whose record names ``source.parents`` (summaries, mined facts, list
@@ -556,7 +579,11 @@ async def _inherit_governance(eng: Any, event: MemoryEvent) -> MemoryEvent:
     (:func:`inherited_consent`) and the highest of their PII tiers. Only
     parents in the record's own namespace count (a foreign id is no oracle).
     The event is returned unchanged when nothing changes, so logs without
-    tagged or PII-tiered parents stay byte-identical."""
+    tagged or PII-tiered parents stay byte-identical.
+
+    ``audience`` (ADR-106): a record that is new, or has new parents, is also never more
+    visible than its parents. This is the one door every event passes, so it covers the
+    background stages that append their record directly."""
     if event.kind is not EventKind.WRITE or eng._storage is None:
         return event
     snapshot = event.payload.get("record")
@@ -583,12 +610,14 @@ async def _inherit_governance(eng: Any, event: MemoryEvent) -> MemoryEvent:
         tag_sets.append(own_tags)
     tags = inherited_consent(tag_sets, eng._config().consent.untagged)
     tier = inherited_pii([own_tier, *(p.pii_tier for p in parents)]).value
-    if set(tags) == set(own_tags) and tier == own_tier:
+    people = await _inherited_audience(eng, event, snapshot, parents) if audience else {}
+    if set(tags) == set(own_tags) and tier == own_tier and not people:
         return event
     payload = {
         **event.payload,
         "record": {
             **snapshot,
+            **people,
             "consent_tags": tags if set(tags) != set(own_tags) else own_tags,
             "pii_tier": tier,
         },

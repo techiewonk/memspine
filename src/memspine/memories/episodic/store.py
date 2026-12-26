@@ -16,6 +16,7 @@ from memspine.memories.base import BaseMemory
 from memspine.memories.episodic.sessions import Session, detect_sessions
 from memspine.memories.episodic.timeops import sort_timeline, within
 from memspine.store.records import MemoryRecord, RecordStatus
+from memspine.trust.visibility import visible_to
 
 __all__ = ["EpisodicMemory"]
 
@@ -55,7 +56,10 @@ class EpisodicMemory(BaseMemory):
         return sort_timeline(within(await self._active(namespace), start, end))
 
     async def sessions(
-        self, namespace: str, gap_minutes: int = SESSION_GAP_MINUTES
+        self, namespace: str, gap_minutes: int = SESSION_GAP_MINUTES, viewer: str | None = None
     ) -> list[Session]:
         """Derived session boundaries over the namespace's episodic timeline."""
-        return detect_sessions(await self._active(namespace), timedelta(minutes=gap_minutes))
+        turns = await self._active(namespace)
+        if viewer is not None:
+            turns = [r for r in turns if visible_to(r, viewer)]
+        return detect_sessions(turns, timedelta(minutes=gap_minutes))

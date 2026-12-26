@@ -292,6 +292,9 @@ class ToolContext:
     namespace: str
     principal: str = "agent"
     session_id: str | None = None
+    #: ADR-106: the person the agent is talking to. Then the tools return only what that person
+    #: may see, and what they write is attributed to them. None: the application's own view.
+    viewer: str | None = None
     profile: str = "standard"
     #: Writes (write + update + confirm attempts) allowed per session; 0 = none.
     session_write_budget: int = 30
@@ -344,7 +347,11 @@ class AgentMemoryTools:
         """The scoped handle for one call: namespace and principal come from the host's
         :class:`ToolContext`, never from the model (G-16 D, G-17 C)."""
         return Memory(
-            self.engine, self.ctx.namespace, principal=self.ctx.principal, purpose=purpose
+            self.engine,
+            self.ctx.namespace,
+            principal=self.ctx.viewer or self.ctx.principal,
+            viewer=self.ctx.viewer,
+            purpose=purpose,
         )
 
     def definitions(self) -> list[dict[str, Any]]:

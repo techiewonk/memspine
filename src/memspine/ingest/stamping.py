@@ -168,6 +168,12 @@ class PendingStamp:
     stamped: StampedTurn
     extra_tags: tuple[str, ...] = ()
 
+    def for_one(self, person: str) -> PendingStamp:
+        """The same stamp for a message only ``person`` may see (nobody when it is empty)."""
+        people = (normalise_principal(person),) if person.strip() else ()
+        stamped = self.stamped.model_copy(update={"participants": people})
+        return PendingStamp(stamped, self.extra_tags)
+
 
 #: The roles whose speakers are people with memories of their own.
 PEOPLE_ROLES = frozenset({"user", "operator"})
@@ -204,6 +210,11 @@ class ConversationStamper:
     assent: AssentChecker = field(default_factory=AssentChecker)
     # the assistant turn the next user turn may answer: (record id, text)
     _proposal: tuple[str, str] | None = None
+
+    @property
+    def is_group(self) -> bool:
+        """More than one person takes part in this conversation."""
+        return len(self.session_speakers) > 1
 
     def turn(
         self,

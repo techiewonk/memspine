@@ -517,10 +517,11 @@ def build_app(
         )
 
     # ── quarantine review (#3) ───────────────────────────────────────────────
+    # The admin routes work on the whole namespace, not on one person's view (ADR-106).
 
     @app.get("/quarantine", dependencies=admin_only)
     async def list_quarantined(ns: Namespace, request: Request) -> list[MemoryRecord]:
-        return await scope(request, ns).list_quarantined()  # type: ignore[no-any-return]  # CI-GREEN: pre-existing typing debt
+        return await engine.list_quarantined(ns)
 
     # The decisions are operator-only (resolve_operator): the namespace header
     # is the tenant, and a tenant could otherwise release its own poison.
@@ -534,8 +535,9 @@ def build_app(
         body: QuarantineDecision | None = None,
     ) -> MemoryRecord:
         decision = body or QuarantineDecision()
-        return await scope(request, ns).approve_quarantined(  # type: ignore[no-any-return]  # CI-GREEN: pre-existing typing debt
+        return await engine.approve_quarantined(
             record_id,
+            namespace=ns,
             actor=operator,
             principal=operator,
             reason=decision.reason or "operator_approved",
@@ -550,8 +552,9 @@ def build_app(
         body: QuarantineDecision | None = None,
     ) -> MemoryRecord:
         decision = body or QuarantineDecision()
-        return await scope(request, ns).reject_quarantined(  # type: ignore[no-any-return]  # CI-GREEN: pre-existing typing debt
+        return await engine.reject_quarantined(
             record_id,
+            namespace=ns,
             actor=operator,
             reason=decision.reason or "operator_rejected",
         )
@@ -711,8 +714,8 @@ def build_app(
         include_events: bool = False,
     ) -> Response:
         # #46 subject-access export (JSONL). Operator route: admin role under auth.
-        lines = await scope(request, ns).export(
-            subject=subject, include_history=include_history, include_events=include_events
+        lines = await engine.export(
+            ns, subject=subject, include_history=include_history, include_events=include_events
         )
         return Response(content="\n".join(lines) + "\n", media_type="application/x-ndjson")
 

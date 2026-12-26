@@ -10,7 +10,7 @@ from memspine.exceptions import ConflictError
 from memspine.store.events import EventKind, MemoryEvent
 from memspine.store.records import MemoryRecord, RecordStatus
 from memspine.store.scope import validate_namespace
-from memspine.store.visibility_policy import VISIBILITY_PREFIX, visibility_of
+from memspine.store.visibility_policy import VISIBILITY_PREFIX, audience_key, visibility_of
 from memspine.trust.visibility import restrict_to_parents, visibility_tag, visible_to
 
 __all__ = ["set_shared"]
@@ -40,11 +40,53 @@ def _taken_back(record: MemoryRecord) -> MemoryRecord:
     return record.model_copy(update={"tags": tags})
 
 
-def _follow(child: MemoryRecord, parents: Sequence[MemoryRecord]) -> MemoryRecord:
-    """A derived record, with the audience its sources now allow."""
+def _follow(
+    child: MemoryRecord, before: Sequence[MemoryRecord], parents: Sequence[MemoryRecord]
+) -> MemoryRecord:
+    """A derived record, with the audience its sources now allow. One that was more private than
+    its sources ``before`` (somebody asked for that) is never opened by sharing a source."""
+    if audience_key(child) != audience_key(_inherited(child, before)):
+        return restrict_to_parents(child, parents)
+    return _inherited(child, parents)
+
+
+def _inherited(child: MemoryRecord, parents: Sequence[MemoryRecord]) -> MemoryRecord:
     tags = [t for t in child.tags if not t.startswith((VISIBILITY_PREFIX, _BEFORE))]
     axes = child.axes.model_copy(update={"participants": []})
     return restrict_to_parents(child.model_copy(update={"tags": tags, "axes": axes}), parents)
+
+
+async def _follow_corrections(
+    storage: Any,
+    before: MemoryRecord,
+    after: MemoryRecord,
+    touched: dict[str, MemoryRecord],
+    level: list[str],
+) -> None:
+    """A record that replaced a taken-back one and names no source (a correction made by hand) is
+    taken back with it while both have the same audience. Only when taking back: sharing a memory
+    never opens what replaced it."""
+    while before.evolve_to and before.evolve_to not in touched:
+        successor = await storage.get_record(before.evolve_to)
+        if (
+            successor is None
+            or successor.namespace != before.namespace
+            or successor.source.parents
+            or audience_key(successor) != audience_key(before)
+        ):
+            return
+        own = [t for t in successor.tags if not t.startswith((VISIBILITY_PREFIX, _BEFORE))]
+        theirs = [t for t in after.tags if t.startswith((VISIBILITY_PREFIX, _BEFORE))]
+        participants = {"participants": list(after.axes.participants)}
+        followed = successor.model_copy(
+            update={
+                "tags": [*own, *theirs],
+                "axes": successor.axes.model_copy(update=participants),
+            }
+        )
+        touched[successor.record_id] = followed
+        level.append(successor.record_id)
+        before, after = successor, followed
 
 
 async def set_shared(
@@ -71,20 +113,23 @@ async def set_shared(
             return record  # type: ignore[no-any-return]
         touched = {record_id: changed}
         level = [record_id]
+        if not shared:
+            await _follow_corrections(storage, record, changed, touched, level)
         while level:
             children = await storage.list_children(ns, level)
             level = []
             for child in children:
                 if child.record_id in touched or child.status is RecordStatus.DELETED:
                     continue
-                parents = [
-                    touched.get(pid) or await storage.get_record(pid)
-                    for pid in map(str, child.source.parents)
-                ]
-                followed = _follow(child, [p for p in parents if p is not None])
+                ids = [str(pid) for pid in child.source.parents]
+                stored = {pid: p for pid in ids if (p := await storage.get_record(pid))}
+                now = [touched.get(pid, p) for pid, p in stored.items()]
+                followed = _follow(child, list(stored.values()), now)
                 if followed != child:
                     touched[child.record_id] = followed
                     level.append(child.record_id)
+                    if not shared:
+                        await _follow_corrections(storage, child, followed, touched, level)
         for item in touched.values():
             await eng._append_and_project(
                 MemoryEvent(

@@ -305,6 +305,10 @@ def mcp_cmd(
     session: Annotated[
         str | None, typer.Option("--session", help="Session id for confirm-quote lookup")
     ] = None,
+    viewer: Annotated[
+        str | None,
+        typer.Option("--viewer", help="The person served: tools return only what they may see"),
+    ] = None,
     session_writes: Annotated[int, typer.Option("--session-writes", min=0)] = 30,
     turn_writes: Annotated[
         int, typer.Option("--turn-writes", min=0, help="Burst cap; MCP has no turn signal (0=off)")
@@ -323,6 +327,7 @@ def mcp_cmd(
             namespace=namespace,
             principal=principal,
             session_id=session,
+            viewer=viewer,
             profile=profile,
             session_write_budget=session_writes,
             turn_write_budget=turn_writes or None,

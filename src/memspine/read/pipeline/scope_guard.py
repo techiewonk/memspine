@@ -130,7 +130,8 @@ def _record_of(item: Any) -> Any:
     return item[0] if isinstance(item, tuple) else item
 
 
-def _filter(verb: str, namespace: str, result: Any, viewer: str) -> Any:
+def only_visible(verb: str, namespace: str, result: Any, viewer: str) -> Any:
+    """``result`` without the records ``viewer`` may not see (a list, a record or anything else)."""
     if isinstance(result, list):
         kept = [
             item
@@ -185,7 +186,7 @@ def viewer_guarded[**P, R](
             finally:
                 CHECKED.reset(token)
             if viewer is not None and not native:
-                result = _filter(verb, namespace, result, viewer)  # type: ignore[arg-type]  # CI-GREEN: pre-existing typing debt
+                result = only_visible(verb, namespace, result, viewer)  # type: ignore[arg-type]  # CI-GREEN: pre-existing typing debt
             # A persisted conflict flag is only a projection of its declared
             # audience. The current viewer and consent purpose can further
             # hide a rival, so every public record result gets an indexed,

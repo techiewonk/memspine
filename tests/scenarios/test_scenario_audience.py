@@ -1,0 +1,222 @@
+"""ADR-106 (PRIV-05): what one person said, and anything made from it, on every way out.
+
+Found by the separate review of 2026-12-26: summaries, ``brief``, handles, REST and the agent tools
+showed one person's private text to another. Default template, reads that name the viewer."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import httpx
+import pytest
+from tests.scenarios.test_scenario_privacy import (  # noqa: F401  (``eng`` is a fixture)
+    NS,
+    eng,
+    say,
+    seen,
+    together,
+)
+
+from memspine import Engine
+from memspine.api.handle import Memory
+from memspine.api.tools import AgentMemoryTools, ToolContext
+from memspine.exceptions import ConflictError
+from memspine.store.records import SourceInfo
+
+
+async def _old_talk(eng: Engine, who: str, word: str, session: str) -> None:  # noqa: F811
+    start = datetime.now(UTC) - timedelta(days=2)
+    for i in range(6):
+        await eng.ingest_messages(
+            [
+                {
+                    "message_id": f"{session}-{who}-{i}",
+                    "role": "user",
+                    "sender": {"id": who},
+                    "content": f"Step {i} of the {word} deal is done.",
+                    "created_at": (start + timedelta(minutes=i)).isoformat(),
+                }
+            ],
+            namespace=NS,
+            session_id=session,
+            conversation_id=session,
+        )
+    await eng.flush_windows(NS, final=True)
+
+
+async def _all_ways(eng: Engine, who: str, query: str) -> str:  # noqa: F811
+    me = Memory(eng, NS, principal=who, viewer=who)
+    tools = AgentMemoryTools(eng, ToolContext(namespace=NS, viewer=who))
+    out: list[Any] = [
+        await eng.search(query, namespace=NS, viewer=who),
+        await eng.read(query, namespace=NS, viewer=who),
+        await eng.assemble(query, namespace=NS, viewer=who),
+        await eng.brief(NS, viewer=who),
+        await eng.list_records(NS, viewer=who),
+        await eng.timeline(NS, viewer=who),  # type: ignore[call-arg]
+        await me.recall(query),
+        await me.brief(),
+        await me.list_records(),
+        await me.retrieve(),
+        await me.export(include_events=True),
+        await me.list_quarantined(),
+        await tools.call("memory_search", {"query": query}),
+    ]
+    return "\n".join(map(str, out))
+
+
+async def test_a_summary_is_as_private_as_its_messages(eng: Engine) -> None:  # noqa: F811
+    await _old_talk(eng, "ana", "Zentrix", "s1")
+    await _old_talk(eng, "bob", "Kubrola", "s2")
+    await eng.sleep()
+    summaries = [r for r in await eng.list_records(NS) if r.source.channel == "consolidation"]
+    assert len(summaries) == 2  # one for each, never both people in one
+    assert "Zentrix" in await _all_ways(eng, "ana", "Zentrix deal")
+    assert "Zentrix" not in (await _all_ways(eng, "bob", "Zentrix deal")).replace(
+        "Zentrix deal'", ""
+    )
+    await eng.rebuild()
+    assert "Zentrix" not in await seen(eng, "Zentrix deal", viewer="bob")
+    again = await eng.sleep()
+    assert again["consolidate"]["summaries"] == 0  # type: ignore[index]
+
+
+async def test_every_way_out_respects_the_viewer(eng: Engine) -> None:  # noqa: F811
+    await say(eng, "ana", "I live in Porto.")
+    await say(eng, "bob", "I like green tea.")
+    assert "Porto" in await _all_ways(eng, "ana", "home city")
+    assert "Porto" not in await _all_ways(eng, "bob", "home city")
+    message = next(r for r in await eng.list_records(NS) if r.content == "I live in Porto.")
+    bob = Memory(eng, NS, principal="bob", viewer="bob")
+    assert await bob.get_record(message.record_id) is None
+    assert await bob.conversation("ana") == []
+    assert (await eng.namespace_stats(NS, viewer="bob"))["records"] == 2
+    ids = {i for s in await eng.sessions(NS, viewer="bob") for i in s.record_ids}
+    assert message.record_id not in ids
+
+
+async def test_nobody_changes_what_they_may_not_see(eng: Engine) -> None:  # noqa: F811
+    await say(eng, "ana", "I live in Porto.")
+    before = await eng.list_records(NS)
+    message = next(r for r in before if r.content == "I live in Porto.")
+    bob = Memory(eng, NS, principal="bob", viewer="bob")
+    for change in (
+        bob.share(message.record_id),
+        bob.forget(message.record_id, hard=True),
+        bob.correct(message.record_id, "I live in Faro."),
+    ):
+        with pytest.raises(ConflictError):
+            await change
+    assert await eng.list_records(NS) == before
+
+
+async def test_rest_binds_the_viewer_to_the_key(eng: Engine) -> None:  # noqa: F811
+    pytest.importorskip("fastapi")
+    from memspine.api.rest import create_app
+    from memspine.config.schema import RestConfig
+
+    await say(eng, "ana", "I live in Porto.")
+    message = next(r for r in await eng.list_records(NS) if r.content == "I live in Porto.")
+    key = "key-bob-0123456789abcdef"
+    keys = [{"key": key, "principal": "bob", "namespaces": [NS]}]
+    rest = RestConfig(auth={"mode": "api_key", "api_keys": keys})  # type: ignore[arg-type]
+    transport = httpx.ASGITransport(app=create_app(eng, rest))
+    headers = {"X-Memspine-Namespace": NS, "Authorization": f"Bearer {key}"}
+    async with httpx.AsyncClient(transport=transport, base_url="http://m", headers=headers) as http:
+        for path, body in (("/search", "home city"), ("/assemble", "home city"), ("/retrieve", "")):
+            found = await http.post(path, json={"query": body} if body else {})
+            assert found.status_code == 200, found.text
+            assert "Porto" not in found.text
+        url = f"/records/{message.record_id}"
+        assert (await http.post(f"{url}/share")).status_code == 409
+
+
+async def test_a_record_made_from_a_message_directly_is_private(eng: Engine) -> None:  # noqa: F811
+    await say(eng, "ana", "I live in Porto.")
+    message = next(r for r in await eng.list_records(NS) if r.content == "I live in Porto.")
+    await eng.write(
+        "Ana seems settled in Porto.",
+        namespace=NS,
+        memory_type="reflective",
+        source=SourceInfo(role="system", parents=[message.record_id]),
+    )
+    assert "settled" not in await _all_ways(eng, "bob", "settled")
+
+
+async def test_sharing_a_message_does_not_open_a_private_note_on_it(eng: Engine) -> None:  # noqa: F811
+    await say(eng, "ana", "I live in Porto.")
+    message = next(r for r in await eng.list_records(NS) if r.content == "I live in Porto.")
+    await eng.write(
+        "The Xylo note.",
+        namespace=NS,
+        participants=["ana"],
+        visibility="private",
+        source=SourceInfo(role="user", parents=[message.record_id]),
+    )
+    await eng.share(message.record_id, NS)
+    assert "Porto" in await seen(eng, "Porto", viewer="bob")
+    assert "Xylo" not in await seen(eng, "Xylo note", viewer="bob")
+    await eng.share(message.record_id, NS, shared=False)
+    assert "Xylo" not in await seen(eng, "Xylo note", viewer="bob")
+    assert "Xylo" in await seen(eng, "Xylo note", viewer="ana")
+
+
+async def test_taking_back_reaches_a_corrected_fact(eng: Engine) -> None:  # noqa: F811
+    await say(eng, "ana", "I live in Porto.")
+    message = next(r for r in await eng.list_records(NS) if r.content == "I live in Porto.")
+    await eng.share(message.record_id, NS)
+    fact = next(r for r in await eng.list_records(NS) if "resides_in" in r.content)
+    await eng.correct(fact.record_id, "ana resides_in Braga", namespace=NS)
+    assert "Braga" in await seen(eng, "Braga", viewer="bob")
+    await eng.share(message.record_id, NS, shared=False)
+    assert "Braga" not in await seen(eng, "Braga", viewer="bob")
+    assert "Braga" in await seen(eng, "Braga", viewer="ana")
+
+
+async def test_the_same_private_note_of_two_people_stays_two(eng: Engine) -> None:  # noqa: F811
+    notes = [
+        await eng.write(
+            "The gift is a red bike.",
+            namespace=NS,
+            memory_type="semantic",
+            participants=[who],
+            visibility="private",
+        )
+        for who in ("ana", "bob")
+    ]
+    assert notes[0].record_id != notes[1].record_id
+    assert "bike" in await seen(eng, "gift bike", viewer="bob")
+
+
+async def _send(eng: Engine, n: int, content: str, **turn: Any) -> None:  # noqa: F811
+    await eng.ingest_messages(
+        [{"message_id": f"g{n}", "content": content, **turn}],
+        namespace=NS,
+        session_id="group",
+        conversation_id="group",
+    )
+
+
+async def test_the_reply_to_a_private_message_is_private(eng: Engine) -> None:  # noqa: F811
+    await _send(eng, 1, "Hello all.", role="user", sender={"id": "ana"})
+    await _send(eng, 2, "Hi.", role="user", sender={"id": "bob"})
+    private = {"role": "user", "sender": {"id": "bob"}, "visibility": "private"}
+    await _send(eng, 3, "I am leaving Zentrix for Kubrola.", **private)
+    await _send(eng, 4, "Good luck at Kubrola.", role="assistant")
+    await _send(eng, 5, "Lunch at noon?", role="user", sender={"id": "ana"})
+    await _send(eng, 6, "Noon suits everybody.", role="assistant")
+    assert "Kubrola" not in await _all_ways(eng, "ana", "new job")
+    assert "Good luck at Kubrola." in await seen(eng, "Good luck Kubrola", viewer="bob")
+    assert "Noon suits" in await seen(eng, "Noon suits everybody", viewer="bob")
+
+
+async def test_a_private_message_of_the_assistant_reaches_its_person(eng: Engine) -> None:  # noqa: F811
+    await _send(eng, 1, "Hello all.", role="user", sender={"id": "ana"})
+    await _send(eng, 2, "Hi.", role="user", sender={"id": "bob"})
+    await _send(eng, 3, "Your Kubrola offer arrived.", role="assistant", visibility="private")
+    assert "Kubrola" in await seen(eng, "Kubrola offer", viewer="bob")
+    assert "Kubrola" not in await seen(eng, "Kubrola offer", viewer="ana")
+    await _send(eng, 4, "The Xylo code changed.", role="user", visibility="private")
+    for who in ("ana", "bob"):  # nobody is named, so no person is shown it
+        assert "Xylo" not in await seen(eng, "Xylo code", viewer=who)

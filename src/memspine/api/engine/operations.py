@@ -31,6 +31,7 @@ from memspine.trust.privacy import (
     payload_mentions,
     read_scope,
 )
+from memspine.trust.visibility import visible_to
 
 _log = get_logger(__name__)
 
@@ -56,7 +57,7 @@ class OperationsPart(EngineState):
         return await handle.rating_profile(self, namespace)
 
     @_graph_read_pinned
-    @scope_guard.viewer_guarded("brief")
+    @scope_guard.viewer_guarded("brief", native=True)
     async def brief(
         self,
         namespace: str = "default",
@@ -64,6 +65,7 @@ class OperationsPart(EngineState):
         *,
         summaries: int = 3,
         recent_turns: int = 6,
+        viewer: str | None = None,
     ) -> list[MemoryRecord]:
         """G-20 (SimpleMem session-start injection): context for the start of a new
         session, with no question. In order, while they fit ``budget_tokens``:
@@ -73,7 +75,12 @@ class OperationsPart(EngineState):
         Every record passes the read gates (status, quarantine, consent, trust), and the
         blocks carry their own markers. No model call."""
         return await handle.brief(
-            self, namespace, budget_tokens, summaries=summaries, recent_turns=recent_turns
+            self,
+            namespace,
+            budget_tokens,
+            summaries=summaries,
+            recent_turns=recent_turns,
+            viewer=viewer,
         )
 
     @_graph_read_pinned
@@ -127,13 +134,15 @@ class OperationsPart(EngineState):
         ]
 
     @_graph_read_pinned
-    @scope_guard.viewer_guarded("namespace_stats")
-    async def namespace_stats(self, namespace: str = "default") -> dict[str, Any]:
+    @scope_guard.viewer_guarded("namespace_stats", native=True)
+    async def namespace_stats(
+        self, namespace: str = "default", *, viewer: str | None = None
+    ) -> dict[str, Any]:
         """I5 (isolation review 2026-10-08): how big one user's memory is. Counts of
         live records by memory type and status, distinct conversations, quarantined
         and erased records, an estimate of stored tokens, and the time span covered.
         Read-only; no model call."""
-        return await handle.namespace_stats(self, namespace)
+        return await handle.namespace_stats(self, namespace, viewer)
 
     @_graph_read_pinned
     @scope_guard.viewer_guarded("conversation")
@@ -168,6 +177,7 @@ class OperationsPart(EngineState):
         subject: str | None = None,
         include_history: bool = True,
         include_events: bool = False,
+        viewer: str | None = None,
     ) -> list[str]:
         """#46 subject-access export: the namespace's data as JSONL lines.
 
@@ -180,7 +190,8 @@ class OperationsPart(EngineState):
         derived from them. ``include_events`` adds the namespace's log events in seq
         order (only those that mention an exported record when ``subject`` is set),
         as stored, so hard-erased content is already redacted; the content of
-        records left out is scrubbed from them too. Same data, same bytes.
+        records left out is scrubbed from them too. Same data, same bytes. With ``viewer``,
+        records that person may not see are left out in the same way (ADR-106).
         """
         storage = self._require_started()
         ns = validate_namespace(namespace)
@@ -191,6 +202,7 @@ class OperationsPart(EngineState):
             for r in listed
             if r.status is RecordStatus.DELETED
             or not trust_erasure_state.visible_id(self, r.record_id)
+            or (viewer is not None and not visible_to(r, viewer))
         ]
         left_out = set(forgotten)
         records = [r for r in listed if r.record_id not in left_out]

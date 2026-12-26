@@ -19,6 +19,7 @@ from memspine.ingest.message_helpers import (
     _conversation_people,
     _index_view_prefixes,
     _participants_mode,
+    _private_owner,
     _reply_target,
     _speaker_of,
     _stamp_turn,
@@ -227,8 +228,18 @@ async def apply_turns(
         if stamp is not None and effective_session and eng._config().read.session_sequence:
             stamp = eng._sequenced(namespace, effective_session, eng._localize(stamp))
         pending = None
+        visibility = turn.get("visibility")
         if conv_stamper is not None:  # W2-02: three clocks, axes, participants, provenance class
             pending = _stamp_turn(eng, conv_stamper, i, turn, role, content, bool(session_speakers))
+            owner = None
+            if turn.get("visibility") or (role == "assistant" and conv_stamper.is_group):
+                answered = reply_to or (prev_turn[0] if prev_turn is not None else None)
+                owner = await _private_owner(
+                    eng, namespace, effective_session, turn, role, answered
+                )
+            if owner is not None:
+                visibility = "private"
+                pending = pending.for_one(owner)
         pending_token = PENDING_STAMP.set(pending) if pending is not None else None
         role_token = role_wiring.PENDING_ROLE.set(role_dec) if role_dec is not None else None
         index_token = (
@@ -276,7 +287,7 @@ async def apply_turns(
                     if session_speakers or (turn.get("visibility") and conv_stamper is None)
                     else None
                 ),
-                visibility=turn.get("visibility"),
+                visibility=visibility,
             )
             record = await write(content, tags=turn_tags or None)
             request = record
