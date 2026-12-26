@@ -84,4 +84,15 @@ def test_a_new_file_that_was_never_added_is_reported(tmp_path: Path) -> None:
     (tmp_path / "src").mkdir()
     (tmp_path / "src/new.py").write_text("")
     assert _CHECK.untracked_code(tmp_path, ignored=False) == ["src/new.py"]
+    (tmp_path / "src/memspine").mkdir()
+    (tmp_path / "src/memspine/template.yaml").write_text("")
+    assert "src/memspine/template.yaml" in _CHECK.untracked_code(tmp_path, ignored=False)
     assert _CHECK.untracked_code(tmp_path) == []
+
+
+def test_a_file_without_any_collected_test_is_noticed() -> None:
+    here, other = "tests/unit/test_full_check.py", "tests/unit/test_docs_examples.py"
+    output = "tests\\unit\\test_full_check.py ....     [ 83%]\n"  # as pytest prints it here
+    assert _CHECK.silent_files(output, [here, other]) == [other]
+    skipped = output + f"SKIPPED [1] {other}:3: needs a server\n"
+    assert _CHECK.silent_files(skipped, [here, other]) == []

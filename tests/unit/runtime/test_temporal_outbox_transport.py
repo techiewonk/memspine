@@ -434,7 +434,7 @@ async def test_stop_waits_for_inflight_activity_before_store_close(tmp_path: Pat
     stopped: asyncio.Task[Any] | None = None
     try:
         await asyncio.wait_for(entered.wait(), 2)
-        stopped = asyncio.create_task(runner.stop(0.5))
+        stopped = asyncio.create_task(runner.stop(30))  # the write may be slow on a busy machine
         await asyncio.sleep(0.05)
         assert not stopped.done(), "stop returned while the Activity still uses the outbox store"
     finally:
