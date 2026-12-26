@@ -24,3 +24,10 @@ write:
   # ADR-106 (owner 2026-12-26): every message carries who said it and who was in the conversation.
   # A read that names a `viewer` returns only what that person may see.
   stamping: true
+
+memories:
+  episodic:
+    policies:
+      # ADR-106: "forget that ..." hides the matching memories of the same person at once. They are
+      # deleted for good only by `Engine.confirm_forget`; `Engine.cancel_forget` brings them back.
+      forget_detector: true

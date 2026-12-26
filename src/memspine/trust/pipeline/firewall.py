@@ -18,7 +18,12 @@ from memspine.store.events import EventKind, MemoryEvent, fingerprint_payload
 from memspine.store.records import MemoryRecord, PiiTier, RecordStatus, SourceInfo
 from memspine.store.scope import grant_allows, validate_namespace
 from memspine.trust.pipeline import gates
-from memspine.trust.pipeline.state import _CORROBORATION_ROLES, AuthorizeDecision, _fact_value
+from memspine.trust.pipeline.state import (
+    _CORROBORATION_ROLES,
+    AuthorizeDecision,
+    _fact_value,
+    held_for_forgetting,
+)
 from memspine.trust.privacy import inherited_consent, inherited_pii
 
 _log = get_logger(__name__)
@@ -385,6 +390,8 @@ async def _corroborate(eng: Any, namespace: str, incoming: MemoryRecord) -> None
     for held in await storage.list_quarantined(namespace):
         if not held.quarantined or held.status is not RecordStatus.QUARANTINED:
             continue
+        if held_for_forgetting(held):
+            continue  # ADR-106: hidden by its owner's request; saying it again does not undo that
         # Independence: a record cannot corroborate itself, and neither can
         # a write from the identical source signature (same role+channel+
         # message) — that is a replay, not an independent second opinion.

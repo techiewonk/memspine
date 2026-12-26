@@ -32,7 +32,9 @@ anything in this phase: every step is a rule.
 - `trust/pipeline/erasure.py`: `forget_requests` returns the hidden records with their state;
   new `confirm_forget(request_id)` deletes them for good, the request text included;
   `cancel_forget(request_id)` shows them again.
-- `api/engine/erasure.py`, `api/handle.py`, `api/rest/app.py`, MCP: the two new methods.
+- `api/engine/erasure.py`, `api/handle.py`, `api/rest/app.py`: the two new methods. Changed while
+  building: not in MCP, because there a model would decide a permanent deletion. The matching lives
+  in `ingest/forget_requests.py`, because it needs the fact rules, which `trust` may not import.
 - On in `assistant`. A request that matches nothing hides nothing and is listed as such. At most
   `constants.FORGET_MATCH_LIMIT` records are hidden per request.
 - Tests: support count does not grow; hidden from search, read, timeline and summaries; confirm

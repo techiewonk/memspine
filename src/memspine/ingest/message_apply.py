@@ -4,14 +4,15 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from datetime import datetime
+from functools import partial
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from memspine.config import constants
 from memspine.core.correction import detect_correction
-from memspine.core.forget_request import is_forget_request
+from memspine.core.forget_request import split_request
 from memspine.core.reference_edges import REF_PREFIX, antecedent_kind
-from memspine.ingest import role_wiring
+from memspine.ingest import forget_requests, role_wiring
 from memspine.ingest.index_view import PENDING_INDEX_PREFIX
 from memspine.ingest.message_helpers import (
     INTAKE_LANDED,
@@ -34,6 +35,12 @@ from memspine.store.records import MemoryRecord, SourceInfo
 from memspine.store.scope import validate_namespace
 
 _log = get_logger(__name__)
+
+
+def _request_tags(tags: Sequence[str]) -> list[str]:
+    """ADR-106: a request to forget is listed for the application and is never a source."""
+    kept = [t for t in tags if not t.startswith(constants.ROLE_USE_TAG_PREFIX)]
+    return [*kept, f"{constants.ROLE_USE_TAG_PREFIX}excluded", constants.FORGET_REQUEST_TAG]
 
 
 async def apply_turns(
@@ -122,6 +129,11 @@ async def apply_turns(
             raise ValueError(
                 f"messages[{i}] must be a mapping with 'role' and 'content' keys"
             ) from exc
+        asked = ""  # ADR-106: the words that ask to forget, kept apart from what else is said
+        if role == "user" and eng._memory_policy(eng._config(), "episodic").get("forget_detector"):
+            asked, rest = split_request(content)
+            if asked and rest:
+                content = rest
         reply_to = _reply_target(turn, i, written_at)
         role_dec = (
             role_wiring.decide(eng, validate_namespace(namespace), effective_session, role, content)
@@ -175,13 +187,9 @@ async def apply_turns(
             turn_tags.append("assistant_claim")
         if role == "assistant" and eng._config().read.role_aware and is_recommendation(content):
             turn_tags.append(RECOMMENDATION_TAG)  # W11: the recommendation ledger
-        if (
-            role == "user"
-            and eng._memory_policy(eng._config(), "episodic").get("forget_detector")
-            and is_forget_request(content)
-        ):
-            # G25: tagged and listed by forget_requests(); never deleted on a regex.
-            turn_tags.append(constants.FORGET_REQUEST_TAG)
+        only_asked = bool(asked) and content != rest
+        if only_asked:
+            turn_tags = _request_tags(turn_tags)
         correction = (
             detect_correction(content)
             if role == "user"
@@ -246,8 +254,8 @@ async def apply_turns(
                     )
                 if sender.get("kind"):
                     turn_tags.append(f"sender_kind:{sender['kind']}")
-            record = await eng.write(
-                content,
+            write = partial(
+                eng.write,
                 namespace=namespace,
                 memory_type="episodic",
                 source=SourceInfo(
@@ -260,7 +268,6 @@ async def apply_turns(
                 ),
                 actor=actor,
                 group_id=group_id,
-                tags=turn_tags or None,
                 valid_from=stamp,
                 reply_to=reply_to,
                 # A message's own ``visibility`` always counts; it needs to know the speaker.
@@ -271,6 +278,12 @@ async def apply_turns(
                 ),
                 visibility=turn.get("visibility"),
             )
+            record = await write(content, tags=turn_tags or None)
+            request = record
+            if asked and not only_asked:
+                own = tuple(f"{p}:" for p in ("message_id", "session_id", "conversation_id"))
+                keep = [t for t in turn_tags if t.startswith((*own, "sender_", "spk:"))]
+                request = await write(asked, tags=_request_tags(keep))
         finally:
             if pending_token is not None:
                 PENDING_STAMP.reset(pending_token)
@@ -282,6 +295,8 @@ async def apply_turns(
             conv_stamper.clear_proposal()
             if role == "assistant" and not record.quarantined:
                 conv_stamper.note_assistant(record.record_id, content)
+        if asked:
+            await forget_requests.settle(eng, request.record_id, record.namespace, actor=actor)
         if asset_refs:
             await eng._register_assets(
                 asset_refs, turn, i, effective_session, record.namespace, record.record_id

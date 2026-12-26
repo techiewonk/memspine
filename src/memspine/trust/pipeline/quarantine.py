@@ -13,7 +13,11 @@ from memspine.store.events import EventKind, EventLogMode, MemoryEvent
 from memspine.store.records import MemoryRecord, RecordStatus
 from memspine.store.scope import validate_namespace
 from memspine.trust.audit import IntegrityReport, TaintReport, trace_taint, verify_events
-from memspine.trust.pipeline.state import _QUARANTINE_REJECTED_TAG, _TAINT_ARCHIVED_TAG
+from memspine.trust.pipeline.state import (
+    _QUARANTINE_REJECTED_TAG,
+    _TAINT_ARCHIVED_TAG,
+    held_for_forgetting,
+)
 
 _log = get_logger(__name__)
 
@@ -354,7 +358,11 @@ async def list_quarantined(eng: Any, namespace: str = "default") -> list[MemoryR
     :meth:`reject_quarantined`."""
     storage = eng._require_started()
     ns = validate_namespace(namespace)
-    held = [r for r in await storage.list_quarantined(ns) if r.status is RecordStatus.QUARANTINED]
+    held = [
+        r
+        for r in await storage.list_quarantined(ns)
+        if r.status is RecordStatus.QUARANTINED and not held_for_forgetting(r)
+    ]
     held.sort(key=lambda r: (r.recorded_at, r.record_id))
     return eng._inflate_all(held, ns)  # type: ignore[no-any-return]  # CI-GREEN: pre-existing typing debt
 
@@ -367,6 +375,7 @@ async def _held_record(eng: Any, ns: str, record_id: str) -> MemoryRecord:
         or record.namespace != ns
         or not record.quarantined
         or record.status is not RecordStatus.QUARANTINED
+        or held_for_forgetting(record)
     ):
         raise ConflictError(f"no quarantined record {record_id!r} in namespace {ns!r}")
     return record  # type: ignore[no-any-return]  # CI-GREEN: pre-existing typing debt

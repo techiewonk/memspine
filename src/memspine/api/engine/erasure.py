@@ -13,6 +13,7 @@ from memspine.api.engine.support import (
 )
 from memspine.core.policies.retention import RetentionPolicy
 from memspine.exceptions import ConfigError
+from memspine.ingest import forget_requests as ingest_forget
 from memspine.memories.shared import shared_identity
 from memspine.schemas.durable.erasure import ErasureManifest, RetentionBoundary
 from memspine.services.storage.records_port import RecordsStore
@@ -241,16 +242,45 @@ class ErasurePart(EngineState):
 
     @_graph_read_pinned
     async def forget_requests(
-        self, namespace: str = "default", top_k: int = 5
+        self, namespace: str = "default", top_k: int = 5, *, viewer: str | None = None
     ) -> list[dict[str, object]]:
-        """G25 (plan v3.2, ``memories.episodic.policies.forget_detector``): the user's
-        "forget that" requests in ``namespace`` and, for each, the earlier live records
-        that best match what it names (:func:`core.forget_request.forget_target`).
+        """ADR-106 (``memories.episodic.policies.forget_detector``): the "forget that ..."
+        requests of users that wait for an answer.
 
-        Read-only: nothing is forgotten here. The caller confirms the candidates and
-        calls :meth:`forget` (``hard=True`` for erasure), so a false detection never
-        deletes a memory."""
-        return await trust_erasure.forget_requests(self, namespace, top_k)
+        Each has ``request_id``, ``target`` (what it names), ``state``, ``hidden`` (id, type and
+        text of the memories no read returns any more) and ``suggested`` (ids of up to ``top_k``
+        weaker matches that are still visible). ``candidates`` is both lists of ids. Answer with
+        :meth:`confirm_forget` or :meth:`cancel_forget`. With ``viewer``, only the requests that
+        person made. Read-only."""
+        return await ingest_forget.forget_requests(self, namespace, top_k, viewer=viewer)
+
+    async def confirm_forget(
+        self,
+        request_id: str,
+        namespace: str = "default",
+        *,
+        actor: str = "user",
+        viewer: str | None = None,
+    ) -> list[str]:
+        """ADR-106: delete for good what a forget request hid, and the request itself
+        (:meth:`forget` with ``hard=True``). This cannot be undone. Returns the deleted ids."""
+        return await ingest_forget.confirm_forget(
+            self, request_id, namespace, actor=actor, viewer=viewer
+        )
+
+    @_graph_mutation_pinned
+    async def cancel_forget(
+        self,
+        request_id: str,
+        namespace: str = "default",
+        *,
+        actor: str = "user",
+        viewer: str | None = None,
+    ) -> list[str]:
+        """ADR-106: bring back what a forget request hid. Returns the restored ids."""
+        return await ingest_forget.cancel_forget(
+            self, request_id, namespace, actor=actor, viewer=viewer
+        )
 
     @_graph_read_pinned
     async def verify_forget(

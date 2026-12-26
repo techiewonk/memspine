@@ -21,6 +21,14 @@ Phase 19 named below. No model decides any of this: every step is a rule.
 2. **Forget requests (19-02).** "Forget that ..." hides the matching memories of the same sender at
    once, gives the app the list, and deletes them for good after a confirmation. The request is never
    a source of a fact.
+   - Hidden means held like a quarantined record, with a tag naming the request: no read, fact or
+     summary uses it, and saying the same thing again does not release it. It is stored until the
+     answer, so an export still contains it.
+   - Rules decide what matches: the same stated fact, or at least three quarters of the named words.
+     A weaker match is only suggested. What was made only from a hidden memory is hidden with it.
+   - `Engine.forget_requests`, `confirm_forget` and `cancel_forget`, also on the handle and REST. Not
+     as MCP tools: there a model makes the call, and a model never decides a permanent deletion.
+   - "Forget that I live in Porto, I moved to Lisbon" is stored as two records, so Lisbon is learned.
 3. **Erasing a person (19-03).** Their own messages and every fact about them are deleted. What others
    said stays, with the name replaced by `[removed person]`, and no fact is made from it again.
 4. **Secrets (19-04).** Passwords, keys, card numbers and codes are masked before anything is saved.

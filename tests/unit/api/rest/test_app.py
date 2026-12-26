@@ -497,3 +497,37 @@ async def test_quarantine_author_cannot_approve_over_rest(
     )
     assert approved.status_code == 200
     assert approved.json()["quarantined"] is False
+
+
+async def test_forget_requests_are_listed_confirmed_and_cancelled() -> None:
+    eng = Engine(
+        template="core",
+        dotenv_path=None,
+        storage={
+            "records": {
+                "provider": "sqlite",
+                "settings": {"path": ":memory:", "busy_timeout_s": 5.0},
+            }
+        },
+        model={"embedding": {"provider": "hash", "settings": {}}},
+        memories={"episodic": {"enabled": True, "policies": {"forget_detector": True}}},
+    )
+    await eng.start()
+    transport = httpx.ASGITransport(app=create_app(eng), raise_app_exceptions=False)
+    try:
+        async with httpx.AsyncClient(transport=transport, base_url="http://memspine") as http:
+            for i, answer in enumerate(("cancel", "confirm")):
+                texts = ["My locker number is 12.", "Forget my locker number."]
+                await eng.ingest_messages(
+                    [{"role": "user", "content": t} for t in texts], namespace=f"u{i}"
+                )
+                (request,) = (await http.get("/forget-requests", headers=ns(f"u{i}"))).json()
+                assert [h["content"] for h in request["hidden"]] == texts[:1]
+                url = f"/forget-requests/{request['request_id']}/{answer}"
+                assert (await http.post(url, headers=ns("someone-else"))).status_code == 409
+                assert (await http.post(url, headers=ns(f"u{i}"))).status_code == 200
+                assert (await http.get("/forget-requests", headers=ns(f"u{i}"))).json() == []
+                left = [r.content for r in await eng.list_records(f"u{i}")]
+                assert left == (texts if answer == "cancel" else [])
+    finally:
+        await eng.stop()

@@ -11360,7 +11360,9 @@
   "memories": {
    "episodic": {
     "enabled": true,
-    "policies": {}
+    "policies": {
+     "forget_detector": true
+    }
    },
    "semantic": {
     "enabled": true,

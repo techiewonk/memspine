@@ -23,6 +23,7 @@ from memspine.store.records import MemoryRecord, PiiTier, RecordStatus
 from memspine.store.scope import validate_namespace
 from memspine.trust.erasure import redact_record
 from memspine.trust.pipeline import erasure_state as trust_erasure_state
+from memspine.trust.pipeline.state import held_for_forgetting
 from memspine.trust.privacy import (
     current_principal,
     export_line,
@@ -106,14 +107,24 @@ class OperationsPart(EngineState):
     @_graph_read_pinned
     @scope_guard.viewer_guarded("list_records")
     async def list_records(
-        self, namespace: str = "default", memory_type: str | None = None
+        self,
+        namespace: str = "default",
+        memory_type: str | None = None,
+        *,
+        include_hidden: bool = False,
     ) -> list[MemoryRecord]:
         """F-16c: every stored record of ``namespace`` (optionally one memory type), unfiltered by
         status, without records an erasure hid (they may still hold the erased text). The
-        multi-party viewer rule applies like every other read verb."""
+        multi-party viewer rule applies like every other read verb. Memories hidden by a
+        "forget that ..." request (ADR-106) are left out unless ``include_hidden``."""
         storage = self._require_started()
         listed = await storage.list_records(validate_namespace(namespace), memory_type)
-        return [r for r in listed if trust_erasure_state.visible_id(self, r.record_id)]
+        return [
+            r
+            for r in listed
+            if trust_erasure_state.visible_id(self, r.record_id)
+            and (include_hidden or not held_for_forgetting(r))
+        ]
 
     @_graph_read_pinned
     @scope_guard.viewer_guarded("namespace_stats")

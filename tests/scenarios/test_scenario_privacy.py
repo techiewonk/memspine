@@ -7,6 +7,7 @@ a strict expected failure: the step that builds it must remove the mark.
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from itertools import count
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,7 @@ from memspine import Engine
 from memspine.exceptions import ConflictError
 
 NS = "home"
+_COUNT = count()
 
 
 def later(step: str) -> pytest.MarkDecorator:
@@ -43,7 +45,7 @@ async def eng(tmp_path: Path) -> AsyncIterator[Engine]:
 async def say(eng: Engine, who: str, *texts: str) -> None:
     """Each person talks to the assistant in a conversation of their own."""
     for text in texts:
-        n = len(await eng.list_records(NS))
+        n = next(_COUNT)
         await eng.ingest_messages(
             [
                 {
@@ -63,7 +65,7 @@ async def say(eng: Engine, who: str, *texts: str) -> None:
 async def together(eng: Engine, *turns: tuple[str, str]) -> None:
     """Turns of one shared conversation, each sent in a call of its own."""
     for who, text in turns:
-        n = len(await eng.list_records(NS))
+        n = next(_COUNT)
         sender = {} if who == "assistant" else {"sender": {"id": who}}
         role = "assistant" if who == "assistant" else "user"
         await eng.ingest_messages(
@@ -103,7 +105,6 @@ async def test_the_home_is_known_before_anything_is_forgotten(eng: Engine) -> No
     assert "Porto" in await seen(eng, "Where does Ana live?")
 
 
-@later("19-02")
 async def test_forget_that_hides_the_memory_at_once(eng: Engine) -> None:
     await say(eng, "ana", "I live in Porto.", "I like green tea.")
     await say(eng, "ana", "Forget that I live in Porto.")
@@ -113,13 +114,13 @@ async def test_forget_that_hides_the_memory_at_once(eng: Engine) -> None:
     assert request["candidates"]
 
 
-@later("19-02")
 async def test_a_forget_request_is_not_a_source_of_the_fact(eng: Engine) -> None:
     await say(eng, "ana", "I live in Porto.")
     await say(eng, "ana", "Forget that I live in Porto.")
-    requests = {r.record_id for r in await eng.list_records(NS) if "Forget that" in r.content}
+    everything = await eng.list_records(NS, include_hidden=True)
+    requests = {r.record_id for r in everything if "Forget that" in r.content}
     assert requests
-    for record in await eng.list_records(NS):
+    for record in everything:
         assert not requests & set(map(str, record.source.parents))
 
 

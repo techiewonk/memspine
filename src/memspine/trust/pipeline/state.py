@@ -8,8 +8,17 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
+from memspine.config import constants
+from memspine.store.records import MemoryRecord
+
 #: #3: tag on a held record an operator rejected (archived, never releasable).
 _QUARANTINE_REJECTED_TAG = "quarantine_rejected"
+
+
+def held_for_forgetting(record: MemoryRecord) -> bool:
+    """ADR-106: hidden by a "forget that" request, not held by the firewall. Only the person's
+    answer (``confirm_forget`` / ``cancel_forget``) changes it."""
+    return any(t.startswith(constants.FORGET_HOLD_TAG_PREFIX) for t in record.tags)
 
 
 #: A thousands separator between digit groups ("1,000", "1_000").

@@ -483,6 +483,20 @@ def build_app(
             record_id, shared=shared, actor=_actor(request, "user")
         )
 
+    @app.get("/forget-requests")
+    async def forget_requests(ns: Namespace, request: Request) -> list[dict[str, object]]:
+        return await scope(request, ns).forget_requests()  # type: ignore[no-any-return]
+
+    @app.post("/forget-requests/{request_id}/confirm")
+    async def confirm_forget(request_id: str, ns: Namespace, request: Request) -> dict[str, object]:
+        deleted = await scope(request, ns).confirm_forget(request_id, actor=_actor(request, "user"))
+        return {"request_id": request_id, "deleted": deleted}
+
+    @app.post("/forget-requests/{request_id}/cancel")
+    async def cancel_forget(request_id: str, ns: Namespace, request: Request) -> dict[str, object]:
+        restored = await scope(request, ns).cancel_forget(request_id, actor=_actor(request, "user"))
+        return {"request_id": request_id, "restored": restored}
+
     @app.post("/correct")
     async def correct(body: CorrectRequest, ns: Namespace, request: Request) -> MemoryRecord:
         # #47 rectification: user-direct supersession, never CONTESTed. The new value

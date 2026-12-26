@@ -231,7 +231,7 @@ Everything below is **off by default**. Each item has its own key; `USAGE.md` de
 | Profile | Rule miner without a model (`consolidation.miner: rules`), a slots header for the profile (`profile_slots_header`), profile scope gate, mining cache |
 | Conflicts and integrity | Containment merge (`conflict.merge_containment`), independent corroboration roots (`integrity.corroboration_roots`), copy-Jaccard check |
 | Firewall | Per-signal switches, sensitive topics (`firewall.sensitive_topics`), extended PII patterns |
-| Erasure | Forget requests (`forget_requests`), `verify_forget(probe=)` |
+| Erasure | Forget requests (`forget_requests`, `confirm_forget`, `cancel_forget`), `verify_forget(probe=)` |
 | Governance verbs | `vet`, `approve` (plus `authorize(approval=)`), `bulk_read_alerts`, `session_memories`, `rating_profile` |
 | Procedural (ADR-060) | Lessons and mappings from outcome receipts, without a model |
 | Rule edges (ADR-061) | Causal `because` links, causal walk, reply links |

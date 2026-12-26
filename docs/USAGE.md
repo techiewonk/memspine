@@ -569,6 +569,29 @@ erased vector cannot be checked out again; `verify_forget` reports
 not run. `residual_risks` names what the proof cannot cover: a Tantivy segment
 keeps a deleted document's terms until it is merged.
 
+#### When a user says "forget that ..."
+
+With the `assistant` template, the matching memories of that person are hidden at once. The
+application then asks the user and passes on the answer:
+
+```python
+await engine.ingest_messages(
+    [
+        {"role": "user", "content": "My locker number is 12."},
+        {"role": "user", "content": "Forget my locker number."},
+    ],
+    namespace="locker-demo",
+)
+for request in await engine.forget_requests("locker-demo"):
+    print(request["target"], request["hidden"])   # what was hidden, with its text
+    await engine.confirm_forget(request["request_id"], "locker-demo")   # yes: delete for good
+    # await engine.cancel_forget(request["request_id"], "locker-demo")  # no: bring it back
+```
+
+`suggested` lists weaker matches that stay visible. "Forget that." and "Forget what I just said."
+mean the user's last message. REST: `GET /forget-requests`, `POST /forget-requests/{id}/confirm`,
+`POST /forget-requests/{id}/cancel`.
+
 Caller tags never include the engine-only tags (`constants.RESERVED_TAGS`:
 lead-section and header tags, the cue tag, `taint_archived`,
 `quarantine_rejected`); the write door drops them. `approve_quarantined` refuses
@@ -1925,7 +1948,7 @@ unchanged; `tests/unit/test_simple_profile_golden.py` pins their defaults.
 | `memories.episodic.policies.consolidation.miner` | `llm` | W5 (ADR-059): `rules` mines first-person personal facts without a model (`core/rule_miner.py`): home, origin, job, employer, relationship, age, education, diet, favourites, partner / parents supersede; likes, dislikes, pets, family, activities, plans coexist. With `mine_facts: true`. |
 | `memories.episodic.policies.subject_tagging` | `false` | W8 (ADR-059): an episodic turn written as "Name: text" is tagged `speaker:<name>`. |
 | `memories.episodic.policies.perspective` | `off` | I39-I46: `heuristic` (or `{"mode": "heuristic" or "decider", "axes": [...]}`, axes among `spk addr sub ask mod pol scope cert rep sens`) tags each episodic turn with its speaker, addressee, subject(s), asker, modality, polarity, scope, hedge, reported-speech source and sensitive category; content is untouched. `ingest_messages` turns may carry `speaker` (or `name`) and `addressee`, which beat the rules. `context` = `{"owner": id, "speakers": [ids]}` (I51) seeds the known participants and the default asker. `ack: true` (I47) tags the user turn that acknowledges the assistant turn before it (`ack:<assistant record id>`; cues "yes", "exactly", "that's right"; with `decider` the `acknowledges` task decides); without an acknowledgement an assistant statement stays proposed. Plan turns carry `due_from:` / `due_to:` dates (I49): an absolute date or month goes through the date resolver, a relative phrase is resolved against the turn date, no horizon means no window; past plans render `[past plan]` and are never deleted. Mined facts and graph edges (`extract_graph`, the graph write pipeline) inherit the `sub:`, `scope:` and `pol:` tags of their source turn (I55). `decider` lets the decider port (`model.decider.read`) answer `is_fact`, `is_negated`, `is_standing`, `is_hedged` above its `min_confidence`. See [Perspective layer](#perspective-layer-i39-i46). |
-| `memories.episodic.policies.forget_detector` | `false` | G25 (ADR-059): a user turn asking to forget something ("please forget my address") is tagged `forget_request`; `Engine.forget_requests()` lists the candidate records. Nothing is deleted automatically. |
+| `memories.episodic.policies.forget_detector` | `false`; `true` in `assistant` | ADR-106: "forget that ..." from a user hides the matching memories of that person at once and is listed by `Engine.forget_requests()`. `confirm_forget` deletes them for good, `cancel_forget` brings them back. |
 | `memories.episodic.policies.consolidation.auto_watch` | `false` | G33 (ADR-059): a mined `plans` fact whose source turn names a future time becomes a prospective watch due then (needs prospective memory). |
 | `memories.episodic.policies.consolidation.mining_cache` | `false` | E1 (ADR-059): with the LLM miner, mine at temperature 0 and cache each reply by (model, prompt version, variant, transcript), so the same history always yields the same facts. |
 | `memories.associative.policies.rule_edges` | `false` | W12 (ADR-061): sleep stage `rule_edges` (right after `extract_graph`), no model. Causal connectives (because / 'cause / since / after / due to / so / as a result / that's why) and answers to "why / what made you" turns become `because` LINKs from the effect turn to the cause turn (the earlier turn a clause names by content-word overlap, or the adjacent turn); kinship and role patterns ("my sister Ana", "Ana, my boss") become facts "Ana is Ilse's sister" through the semantic door. `true`, or a mapping: `causal`, `kinship` (both `true`), `lookback` (40 turns), `min_overlap` (2 words). Needs associative memory; read with `read.causal_walk`. |

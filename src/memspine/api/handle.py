@@ -330,6 +330,28 @@ class Memory:
         self._check(kwargs)
         await self._engine.forget(record_id, namespace=self.namespace, hard=hard, **kwargs)
 
+    async def forget_requests(self, **kwargs: Any) -> Any:
+        """The "forget that ..." requests waiting for an answer (``Engine.forget_requests``); for
+        a viewer, only their own."""
+        self._check(kwargs)
+        if self.viewer is not None:
+            kwargs["viewer"] = self.viewer
+        return await self._engine.forget_requests(self.namespace, **kwargs)
+
+    async def confirm_forget(self, request_id: str, **kwargs: Any) -> list[str]:
+        """Delete for good what a request hid (``Engine.confirm_forget``)."""
+        self._check(kwargs)
+        if self.viewer is not None:
+            kwargs["viewer"] = self.viewer
+        return await self._engine.confirm_forget(request_id, self.namespace, **kwargs)
+
+    async def cancel_forget(self, request_id: str, **kwargs: Any) -> list[str]:
+        """Bring back what a request hid (``Engine.cancel_forget``)."""
+        self._check(kwargs)
+        if self.viewer is not None:
+            kwargs["viewer"] = self.viewer
+        return await self._engine.cancel_forget(request_id, self.namespace, **kwargs)
+
     async def sleep(self) -> Any:
         """Run the maintenance cycle (``Engine.sleep``; engine-wide, not scope-wide). A
         ``SleepHandle`` under ``offline.sleep``."""

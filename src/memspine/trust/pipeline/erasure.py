@@ -7,7 +7,6 @@ from collections.abc import Sequence
 from typing import Any
 
 from memspine.config import constants
-from memspine.core.forget_request import forget_target
 from memspine.core.policies.retention import RetentionPolicy
 from memspine.exceptions import ConflictError, MemspineError, StorageError
 from memspine.models.encoders.query.shape import content_words
@@ -612,58 +611,6 @@ async def _forget_locked(
         # drops pending call-1 edges that cite it and purges cached replies (lock held).
         await eng._windows.on_forget(ns, record_id)
     _log.info(EVENT_FORGET, namespace=ns, record_id=record_id)
-
-
-async def forget_requests(
-    eng: Any, namespace: str = "default", top_k: int = 5
-) -> list[dict[str, object]]:
-    """G25 (plan v3.2, ``memories.episodic.policies.forget_detector``): the user's
-    "forget that" requests in ``namespace`` and, for each, the earlier live records
-    that best match what it names (:func:`core.forget_request.forget_target`).
-
-    Read-only: nothing is forgotten here. The caller confirms the candidates and
-    calls :meth:`forget` (``hard=True`` for erasure), so a false detection never
-    deletes a memory."""
-    ns = validate_namespace(namespace)
-    storage = eng._require_started()
-    out: list[dict[str, object]] = []
-    for request in await storage.list_records(ns, "episodic"):
-        if constants.FORGET_REQUEST_TAG not in request.tags:
-            continue
-        target = forget_target(request.content) or request.content
-        # Lexical first: an earlier live record holding most of what the request
-        # names (M6 demo: the vector search alone missed the original turn).
-        wanted = content_words(target)
-        lexical = sorted(
-            (
-                r
-                for r in await eng._records(ns)
-                if r.status is RecordStatus.ACTIVATED
-                and not r.quarantined
-                and r.record_id != request.record_id
-                and constants.FORGET_REQUEST_TAG not in r.tags
-                and r.valid_from <= request.valid_from
-                and wanted
-                and len(wanted & content_words(r.content)) / len(wanted)
-                >= constants.FORGET_MATCH_SHARE
-            ),
-            key=lambda r: (
-                -len(wanted & content_words(r.content)),
-                r.memory_type != "episodic",
-            ),
-        )
-        with system_scope():
-            hits = await eng.search(target, namespace=ns, top_k=top_k + 1)
-        ranked = [r.record_id for r in lexical] + [
-            r.record_id
-            for r, _ in hits
-            if r.record_id != request.record_id
-            and constants.FORGET_REQUEST_TAG not in r.tags
-            and r.valid_from <= request.valid_from
-        ]
-        candidates = list(dict.fromkeys(ranked))[:top_k]
-        out.append({"request_id": request.record_id, "target": target, "candidates": candidates})
-    return out
 
 
 async def verify_forget(
