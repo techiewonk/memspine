@@ -30,7 +30,7 @@ async def main() -> None:
         template="base",
         dotenv_path=None,
         storage={"records": {"provider": "sqlite", "settings": {"path": ":memory:"}}},
-        model={"embedding": {"provider": "hash"}},
+        model={"embedding": {"provider": "hash"}, "rerank": {"chain": []}},
         memories={
             "semantic": {"enabled": True},
             "episodic": {"enabled": True},

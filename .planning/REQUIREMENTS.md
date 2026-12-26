@@ -19,7 +19,7 @@ Finished v0.1 requirements: [archive](archive/before-v0.4/REQUIREMENTS.md), chec
 ### Privacy and Forgetting
 
 - [ ] **PRIV-01**: A request to forget something never counts as support for it; the matching memories are found and offered or removed (RM-187)
-- [ ] **PRIV-02**: Erasing a person removes their own messages as well as the facts about them, in every store (RM-187)
+- [ ] **PRIV-02**: Erasing a person removes their own messages as well as the facts about them, in every store (RM-187); the graph file holds no leftover memory of the program (RM-223)
 - [ ] **PRIV-03**: Passwords, keys and card numbers are not kept or shown as plain text by default (RM-177)
 - [ ] **PRIV-04**: Text that tries to give memspine orders is isolated and never becomes a fact or an instruction (RM-177)
 - [ ] **PRIV-05**: Two users who share a memory space do not see each other's private messages (RM-204)

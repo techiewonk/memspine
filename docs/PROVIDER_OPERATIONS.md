@@ -48,10 +48,10 @@ engine = Engine(
 )
 ```
 
-For Weaviate BM25 set `read.lexical_provider="weaviate"` with its own
-`read.lexical_settings`. For pgvector select PostgreSQL storage and
-`vector.provider="pgvector"`; provision its owned projection explicitly with
-`vector.settings.provision_projection=true`, then disable that flag for normal
+For Weaviate BM25 set `storage.lexical.provider="weaviate"` with its own
+`storage.lexical.settings`. For pgvector select PostgreSQL storage and
+`storage.vector.provider="pgvector"`; provision its owned projection explicitly with
+`storage.vector.settings.provision_projection=true`, then disable that flag for normal
 serving. `create_extension=true` additionally requires provisioning opt-in and
 appropriate administrator permissions. Vector dimensions/identity come from the
 selected embedder, not a second independent dimension setting.
@@ -76,16 +76,16 @@ The `pgvector` vector provider requires `storage.provider: postgres` and
 `memspine[postgres]`. It borrows the storage provider's managed SQL lease and
 stores vectors in deployment-, generation-, profile-, and dimension-scoped
 tables. The PostgreSQL `vector` extension must already be installed in that
-database; `vector.settings.create_extension: true` explicitly asks startup to
+database; `storage.vector.settings.create_extension: true` explicitly asks startup to
 install it when the database role has permission. Its default HNSW settings
 follow pgvector's documented `m=16`, `ef_construction=64`, and
 `ef_search=40` values. HNSW supports indexed `vector` values through 2,000
-dimensions; for larger dimensions set `vector.settings.index: none` to use
+dimensions; for larger dimensions set `storage.vector.settings.index: none` to use
 exact SQL ranking. Namespace predicates are always applied. Because pgvector
 applies filters after approximate index scans, exact ranking (`index: none`)
 may be preferable for highly selective namespace filters. See the
 [pgvector index and filtering guidance](https://github.com/pgvector/pgvector#filtering).
-Projection DDL is opt-in: set `vector.settings.provision_projection: true` for
+Projection DDL is opt-in: set `storage.vector.settings.provision_projection: true` for
 an operator-controlled bootstrap, then set it back to `false` for normal
 production startup. This setting creates only the deterministic table for the
 selected deployment, generation, embedding identity, dimension and profile;
@@ -118,14 +118,14 @@ Embedding dimension defaults belong to each provider's typed settings:
 
 | Provider | Default model | Default dimension | Selecting another model |
 |---|---|---:|---|
-| `fastembed` | `BAAI/bge-small-en-v1.5` | 384 | Known models use exact [small](https://huggingface.co/BAAI/bge-small-en-v1.5/blob/main/config.json) and [base](https://huggingface.co/BAAI/bge-base-en-v1.5/blob/main/config.json) model metadata; other models require `settings.dim`. |
+| `onnx` | `BAAI/bge-small-en-v1.5` | 384 | Known models use exact [small](https://huggingface.co/BAAI/bge-small-en-v1.5/blob/main/config.json) and [base](https://huggingface.co/BAAI/bge-base-en-v1.5/blob/main/config.json) model metadata; other models require `settings.dim`. |
 | `hash` | deterministic hash encoder | `HASH_EMBEDDING_DIM` (64) | Set `settings.dim` to choose another hash-vector size. |
 | `static` | `minishlab/potion-base-8M` | 256 | Default model [config](https://huggingface.co/minishlab/potion-base-8M/blob/main/config.json); other models require `settings.dim`. |
 | `st` | `sentence-transformers/all-MiniLM-L6-v2` | 384 | Known model [config](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/blob/main/config.json) and [Qwen config](https://huggingface.co/Qwen/Qwen3-Embedding-0.6B/blob/main/config.json); other models require `settings.dim`. |
-| `litellm` | `openai/text-embedding-3-small` | 1536 | OpenAI's [embedding guide](https://developers.openai.com/api/docs/guides/embeddings) lists default 3-small/3-large sizes; [ada-002](https://openai.com/index/new-and-improved-embedding-model/) is 1536; other models require `settings.dim`. |
+| `openai_compatible` | `text-embedding-3-small` | 1536 | OpenAI's [embedding guide](https://developers.openai.com/api/docs/guides/embeddings) lists default 3-small/3-large sizes; [ada-002](https://openai.com/index/new-and-improved-embedding-model/) is 1536; other models require `settings.dim`. |
 
 Known-model dimension conflicts are rejected unless a provider explicitly supports
-a requested size (LiteLLM `request_dimensions`). Local adapters also validate
+a requested size (`openai_compatible`: `request_dimensions`). Local adapters also validate
 their actual output against the resolved dimension. These checks prevent a model
 selection from silently changing an existing vector table's identity.
 
@@ -158,7 +158,7 @@ Shipped templates explicitly state health/close/startup deadlines. Standalone
 configurations must supply `runtime.provider_services` themselves. Health and
 close deadlines are finite positive numbers; startup may explicitly be null.
 Enabled remote services also require their applicable native request/connect
-deadlines and an explicit `runtime.deployment_id`. Local development persists
+deadlines and an explicit `deployment.id`. Local development persists
 an automatically generated deployment identity once in SQL.
 
 LLM role slots (`model.llm.<role>`, ADR-082) explicitly select an adapter,
@@ -175,10 +175,10 @@ deployment:
 model:
   llm:
     extract:
-      provider: litellm
+      provider: ollama
       timeout_s: 30.0
       settings:
-        model: ollama/llama3
+        model: llama3
         api_base: http://localhost:11434
         # Defaults: temperature 0.2, top_p 1.0, max_tokens 2048.
         # Per-call options override these provider defaults.

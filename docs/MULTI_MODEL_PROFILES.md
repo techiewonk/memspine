@@ -100,19 +100,21 @@ primary is the role's own slot. Escalation is absent by default and may trigger
 only on selected failure conditions:
 
 ```yaml
+deployment:
+  id: my-app
 model:
   llm:
     extract:
-      provider: litellm
+      provider: ollama
       timeout_s: 60
-      settings: {model: ollama/qwen3.5:9b, api_base: http://localhost:11434}
+      settings: {model: qwen3.5:9b, api_base: http://localhost:11434}
       escalation:
         triggers: [error, invalid_json]
         max_attempts: 2
         timeout_s: 120
         max_tokens_per_attempt: 2048
         targets:
-          - {provider: litellm, timeout_s: 120, settings: {model: ollama/qwen3.5:27b}}
+          - {provider: ollama, timeout_s: 120, settings: {model: qwen3.5:27b}}
 ```
 
 | Trigger | Meaning | Does not establish |

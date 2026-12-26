@@ -114,7 +114,7 @@ python -m memspine_evals c0-1 --dataset locomo --path data/locomo10.json `
 
 ## Three interfaces, and nothing else
 
-```python
+```text
 DatasetAdapter:  info() -> DatasetInfo          # id + revision + licence + content hash
                  items() -> Iterator[EvalItem]  # history stream + queries + gold + type labels
 
@@ -958,9 +958,9 @@ invocation (and per rung) so two runs cannot overwrite each other's results.
 4. **API keys** for the backbone and the judge. The harness names models as
    `provider/model` and never reads a key itself; the seam you write owns that.
 
-5. **`reorganize` is an environment change, not a config change.** Leiden self-skips
-   unless `memspine[community]` is installed. The `full` rung records intent; install the
-   extra or the row overstates what ran.
+5. **`reorganize` is an environment change, not a config change.** Community
+   detection is built in (D-110) and self-skips without a graph store; the `full` rung records
+   intent, so check that the store was there or the row overstates what ran.
 
 6. **memspine cannot inject event time.** No public write method takes a timestamp, so
    LoCoMo folds session dates into the turn text and LongMemEval can only convey time

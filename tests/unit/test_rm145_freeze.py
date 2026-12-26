@@ -84,7 +84,7 @@ def test_fresh_cli_freeze_has_exact_standard_and_rich_bytes(tmp_path: Path) -> N
         "notes.txt",
         "untracked space.bin",
     ]
-    patch = (root / RESULTS / "first" / "changes.patch").read_text()
+    patch = (root / RESULTS / "first" / "changes.patch").read_text(encoding="latin-1")
     assert "new file mode 100644" in patch and "docs/caf" in patch
     rows = manifest["changed"]
     assert [row["path"] for row in rows] == manifest["changed_paths"]

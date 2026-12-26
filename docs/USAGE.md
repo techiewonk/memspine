@@ -1,8 +1,8 @@
 # memspine — usage guide
 
 How to install, construct an `Engine`, and drive every memory type with the real
-API. All snippets are grounded in `src/memspine/engine.py`,
-`src/memspine/cli.py`, and `src/memspine/protocols/rest/`. Runnable end-to-end
+API. All snippets are grounded in `src/memspine/api/engine/`,
+`src/memspine/cli.py`, and `src/memspine/api/rest/`. Runnable end-to-end
 tours are in [`examples/`](../examples).
 
 For *what* each feature is, see [`FEATURES.md`](./FEATURES.md).
@@ -45,7 +45,7 @@ just check        # ruff + mypy --strict + pytest
 
 Common extras: `graph` (LadybugDB), `ingest` (markitdown+chonkie), `ner` (gliner2),
 `compress` (llmlingua, E5), `rerank` (flashrank, E8),
-`community` (graspologic-native), `rest` (FastAPI), no extra for the MCP server or the agent tools (stdlib only), `temporal`/`taskiq` (external Temporal + embedded Resonate / brokered workers). See the
+`rest` (FastAPI), no extra for the MCP server or the agent tools (stdlib only), `temporal`/`taskiq` (external Temporal + embedded Resonate / brokered workers). See the
 [README extras table](../README.md#-install--extras) for the full set.
 
 > A feature that needs a missing extra raises `MissingServiceError` naming the
@@ -65,7 +65,7 @@ Engine(
     template=None,                 # a shipped template name, e.g. "base", "coding"
     user_config=None,              # path to a YAML file, or a dict
     dotenv_path=".env",            # None to skip .env loading
-    **overrides,                   # highest-precedence config, e.g. storage={"settings": {"path": ...}}
+    **overrides,                   # highest-precedence config, e.g. storage={"records": {...}}
 )
 ```
 
@@ -743,7 +743,7 @@ before serving, stop it after.
 
 ```python
 from memspine import Engine
-from memspine.protocols.rest import create_app
+from memspine.api.rest import create_app
 
 engine = Engine(template="personal")
 await engine.start()
@@ -751,7 +751,7 @@ app = create_app(engine)         # serve with: uvicorn my_module:app
 ```
 
 `create_app` is the only import safe without fastapi installed — it raises
-`MissingServiceError("protocols.rest", extra="rest")` if the `rest` extra is
+`MissingServiceError("api.rest", extra="rest")` if the `rest` extra is
 missing.
 
 For multi-worker serving, `memspine.api.rest.create_worker_app` / `worker_app` own the
@@ -831,7 +831,7 @@ verbatim** — whoever can reach the app can read and write every namespace.
 - Put the app behind a reverse proxy / auth middleware and override the
   namespace seam:
   ```python
-  from memspine.protocols.rest.app import resolve_namespace
+  from memspine.api.rest.app import resolve_namespace
   app.dependency_overrides[resolve_namespace] = my_authenticated_namespace
   ```
 - REST writes are forced onto the low-trust `rest` channel: a caller cannot
@@ -844,7 +844,7 @@ verbatim** — whoever can reach the app can read and write every namespace.
   they return 403 until you override the operator seam, and the identity it
   returns is the decision's actor (the request body cannot name the reviewer):
   ```python
-  from memspine.protocols.rest.app import resolve_operator
+  from memspine.api.rest.app import resolve_operator
   app.dependency_overrides[resolve_operator] = my_authenticated_operator
   ```
 
@@ -1052,6 +1052,8 @@ Microsoft Visual C++ runtime; the start error says so.
 **Cache: in-process → Redis** *(needs `memspine[cache]`; `valkey` is wire-compatible)* —
 `disk` supplies a persistent single-process cache through the same extra.
 ```yaml
+deployment:
+  id: my-app                   # required for shared services
 storage:
   cache:
     provider: redis            # memory (default) | disk | redis | valkey
@@ -1063,11 +1065,13 @@ storage:
       request_timeout_s: 5.0
 ```
 
-**LLM: local to OpenAI-compatible endpoints / Bedrock** ? every role selects an
+**LLM: local to OpenAI-compatible endpoints / Bedrock** — every role selects an
 explicit provider and `timeout_s`. An unlisted role is off. Provider settings own
 `model`, sampling options, and endpoint configuration; use bare model IDs.
 
 ```yaml
+deployment:
+  id: my-app                   # required for shared services
 model:
   llm:
     extract:
@@ -1104,9 +1108,11 @@ Only the current explicit providers and bare model IDs are supported. This is
 our first development cycle, so no retired-provider configuration migration,
 rewrite hints or aliases are shipped.
 
-**Embedding: local to hosted** ? endpoint dimensions must be configured explicitly.
+**Embedding: local to hosted** — endpoint dimensions must be configured explicitly.
 
 ```yaml
+deployment:
+  id: my-app                   # required for shared services
 model:
   embedding:
     provider: openai_compatible
@@ -1187,6 +1193,8 @@ deciders). Read-pipeline flags that only consume a model's output (`read.planner
 the slots: `embedding`, `rerank`, `extraction`, `lexical`, `llm`, `decider`, `vision`.
 
 ```yaml
+deployment:
+  id: my-app                   # required for shared services
 model:
   embedding:
     provider: onnx
@@ -1209,7 +1217,7 @@ model:
       provider: llamacpp
       timeout_s: 60
       thinking: 512                # judge / reflect only (P-15)
-      settings: {model_path: C:/models/qwen.gguf, n_ctx: 8192}
+      settings: {model: llamacpp/C:/models/qwen.gguf, n_ctx: 8192}
   rerank:
     chain:
       - {provider: jina, settings: {}}
@@ -1894,13 +1902,6 @@ unchanged; `tests/unit/test_simple_profile_golden.py` pins their defaults.
 | `memories.episodic.policies.consolidation.session_summary.extractive_only` | `false` | BI-11: explicitly select the deterministic extractive summary producer even when a `summarize` model is configured. This guarantees zero generative summary calls for the background-grounding profile; summaries remain separate derived records citing every raw parent and never replace source text. |
 | `memories.episodic.policies.consolidation.session_summary.rebuild_every` | `8` | #56: with `incremental`, rebuild the summary from all turns (one `summarize` call) once this many turns were folded in incrementally since the last rebuild, so the summary cannot drift. |
 | `memories.episodic.policies.consolidation.predict_calibrate` | `false` | #62 (ADR-049, Nemori predict-calibrate, research-grade): a sleep stage, once per consolidated session, predicts the session's facts from stored memory and its opening (`predict_episode` role, falls back to `extract`), compares the transcript with the known statements and the prediction (`calibrate` role, falls back to `extract`) and stores the facts memory does not hold yet as semantic facts tagged `surprise_fact` (parents = the session's turns, trust capped at them). A returned fact is dropped only when a known statement (trust at least 0.5) covers it, on an overlapping date for a dated event, so a repeat event on a new date is stored; a predicted line never suppresses storage. Prompt inputs are collapsed to single lines with markers escaped. Two calls per session. |
-| `memories.associative.policies.community.algorithm` | `auto` | KB-12 (ADR-043): `auto` and `leiden` run graspologic-native Leiden (canonical edge order, seeded, warm-started from the previous partition) then LPA refinement, and stay a no-op without the `[community]` extra; `lpa` runs the built-in label propagation without the extra, with a collapse guard (largest community > 50% of >= 100 nodes keeps the previous partition and logs a warning). |
-| `memories.associative.policies.community.refine_passes` | `10` | LPA passes that refine a Leiden result (stops early when nothing moves). `0` = pure Leiden. |
-| `memories.associative.policies.community.incremental` | `false` | KB-12/#84: per sleep, new nodes take their neighbours' majority community and at most `incremental_passes` LPA passes run over the touched nodes; a warm full rebuild runs on the refresh triggers. State is kept as `community_partition` MARKER events. |
-| `memories.associative.policies.community.incremental_passes` | `3` | LPA passes per incremental sleep. |
-| `memories.associative.policies.community.refresh_fraction` | `0.1` | With `incremental`: a full rebuild runs once incrementally placed nodes exceed this share of the graph. |
-| `memories.associative.policies.community.refresh_every` | `5` | With `incremental`: a full rebuild runs at least every this many sleeps. |
-| `memories.associative.policies.community.summary_keep_jaccard` | `1.0` | #84: a community whose membership Jaccard against the member set its summary was written from is at least this keeps that summary (its membership links follow the community) instead of a rewrite, unless a newcomer is less trusted than the summary. `1.0` = off; `0.8` is the KB-12 recommendation. |
 | `memories.episodic.policies.consolidation.reflect_profile` | `false` | H14: a sleep stage asks the `reflect` role (generic `reflect.yaml` prompt) once per session for profile insights, stored through `Engine.reflect`. Needs reflective memory enabled. |
 | `memories.semantic.policies.conflict.merge_containment` | `false` | W6 (ADR-059): a same-key write whose content words are all in the current fact's is a restatement (NOOP), not a supersession of the richer fact. |
 | `memories.semantic.policies.conflict.perspective_key` | `false` | I55: the conflict key also carries the subject and scope tags (`sub:` / `scope:`, written by `memories.episodic.policies.perspective` or passed as tags). A same-key statement about another subject, or of another scope (an event vs a standing preference), coexists instead of superseding; the incumbent it competes with is the newest active fact with the same subject and scope (a keyed listing per write, so opt-in). A polarity flip (`pol:neg` vs `pol:pos`) on one key and subject is a `contest` (both kept, tagged `disputed`). Untagged facts behave as before. |

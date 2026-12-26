@@ -3,8 +3,8 @@
 Run:  uv run python examples/01_quickstart.py
 
 Uses the zero-download hash embedder so the example runs offline; production
-installs use the default fastembed (ONNX, CPU) embedder — just drop the
-``model={"embedding": ...}`` override.
+installs use the local ONNX embedder and reranker: run
+``memspine models fetch --template base`` once and drop the ``model=`` override.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ async def main() -> None:
     engine = Engine(
         template="base",
         storage={"records": {"provider": "sqlite", "settings": {"path": "./quickstart.db"}}},
-        model={"embedding": {"provider": "hash"}},  # offline demo; omit for fastembed
+        model={"embedding": {"provider": "hash"}, "rerank": {"chain": []}},  # offline demo
     )
     await engine.start()
 

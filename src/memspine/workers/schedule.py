@@ -7,7 +7,7 @@ after compress (no-op default, RG tier). The C2 extract_graph stage (LLM edge
 extraction → asserted links) runs before reorganize so communities form over
 the fresh edges; it self-skips without an extract_edges LLM role. The D-42
 reorganizer runs right after so fresh summaries join the graph the same cycle
-communities are detected; it self-skips without a graph store or ``[community]``.
+communities are detected; it self-skips without a graph store.
 check_watches (M13.8/ADR-016) is read-only: it logs fired prospective-watch
 counts — delivery stays pull-based via ``Engine.due()`` in v0.1.
 """

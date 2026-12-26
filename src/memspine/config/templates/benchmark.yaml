@@ -19,11 +19,10 @@
 #   - every LLM role. With `model.llm` empty, consolidation falls back to the
 #     deterministic extractive summarizer (N6) and extract_graph self-skips,
 #     so the whole write path is LLM-free and same-log-same-result holds.
-#   - reorganize / Leiden communities (D-40). NOTE: there is no config switch
-#     for that stage — it self-skips unless `memspine[community]` (leidenalg)
-#     is installed, so a benchmark environment must simply not install it.
 #
 # Deliberately left ON, to be PRICED rather than hidden:
+#   - reorganize / graph communities (D-40, D-110): deterministic, no model call;
+#     `offline.communities: false` turns the stage off.
 #   - the Memory Firewall (E1): a deterministic trust / quarantine / anomaly
 #     gate, not an LLM call. Reporting what the defence costs is the point.
 #   - the M4 conflict ladder and MinHash dedup (D-27): both deterministic.

@@ -28,7 +28,7 @@
 ---
 
 > [!NOTE]
-> **Status: pre-alpha, MemSpine 2.0 restructure landed on `main`.** The v2 engine reorganises the code into `ingest / derive / read / compose / store / trust / runtime / api` (ADR-067), adds the six memory layers L0–L5 with a checked layer contract, and ships a step-by-step **inspector** and a browser **Tuning Studio**, so every phase can be run, read and tuned by hand. The adopted retrieval default is `evals/arms/v2-PICK3-j.json` ([`docs/v2/FINAL_PICK.md`](./docs/v2/FINAL_PICK.md)). There are 76 ADRs in [`docs/adr`](./docs/adr) (ADR-001 to ADR-078; 038 and 045 unassigned). Start with [`docs/v2/README.md`](./docs/v2/README.md), [`docs/USAGE.md`](./docs/USAGE.md) and [`docs/FEATURES.md`](./docs/FEATURES.md). Some capabilities need extras (below), and remote swap-ins have local verification only; see the [honest caveats](#-honest-caveats).
+> **Status: pre-alpha, MemSpine 2.0 restructure landed on `main`.** The v2 engine reorganises the code into `ingest / derive / read / compose / store / trust / runtime / api` (ADR-067), adds the six memory layers L0–L5 with a checked layer contract, and ships a step-by-step **inspector** and a browser **Tuning Studio**, so every phase can be run, read and tuned by hand. The adopted retrieval default is `evals/arms/PICK3-j.json` ([`docs/v2/FINAL_PICK.md`](./docs/v2/FINAL_PICK.md)). Decisions are recorded in [`docs/adr`](./docs/adr). Start with [`docs/v2/README.md`](./docs/v2/README.md), [`docs/USAGE.md`](./docs/USAGE.md) and [`docs/FEATURES.md`](./docs/FEATURES.md). Some capabilities need extras (below), and remote swap-ins have local verification only; see the [honest caveats](#-honest-caveats).
 
 ---
 
@@ -81,8 +81,9 @@ from memspine import Engine
 async def main() -> None:
     engine = Engine(
         template="base",
-        storage={"settings": {"path": "./quickstart.db"}},
-        embedding={"provider": "hash"},   # offline demo; omit for fastembed (ONNX, CPU)
+        storage={"records": {"provider": "sqlite", "settings": {"path": "./quickstart.db"}}},
+        # Offline demo: test embedder, no reranker. See below for the real local models.
+        model={"embedding": {"provider": "hash"}, "rerank": {"chain": []}},
     )
     await engine.start()
 
@@ -98,6 +99,12 @@ async def main() -> None:
 
 
 asyncio.run(main())
+```
+
+For real use, fetch the local models once and drop the `model=` line above:
+
+```bash
+memspine models fetch --template assistant   # embedder and reranker, checked by SHA-256
 ```
 
 The API is **async-first**; thin sync wrappers (`start_sync`, `write_sync`, `retrieve_sync`, `stop_sync`) exist for scripts that can't `await`. Runnable tours live in [`examples/`](./examples) — start with [`01_quickstart.py`](./examples/01_quickstart.py).
@@ -117,7 +124,7 @@ Every record sits on one layer. The layer comes from the record's memory type an
 | **L4** | observations, reflections | patterns, reflect_profile | profile header |
 | **L5** | standing answers, procedures, plans | standing answers, profile card | standing leg, profile-card header |
 
-Every derived record keeps lineage to its parent records, and its trust is capped at the least-trusted parent. The adopted default (`v2-PICK3-j`) reads L0/L1 only. The other layers are opt-in arms; `python -m memspine_evals.memory_type_matrix <arm.json>` prints what an arm really switches on.
+Every derived record keeps lineage to its parent records, and its trust is capped at the least-trusted parent. The adopted retrieval pick (`PICK3-j`) reads L0/L1 only. The other layers are opt-in arms; `python -m memspine_evals.memory_type_matrix <arm.json>` prints what an arm really switches on.
 
 ---
 
@@ -183,8 +190,8 @@ Every write of every type passes a deterministic gate before the door (OWASP **A
 | **E5** assembly-time compression | | `read.compression: {assembly: true}` + `memspine[compress]` |
 | **E6** plan cache | ✅ when procedural is on: `record_plan` / `recall_plan` by task-embedding similarity | |
 | **E7** sleep-time compute | reserved hook in the sleep cycle (no-op default) | |
-| **E4** embedding quantization + static prefilter | | `vector.quantization` (LanceDB-native int8/binary rescore, ADR-020); `read.static_embedding_prefilter: true` + `memspine[static]` (model2vec pre-rerank gate) |
-| **E8** retrieval-quality stages | | `read.rerank: fastembed`\|`flashrank`\|`litellm` (+ `rerank_model`); `read.static_prefilter: true` |
+| **E4** embedding quantization + static prefilter | | `storage.vector.settings.quantization` (LanceDB-native int8/binary rescore, ADR-020); `read.static_embedding_prefilter: true` + `memspine[static]` (model2vec pre-rerank gate) |
+| **E8** retrieval-quality stages | | `model.rerank.chain`: `onnx` (on in `base` and `assistant`) \| `flashrank` \| `openai_compatible` and others; `read.static_prefilter: true` |
 | **E9** token micro-opts | ✅ YAML/CoD prompt formats + always-on `json-repair` | |
 
 > **Hybrid retrieval is on by default (v0.2):** every `search` fuses a lexical **BM25** leg — a standalone **Tantivy** index (core dependency, backend-independent) — into the vector ranking via reciprocal-rank fusion (D-25). Set `read.hybrid: false` to restore the bit-identical vector-only pipeline. Optional OpenSearch (lexical), Weaviate (lexical/vector) and pgvector (vector) adapters plug into the same independent lexical/vector ports (ADR-069).
@@ -204,20 +211,19 @@ The engine now *learns on its own* and retrieves more sharply out of the box:
 | 🗜️ **Deeper compression** | llmlingua-2 model, per-placement-band token budgets, entity `preserve`, and a zstd-vs-llmlingua decision rule | `memspine[compress]` |
 | 🧠 **Reinforcement on read** | retrieving a record additively bumps its salience (`utility += step`) — used memories decay slower | on by default |
 | 🧩 **Prompt partials + scenarios** | Jinja `_partials/` includes + `(role, scenario)` variant selection, fingerprinted into `prompt_version` | prompt pack |
-| 🗃️ **Unified cache** | cashews backs `cache.provider = memory\|disk\|redis\|valkey` (LMDB retired) | `memspine[cache]` for disk/redis |
+| 🗃️ **Unified cache** | cashews backs `storage.cache.provider = memory\|disk\|redis\|valkey` (LMDB retired) | `memspine[cache]` for disk/redis |
 
 ---
 
 ## 📦 Install / extras
 
-The **core** install is slim (D-03) but already a full brain — SQLite event log, **LanceDB vector** (ADR-021), **Tantivy BM25** for default-on hybrid (D-25), the **LiteLLM** LLM/embedding/rerank gateway (ADR-024), fastembed embeddings, and the inline worker runner. Everything heavier is an extra:
+The **core** install is slim (D-03) but already a full brain — SQLite event log, **LanceDB vector** (ADR-021), **Tantivy BM25** for default-on hybrid (D-25), an own **ONNX** embedder and reranker (CPU, ADR-084), an own HTTP client for **OpenAI-compatible** model servers (ADR-085), and the inline worker runner. Everything heavier is an extra:
 
 ```bash
-pip install memspine                              # core: SQLite + LanceDB + Tantivy + LiteLLM + fastembed
+pip install memspine                              # core: SQLite + LanceDB + Tantivy + ONNX models
 pip install "memspine[graph]"                  # Ladybug embedded-Cypher graph
 pip install "memspine[ingest]"                 # markitdown + chonkie — document ingest()
 pip install "memspine[ner]"                    # gliner2 CPU entity extraction
-pip install "memspine[structured]"             # instructor — schema-validated LLM output
 pip install "memspine[compress]"               # llmlingua-2 — assembly compression
 pip install "memspine[rerank]"                 # flashrank — E8 cross-encoder rerank
 pip install "memspine[cache]"                  # cashews — disk / redis / valkey cache backends
@@ -232,27 +238,27 @@ pip install "memspine[llmlocal]"               # llama-cpp-python in-proc infere
 
 | Extra | Unlocks |
 |-------|---------|
-| *(core)* | SQLite event log, **LanceDB vector**, **Tantivy BM25**, LiteLLM gateway, fastembed, inline runner (ADR-021/024/D-25) |
-| `graph` | LadybugDB embedded graph adapter (D-26) |
+| *(core)* | SQLite event log, **LanceDB vector**, **Tantivy BM25**, ONNX embedder and reranker, OpenAI-compatible model client, schema-checked LLM output, inline runner (ADR-021/084/085/D-25) |
 | `graph` | Ladybug embedded-Cypher graph store for associative memory |
-| `cache` | cashews-backed disk / redis / valkey cache (`cache.provider`, ADR-022) |
+| `cache` | cashews-backed disk / redis / valkey cache (`storage.cache.provider`, ADR-022) |
 | `ingest` | multi-format document ingest + chunking (D-29) |
 | `ner` | local CPU entity extraction (D-28) |
-| `structured` | schema-validated LLM output via instructor (D-31) |
+| `decider` | small local decision model on torch (its default ONNX backend needs no extra) |
+| `anyllm` | hosted LLM and embedding providers (ADR-085) |
 | `compress` | assembly-time context compression (llmlingua-2, E5/D-32) |
 | `rerank` | E8 cross-encoder rerank alternative (flashrank) |
 | `static` | E4 model2vec static-embedding prefilter (ADR-020) |
-| `opensearch` | OpenSearch lexical adapter (`lexical.provider: opensearch`, ADR-069) |
-| `weaviate` | Weaviate lexical and vector adapters (`lexical`/`vector.provider: weaviate`, ADR-069) |
+| `opensearch` | OpenSearch lexical adapter (`storage.lexical.provider: opensearch`, ADR-069) |
+| `weaviate` | Weaviate lexical and vector adapters (`storage.lexical.provider` / `storage.vector.provider: weaviate`, ADR-069) |
 | `temporal` / `taskiq` | Temporal Server + local Resonate / brokered worker runners (ADR-071) |
 | `rest` | REST protocol (FastAPI, D-06) |
 | `llmlocal` | in-proc open-weight inference (llama-cpp-python) |
-| `postgres` | PostgreSQL storage backend (ADR-025) and pgvector vector adapter (`vector.provider: pgvector`, ADR-069; projection DDL needs explicit opt-in) |
+| `postgres` | PostgreSQL storage backend (ADR-025) and pgvector vector adapter (`storage.vector.provider: pgvector`, ADR-069; projection DDL needs explicit opt-in) |
 | `aws` | Bedrock LLM/embeddings + AWS Secrets Manager (ADR-023/024) |
 | `promptopt` | prompt self-optimization hook (langmem, D-43) |
-| `neo4j` | direct Neo4j graph provider (`graph.provider: neo4j`) |
+| `neo4j` | direct Neo4j graph provider (`storage.graph.provider: neo4j`) |
 
-> Both the **LiteLLM** gateway (cloud + local LLM/embedding/rerank, ADR-024) and the **Tantivy** BM25 leg (default-on hybrid, D-25) are **core** dependencies — no extra needed.
+> The **Tantivy** BM25 leg (default-on hybrid, D-25), the local **ONNX** models and the client for OpenAI-compatible model servers are part of the **core** — no extra needed.
 
 Convenience bundles: `local` (`graph,cache,ingest,ner`), `prod-aws`, `all`. Dev: `uv sync --locked --extra dev` (ADR-070).
 
@@ -270,7 +276,7 @@ Construct with `Engine(template="...")`. Each template is a partial overlay on t
 | `voice` | rolling+zstd event log; larger working window | high-volume voice transcripts |
 | `multi_agent` | + shared; **Temporal + embedded Resonate** durable workers; secure defaults (integrity gate, secret + PII redaction, untrusted-data wrapper) | namespace grants across agents (R2), server-grade durability |
 | `regulated_financial` | full audit log, strict PII, no forgetting; **Temporal + embedded Resonate** durable workers; secure defaults (integrity gate, secret + PII redaction, untrusted-data wrapper) | audited / compliant deployments |
-| `assistant` (**default**) | = `base`: the measured read-path advantages (relative dates resolved, time-ordered answers for ordering questions, relevance-first scoring; LoCoMo 70.7 → 78.3%; reranker opt-in) | chat assistants |
+| `assistant` (**default**) | = `base`: the measured read-path advantages (relative dates resolved, time-ordered answers for ordering questions, relevance-first scoring; LoCoMo 70.7 → 78.3%), the local ONNX reranker, and a small local model for unclear home and job changes (ADR-105) | chat assistants |
 | `core` | the bare configuration (no read-path enhancements) | tests, baselines |
 
 > `Engine()` with no template uses **`assistant`** (ADR-032). Since ADR-033 the read-path advantages are in **`base`** (`profile="simple"`), so every template has them; `template="core"` gives the bare configuration.
@@ -375,7 +381,7 @@ memspine forget <record_id> --hard --verify  # provable erasure (exit 1 if not c
 
 **REST** *(needs `memspine[rest]`)* — see [`docs/USAGE.md`](./docs/USAGE.md) for routes and the auth caveat.
 ```python
-from memspine.protocols.rest import create_app
+from memspine.api.rest import create_app
 app = create_app(engine)     # you own engine.start()/stop(); serve with uvicorn
 ```
 
@@ -426,10 +432,10 @@ Every capability is a port. The engine plans against capabilities, degrades grac
 |------------|----------------------------------|-----------|
 | **Vector** | **LanceDB** *(core, ADR-021)* | Weaviate `[weaviate]` · pgvector `[postgres]` *(ADR-069)* |
 | **Graph** | **`sql_adjacency`** *(zero-dep)* · **ladybug** with `[graph]` | Direct Neo4j `[neo4j]` |
-| **Cache / KV** | in-process KV *(core)* · cashews **disk** with `[cache]` | Redis / Valkey via `cache.provider` + `[cache]` *(ADR-022)* |
+| **Cache / KV** | in-process KV *(core)* · cashews **disk** with `[cache]` | Redis / Valkey via `storage.cache.provider` + `[cache]` *(ADR-022)* |
 | **Relational / event log** | **SQLite** (SQLAlchemy Core + Alembic) | **PostgreSQL** `[postgres]` *(ADR-025)* |
-| **Embeddings** | **fastembed** (ONNX, CPU) · `hash` for tests · model2vec `[static]` | **LiteLLM** cloud (OpenAI / Bedrock / …) via `embedding.provider: litellm` *(ADR-024)* |
-| **LLM** | **local**: Ollama · vLLM · llama.cpp `[llmlocal]` · LM Studio · any OpenAI-compatible | **LiteLLM** prefix routing: `openai/` · `bedrock/` · `vertex_ai/` · `azure/` *(ADR-024)* |
+| **Embeddings** | own **ONNX** embedder *(CPU, ADR-084)* · `hash` for tests · model2vec `[static]` | any OpenAI-compatible endpoint via `model.embedding.provider: openai_compatible` · Bedrock `[aws]` · hosted `[anyllm]` *(ADR-085)* |
+| **LLM** | **local**: Ollama · vLLM · llama.cpp `[llmlocal]` · LM Studio · any OpenAI-compatible | Bedrock `[aws]` · hosted providers `[anyllm]` *(ADR-085)* |
 | **Lexical** | **Tantivy BM25** *(core, hybrid on by default)* | OpenSearch `[opensearch]` · Weaviate `[weaviate]` *(ADR-069)* |
 | **Secrets** | env / `.env` *(core, ADR-023)* | **AWS Secrets Manager** `[aws]` via `MEMSPINE_SECRETS_BACKEND=aws` |
 | **Workers** | **inline** | Temporal + embedded Resonate `[temporal]` · taskiq `[taskiq]` |
@@ -441,11 +447,11 @@ Every capability is a port. The engine plans against capabilities, degrades grac
 memspine is **pre-alpha**. What's shipped vs. deferred, so you're not surprised:
 
 - **Retrieval is hybrid *by default* (v0.2).** `search` runs `[static_prefilter?] → vector + Tantivy BM25 fused by RRF → [rerank?] → score`. Set `read.hybrid: false` for the bit-identical vector-only pipeline. The embedded Tantivy index is **single-writer per directory**, so two live Engine instances can't share one file-backed lexical index — use one writer per index directory, or select the optional OpenSearch/Weaviate lexical adapter.
-- **Graph selection defaults to `auto`.** It chooses a compatible local provider; SQLite adjacency is the zero-dependency option for SQLite; `ladybug` (`[graph]`) is the embedded-Cypher opt-in. Direct Neo4j and an independent optional mirror use typed graph construction. Graphiti-style `extract_graph` is **opt-in** (`memories.semantic.policies.extract_graph`).
+- **Graph selection defaults to `auto`.** It chooses a compatible local provider; SQLite adjacency is the zero-dependency option for SQLite; `ladybug` (`[graph]`) is the embedded-Cypher opt-in. Direct Neo4j uses typed graph construction. Graphiti-style `extract_graph` is **opt-in** (`memories.semantic.policies.extract_graph`).
 - **The autonomous scheduler is off by default and skipped on `:memory:`.** Set `workers.sleep_interval_seconds` to drive dynamics on a file-backed DB; production autonomous scheduling should pair with a durable runner (`[temporal]`/`[taskiq]`).
 - **Provider support is explicit.** Tantivy supplies lexical retrieval by default; OpenSearch, Weaviate and pgvector are optional adapters (ADR-069), and Neo4j is a direct graph provider. Their native contracts passed against disposable local servers only; production deployment acceptance (a real deployment controller and quiescence guard) is a separate gate, and SQL DELETE in pgvector is not physical-erasure proof. Unknown providers fail selection. See the [provider architecture plan](docs/PROVIDER_ARCHITECTURE_PLAN.md) and [ADR-068](docs/adr/ADR-068-provider-contracts-and-controlled-changes.md).
 - **Extras gate features.** `ingest`, `compress`, `rerank`, `static`, `cache` (disk/redis/valkey), `postgres`, `neo4j`, `opensearch`, `weaviate`, `aws`, and durable/brokered workers each need their extra installed.
-- **REST has no authentication in v0.1.** The namespace comes from the `X-Memspine-Namespace` header verbatim — binding caller → namespace is the deployer's job (ADR-017/018). REST writes are forced onto the low-trust `rest` channel.
+- **REST has no authentication by default.** The namespace comes from the `X-Memspine-Namespace` header verbatim — binding caller → namespace is the deployer's job (ADR-017/018). REST writes are forced onto the low-trust `rest` channel.
 - **Sync wrappers cover only** `start`/`write`/`retrieve`/`stop`; everything else is async.
 
 ---
@@ -476,7 +482,7 @@ flowchart LR
 - [x] **P6** associative graph
 - [x] **P7** prospective + shared + REST
 
-**Since P7 (v0.1 tail + v0.2 program, all landed):** the LiteLLM LLM/embedding/rerank gateway (ADR-024), cashews cache backends (ADR-022), AWS secrets (ADR-023), PostgreSQL storage (ADR-025) — then the **v0.2 enhancement program**: hybrid retrieval **default-on** with Tantivy-core BM25 (D-25), graphiti-style `extract_graph` writes (ADR-026), the autonomous learning scheduler (ADR-005), `group_id`/`tags` sub-scoping (ADR-027), configurable graph traversal (E1), and deeper llmlingua-2 compression (E5). **Next:** live-backend contract verification (needs Postgres/Redis infra), then REST auth and WS/gRPC/MCP protocol adapters (v2) — see the [structure plan](./docs/memspine-structure-plan.md).
+**Since P7 (v0.1 tail + v0.2 program, all landed):** the model gateway (ADR-024, since replaced by own clients: ADR-084/085), cashews cache backends (ADR-022), AWS secrets (ADR-023), PostgreSQL storage (ADR-025) — then the **v0.2 enhancement program**: hybrid retrieval **default-on** with Tantivy-core BM25 (D-25), graphiti-style `extract_graph` writes (ADR-026), the autonomous learning scheduler (ADR-005), `group_id`/`tags` sub-scoping (ADR-027), configurable graph traversal (E1), and deeper llmlingua-2 compression (E5). **Next:** live-backend contract verification (needs Postgres/Redis infra), then REST auth and WS/gRPC/MCP protocol adapters (v2) — see the [structure plan](./docs/memspine-structure-plan.md).
 
 ---
 

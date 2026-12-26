@@ -11,9 +11,8 @@ from __future__ import annotations
 
 import asyncio
 
-from memspine.core.records import SourceInfo
-
 from memspine import Engine
+from memspine.store.records import SourceInfo
 
 
 async def main() -> None:
@@ -21,7 +20,7 @@ async def main() -> None:
         template="base",
         dotenv_path=None,
         storage={"records": {"provider": "sqlite", "settings": {"path": ":memory:"}}},
-        model={"embedding": {"provider": "hash"}},
+        model={"embedding": {"provider": "hash"}, "rerank": {"chain": []}},
     )
     await engine.start()
 

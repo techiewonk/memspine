@@ -87,8 +87,8 @@ closure (C1b) auto-enables prerequisites and logs each one.
   vector neighbourhood (A-MEM evolution). Links ride budget-checked `LINK` events
   through the same door (the graph is a projector, not a second source of truth).
 - **Enable:** `memories.associative.enabled: true` (auto-enables semantic).
-  Constructs a graph store through `graph.provider: auto`, choosing a compatible
-  local provider (`ladybug` when installed, otherwise SQLite adjacency for SQLite). An explicit `graph:` block without associative is a config
+  Constructs a graph store through `storage.graph.provider: auto`, choosing a compatible
+  local provider (`ladybug` when installed, otherwise SQLite adjacency for SQLite). An explicit `storage.graph` block without associative is a config
   error.
 - **Key verbs:** `associate(src_id, dst_id, rel, weight)`,
   `related(record_id, k)`, and, with `policies.entity_nodes: true`,

@@ -42,7 +42,7 @@ example:
 plugins:
   - name: fixture_hash
     version: "1.2.3" # exact installed distribution version; ==1.2.3 is also accepted
-    hash: sha256:<64-lowercase-hex-digits> # optional RECORD hash
+    # hash: sha256:<64 lowercase hex digits>   # optional RECORD hash
     slot: embedders:fixture_hash
     lifetime: app
 model:

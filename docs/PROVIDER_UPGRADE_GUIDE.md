@@ -61,8 +61,8 @@ Inspect exact defaults without opening a service:
 
 ```python
 from memspine.providers import provider_settings_reference
-print(provider_settings_reference("embedding", "fastembed"))
-print(provider_settings_reference("llm", "litellm"))
+print(provider_settings_reference("embedding", "onnx"))
+print(provider_settings_reference("llm", "ollama"))
 print(provider_settings_reference("vector", "weaviate"))
 ```
 
@@ -75,13 +75,15 @@ ID alone does not authorize historical vector migration.
 This is an optional binding example, not an endpoint probe:
 
 ```yaml
+deployment:
+  id: my-app
 model:
   llm:
     extract:
-      provider: litellm
+      provider: ollama
       timeout_s: 30.0
       settings:
-        model: ollama/your-local-model
+        model: your-local-model
         temperature: 0.0
         max_tokens: 2048
 ```
@@ -95,6 +97,8 @@ provider catalogs; do not dump effective secret settings into logs.
 ## 3. Configure server-backed services deliberately
 
 ```yaml
+deployment:
+  id: my-app
 storage:
   vector:
     provider: weaviate

@@ -18,7 +18,7 @@ async def main() -> None:
     engine = Engine(
         template="base",
         storage={"records": {"provider": "sqlite", "settings": {"path": ":memory:"}}},
-        model={"embedding": {"provider": "hash"}},
+        model={"embedding": {"provider": "hash"}, "rerank": {"chain": []}},
         memories={"working": {"enabled": True, "policies": {"page_size": 3}}},
     )
     await engine.start()
