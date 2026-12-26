@@ -20,14 +20,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-26)
 
 **Core value:** An agent remembers what is true now, knows what was true before, and forgets what it is told to forget: on the user's own machine, with every store and model replaceable by configuration.
-**Current focus:** Phase 19, Privacy and Forgetting
+**Current focus:** Phase 20, One Method for Changing Facts
 
 ## Current Position
 
-Phase: 19 of 24 (Privacy and Forgetting)
-Plan: 5 of 5 built and committed locally
-Status: Last fixes in a separate check
-Last activity: 2026-12-26 - full check at 9448303c: 14,211 passed, 499 skipped, 0 failed (5 perf tests not run)
+Phase: 20 of 24 (One Method for Changing Facts)
+Plan: endings (part of 20-04) built, being checked
+Status: Phases 18 and 19 closed, with two open remainders (RM-212 module split, RM-223 LadybugDB)
+Last activity: 2026-12-27 - full check at 306c97a2: 14,239 passed, 499 skipped, 0 failed (5 perf tests not run)
 
 Progress: [░░░░░░░░░░] 0%
 
@@ -50,6 +50,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-12-26
-Stopped at: Phase 19 built; narrow separate check of the last fixes, then Phase 20
+Last session: 2026-12-27
+Stopped at: Phase 20, step 1 (endings)
 Resume file: None

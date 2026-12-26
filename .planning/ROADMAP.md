@@ -31,8 +31,8 @@ v0.2 and v0.3 were plan names, not releases; their open items were checked and m
 
 ### 🚧 v0.4 Core Memory (In Progress)
 
-- [ ] **Phase 18: Finish the Base** - The base is clean: the local model is finished, examples work, no setting is silently ignored, and one check covers everything.
-- [ ] **Phase 19: Privacy and Forgetting** - A request to forget works, erasing a person is complete, secrets stay hidden and users are kept apart.
+- [x] **Phase 18: Finish the Base** - The base is clean: the local model is finished, examples work, no setting is silently ignored, and one check covers everything.
+- [x] **Phase 19: Privacy and Forgetting** - A request to forget works, erasing a person is complete, secrets stay hidden and users are kept apart.
 - [ ] **Phase 20: One Method for Changing Facts** - The method that works for homes and jobs works for every kind of fact.
 - [ ] **Phase 21: What Counts as a Fact** - The right facts are stored about the right person, in many wordings.
 - [ ] **Phase 22: Time** - Dates, order, duration and earlier states are answered correctly.
@@ -76,11 +76,11 @@ Plans:
 **Plans**: 5 plans (refined when the phase is planned)
 
 Plans:
-- [ ] 19-01: Expected behaviour as tests, and the decision record ([detailed plan](phases/19-privacy-and-forgetting/19-CONTEXT.md))
-- [ ] 19-02: Forget requests
-- [ ] 19-03: Erasing a person
-- [ ] 19-04: Secrets and hostile text
-- [ ] 19-05: Users in one space; view, correct, remove
+- [x] 19-01: Expected behaviour as tests, and the decision record ([detailed plan](phases/19-privacy-and-forgetting/19-CONTEXT.md))
+- [x] 19-02: Forget requests
+- [x] 19-03: Erasing a person
+- [x] 19-04: Secrets and hostile text
+- [x] 19-05: Users in one space; view, correct, remove
 
 ### Phase 20: One Method for Changing Facts
 **Goal**: The method that works for homes and jobs works for every kind of fact.
@@ -95,7 +95,7 @@ Plans:
   4. Unclear changes keep both facts, flagged, for every kind of fact
 **Plans**: 5 plans (refined when the phase is planned)
 
-Plans:
+Plans ([detailed plan and order](phases/20-one-method-for-changing-facts/20-CONTEXT.md)):
 - [ ] 20-01: Review the stored contract of one claim with many labels (ADR-100)
 - [ ] 20-02: Build it, with replay, erase and rebuild proven
 - [ ] 20-03: Give each kind of fact its change rule in the vocabulary, read by one resolver; own method and settings per memory type

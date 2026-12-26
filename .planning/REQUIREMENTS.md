@@ -18,12 +18,12 @@ Finished v0.1 requirements: [archive](archive/before-v0.4/REQUIREMENTS.md), chec
 
 ### Privacy and Forgetting
 
-- [ ] **PRIV-01**: A request to forget something never counts as support for it; the matching memories are found and offered or removed (RM-187)
+- [x] **PRIV-01**: A request to forget something never counts as support for it; the matching memories are found and offered or removed (RM-187)
 - [ ] **PRIV-02**: Erasing a person removes their own messages as well as the facts about them, in every store (RM-187); the graph file holds no leftover memory of the program (RM-223)
-- [ ] **PRIV-03**: Passwords, keys and card numbers are not kept or shown as plain text by default (RM-177)
-- [ ] **PRIV-04**: Text that tries to give memspine orders is isolated and never becomes a fact or an instruction (RM-177)
-- [ ] **PRIV-05**: Two users who share a memory space do not see each other's private messages (RM-204)
-- [ ] **PRIV-06**: A user can view, correct or remove a memory, and a corrected fact still takes part in later changes (RM-210)
+- [x] **PRIV-03**: Passwords, keys and card numbers are not kept or shown as plain text by default (RM-177)
+- [x] **PRIV-04**: Text that tries to give memspine orders is isolated and never becomes a fact or an instruction (RM-177)
+- [x] **PRIV-05**: Two users who share a memory space do not see each other's private messages (RM-204)
+- [x] **PRIV-06**: A user can view, correct or remove a memory, and a corrected fact still takes part in later changes (RM-210)
 
 ### Changing Facts
 
@@ -139,12 +139,12 @@ Milestone v0.5, planned after v0.4.
 | BASE-03 | Phase 18 | Complete |
 | BASE-04 | Phase 18 | Complete |
 | BASE-05 | Phase 18 | Partly: import rules hold; four mixed modules left (RM-212) |
-| PRIV-01 | Phase 19 | Pending |
-| PRIV-02 | Phase 19 | Pending |
-| PRIV-03 | Phase 19 | Pending |
-| PRIV-04 | Phase 19 | Pending |
-| PRIV-05 | Phase 19 | Pending |
-| PRIV-06 | Phase 19 | Pending |
+| PRIV-01 | Phase 19 | Complete |
+| PRIV-02 | Phase 19 | Partly: erasing works in the default stores; LadybugDB can keep leftover program memory, which is reported but not removed (RM-223) |
+| PRIV-03 | Phase 19 | Complete |
+| PRIV-04 | Phase 19 | Complete |
+| PRIV-05 | Phase 19 | Complete |
+| PRIV-06 | Phase 19 | Complete |
 | CHG-01 | Phase 20 | Pending |
 | CHG-02 | Phase 20 | Pending |
 | CHG-03 | Phase 20 | Pending |
