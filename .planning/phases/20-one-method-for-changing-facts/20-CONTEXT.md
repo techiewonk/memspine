@@ -48,13 +48,28 @@ Build in this order, a test for each line:
 5. Erasing an edited message erases every version of it.
 6. Late messages: a late fact after two changes ends at the first of them, not the last
    (`derive/pipeline/integrate.py`).
-7. Next: the *middle* message arrives last. Tried 2026-12-27 by sending three messages in all six
+7. Built: the *middle* message arrives last. Tried 2026-12-27 by sending three messages in all six
    orders, for six sets. What holds today is the same in every order for moves, endings and likes,
    but Porto (January), Braga (March), then "I moved to Lisbon" (February) leaves Porto ending in
    March, and a late "I no longer live in Porto" does not bring its end forward either. The end
-   moves to the earlier change; the six-order check becomes a test.
+   now moves to the earlier change, and back when that message is erased. The six-order check is a
+   test (`tests/scenarios/test_scenario_any_order.py`).
    Not in this item: "I left X for Y" before X is known changes nothing, so a job that was left can
    stay open (local model, step 5); a correction that arrives before the mistake is flagged.
+
+## A change told in private (owner, 2026-12-27)
+
+A change told in private leaves the facts of a wider group as they are. "I live in Porto." in the
+group, then "I moved to Lisbon." in private: the group keeps Porto, Ravi's own chats use Lisbon.
+Today the group's copy ends on the day of the private message, which shows that something changed.
+It holds for moves, endings and corrections, and for erasing and cancelling them. When Ravi says or
+shares the move in the group, the group's copy ends too. This replaces the line on audiences in
+ADR-107, "Endings in detail".
+
+## Check on real benchmarks (REL-08)
+
+Before and after the phase, as described in [BENCHMARK-PLAN](../../BENCHMARK-PLAN.md): a baseline now,
+and the same check when the phase closes.
 
 ## Before a model becomes a default
 
@@ -64,7 +79,11 @@ Build in this order, a test for each line:
 
 ## Known limits to settle in this phase
 
-- A private move does not close a home known to a wider group.
+- Review of the order step (2026-12-27), older and still open:
+  - "I live in Porto.", "I moved from Lisbon to Braga.", then a late "I moved from Porto to
+    Lisbon.": Lisbon and Braga are both current and not flagged.
+  - Late arrival, low: an ending told before the move it ends; a late "Actually ..., not ...";
+    "I live in Lisbon." told late overlaps; "also" followed by a move; "no longer hate" first.
 - A text to translate or a quoted chat ("Translate: I live in Lisbon.") is still read as a new fact
   about the speaker. It ends or corrects nothing.
 - "I live in Porto.", "I live in Lisbon.", then a correction that is erased: Porto stays closed,

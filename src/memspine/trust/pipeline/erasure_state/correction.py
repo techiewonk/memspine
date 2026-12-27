@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
@@ -278,6 +278,9 @@ async def _closures(
         restore = event.payload.get("correction_erasure_restore")
         if isinstance(restore, dict) and event.seq is not None:
             undone[str(restore.get("prior_id"))] = event.seq
+        relation = event.payload.get("correction")
+        if isinstance(relation, dict) and relation.get("ended_before_by") and event.seq is not None:
+            undone[str(relation.get("supersedes"))] = event.seq - 1  # this closing took its place
     return events, [c for c in closures if (c[0].seq or 0) > undone.get(c[1], -1)]
 
 
@@ -429,11 +432,11 @@ def _end_of(snapshot: dict[str, Any]) -> datetime | None:
 
 
 async def _true_until(
-    storage: Any, close_event: MemoryEvent, blocker_id: str
+    storage: Any, close_event: MemoryEvent, blocker_id: str, noted: Collection[object]
 ) -> dict[str, Any] | None:
     """A claim whose end came from an erased message (a move, or a correction that made it never
     true) was true until the claim that still keeps it closed (RM-168, RM-175). The record with
-    that end, if it needs one."""
+    that end, if it needs one. ``noted``: the ends it was given that way before."""
     closed = close_event.payload["record"]
     current = await storage.get_record(closed["record_id"])
     blocker = await storage.get_record(blocker_id)
@@ -442,7 +445,12 @@ async def _true_until(
         or blocker is None
         or current.status is not RecordStatus.ARCHIVED
         or current.valid_to is None
-        or current.valid_to not in (current.valid_from, _end_of(closed))
+        or current.valid_to
+        not in {
+            current.valid_from,
+            _end_of(closed),
+            *(datetime.fromisoformat(str(end)) for end in noted),
+        }
         or _said(blocker) <= current.valid_to
     ):
         return None
@@ -463,11 +471,17 @@ async def _kept_closed_by(
     """The live claim that still says the claim ``close_event`` closed is over, if any."""
     snapshot = close_event.payload["record"]
     prior_id = snapshot["record_id"]
+    # A late change moved the end of A forward: what ended A before still does.
+    before = (close_event.payload.get("correction") or {}).get("ended_before_by")
+    if before and before != lost_id and await _stands(eng, storage, str(before)):
+        return await _first_standing_change(
+            eng, storage, ns, prior_id, str(before), lost_id, witness.record_id
+        )
     # "A to B", then "B to C": without the first move, C still came after A. Never revive A
     # while the claim that replaced its own successor stands either.
     for later, target_id, next_id in closures:
         # A was told late when its successor was closed before it was.
-        follows = target_id == snapshot.get("evolve_to") or (
+        follows = target_id in (snapshot.get("evolve_to"), before) or (
             (later.seq or 0) > (close_event.seq or 0)
             and _same_kind_from(later, close_event, witness.record_id)
         )
@@ -515,6 +529,35 @@ async def _kept_closed_by(
         ):
             return str(record.record_id)
     return None
+
+
+async def _first_standing_change(
+    eng: Any, storage: Any, ns: str, prior_id: str, before_id: str, lost_id: str, source_id: str
+) -> str:
+    """Of the changes after the claim ``prior_id``, up to ``before_id``, the first one a message
+    still tells: with two late moves, erasing one leaves the other."""
+    prior, first = await storage.get_record(prior_id), await storage.get_record(before_id)
+    if prior is None or first is None:
+        return before_id
+    kinds = {t for t in prior.tags if t.startswith("predicate:")}
+    for record in await storage.list_records(ns, "semantic"):
+        if (
+            record.record_id not in (prior_id, lost_id)
+            and record.status in (RecordStatus.ACTIVATED, RecordStatus.ARCHIVED)
+            and (record.valid_to is None or record.valid_to > record.valid_from)
+            and prior.valid_from < record.valid_from < first.valid_from
+            and record.entity == prior.entity
+            and kinds <= set(record.tags)
+            and audience_key(record) == audience_key(prior)
+            and (_value(record) == _value(prior)) is _negated(record)
+            and await _stands(eng, storage, record.record_id)
+            and (
+                _negated(record)
+                or await _still_told_as_a_move(eng, storage, record, prior, source_id)
+            )
+        ):
+            first = record
+    return str(first.record_id)
 
 
 async def _still_told_as_a_move(
@@ -567,6 +610,14 @@ async def _restore_closed(
     blocker = await _kept_closed_by(
         eng, storage, ns, witness, events, closures, close_event, lost_id
     )
+    #: ends given to the claim since, by :func:`_true_until`
+    ends = {
+        e.payload.get("valid_to")
+        for e in events
+        if e.kind is EventKind.MARKER
+        and e.payload.get("marker") == _WAITING
+        and e.payload.get("prior_id") == prior_id
+    } - {None}
     if blocker is not None:
         # Erasing also removes the trail to it, so what the claim waits for is noted, by id only.
         waits: dict[str, object] = {
@@ -575,7 +626,7 @@ async def _restore_closed(
             "successor_id": successor_id,
             "blocker_id": blocker,
         }
-        ended = await _true_until(storage, close_event, blocker)
+        ended = await _true_until(storage, close_event, blocker, ends)
         if ended is not None:
             waits["valid_to"] = ended["valid_to"]
         # The note first: a restore can only follow an end that it explains.
@@ -590,14 +641,6 @@ async def _restore_closed(
             if eng._semantic is not None:
                 eng._semantic.invalidate_index(ns)
         return False
-    #: ends given to the claim since, by :func:`_true_until`
-    ends = {
-        e.payload.get("valid_to")
-        for e in events
-        if e.kind is EventKind.MARKER
-        and e.payload.get("marker") == _WAITING
-        and e.payload.get("prior_id") == prior_id
-    } - {None}
     # Multiple recorded successors from this target do not establish a unique predecessor.
     if sum(target_id == prior_id for _, target_id, _ in closures) != 1:
         return False
@@ -653,11 +696,14 @@ async def _restore_closed(
         ):
             return False
     prior_snapshots: list[tuple[int, dict[str, Any]]] = []
+    moved_end = bool((close_event.payload.get("correction") or {}).get("ended_before_by"))
     for event in events:
         if event.kind is not EventKind.WRITE or event.seq is None or event.seq >= close_seq:
             continue
         snapshot = event.payload.get("record")
         if isinstance(snapshot, dict) and snapshot.get("record_id") == prior_id:
+            if moved_end and snapshot.get("status") == RecordStatus.ARCHIVED.value:
+                continue  # the closing whose end was moved
             prior_snapshots.append((event.seq, snapshot))
     if not prior_snapshots:
         return False

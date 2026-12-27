@@ -26,7 +26,7 @@ from memspine.store.records import MemoryRecord, RecordFingerprint, RecordStatus
 from memspine.store.scope import validate_namespace
 from memspine.store.source_binding import source_binding
 from memspine.store.visibility_policy import audience_key
-from memspine.trust.claim_disputes import flag_dispute, settle_disputes
+from memspine.trust.claim_disputes import claim_modality, claim_value, flag_dispute, settle_disputes
 from memspine.workers.list_cards import LIST_CARD_KEY_PREFIX, ListCard
 
 #: The anticipated-question cue tag (the value the read and ingest paths share).
@@ -532,6 +532,8 @@ async def _deposit_mined_fact(
                 await _close_superseded(
                     eng, storage, ns, written.record_id, newer, closed_at=end, wrong=wrong
                 )
+        if not written.quarantined and written.record_id == record.record_id:  # no restatement
+            await _end_earlier(eng, storage, ns, written)
         if contests is not None and not written.quarantined:
             await flag_dispute(eng, storage, ns, written)
     if planned and eng._consolidation_option("auto_watch", False):
@@ -564,6 +566,63 @@ async def _first_change(
             if late.valid_from < record.valid_from < first.valid_from and _is_change(record):
                 first = record
     return first
+
+
+async def _said_again_since(storage: Any, fact: MemoryRecord, when: datetime) -> bool:
+    """A message after ``when`` still stated ``fact``: it held longer than the late change says."""
+    for parent in fact.source.parents:
+        source = await storage.get_record(str(parent))
+        if (
+            source is not None
+            and source.status is RecordStatus.ACTIVATED
+            and (source.source_at or source.valid_from) > when
+        ):
+            return True
+    return False
+
+
+async def _end_earlier(eng: Any, storage: Any, ns: str, late: MemoryRecord) -> None:
+    """ADR-107: ``late`` is a change (a move, or "no longer") told after a newer one. A fact that
+    held when it happened ended then, not with the newer one. One event moves the end and names
+    what ended the fact before, so erasing ``late`` can put that back."""
+    ending = claim_modality(late) == "negated"
+    if not ending and not _is_change(late):
+        return
+    for fact in await storage.list_records(ns):
+        if (
+            fact.status is not RecordStatus.ARCHIVED
+            or fact.quarantined
+            or fact.record_id == late.record_id
+            or not fact.evolve_to
+            or fact.evolve_to == late.record_id
+            or fact.valid_to is None
+            or not fact.valid_from < late.valid_from < fact.valid_to
+            or (fact.fingerprint.envelope or {}).get("status") != "superseded"
+            or claim_modality(fact) == "negated"
+            or not _same_question(fact, late)
+            or (claim_value(fact) == claim_value(late)) is not ending
+            or await _said_again_since(storage, fact, late.valid_from)
+        ):
+            continue
+        moved = fact.model_copy(update={"valid_to": late.valid_from, "evolve_to": late.record_id})
+        await eng._append_and_project(
+            MemoryEvent(
+                kind=EventKind.WRITE,
+                namespace=ns,
+                actor="system",
+                payload={
+                    "record": moved.model_dump(mode="json"),
+                    "correction": {
+                        "supersedes": fact.record_id,
+                        "actor": "system",
+                        "reason": "rule_claim_change",
+                        "ended_before_by": fact.evolve_to,
+                    },
+                },
+            )
+        )
+        if eng._semantic is not None:
+            eng._semantic.invalidate_index(ns)
 
 
 def _same_question(a: MemoryRecord, b: MemoryRecord) -> bool:

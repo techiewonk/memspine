@@ -14,7 +14,15 @@ from memspine.semantics import load_builtin_registry
 from memspine.store.events import EventKind, MemoryEvent
 from memspine.store.records import MemoryRecord, RecordStatus
 
-__all__ = ["CHANGEABLE", "DISPUTED", "claim_key", "claim_value", "flag_dispute", "settle_disputes"]
+__all__ = [
+    "CHANGEABLE",
+    "DISPUTED",
+    "claim_key",
+    "claim_modality",
+    "claim_value",
+    "flag_dispute",
+    "settle_disputes",
+]
 
 DISPUTED = "disputed"
 
@@ -35,6 +43,12 @@ def claim_key(record: MemoryRecord) -> tuple[str, str] | None:
         if tag.startswith("predicate:") and tag[10:] in CHANGEABLE and record.entity:
             return record.entity.casefold(), tag[10:]
     return None
+
+
+def claim_modality(record: MemoryRecord) -> str:
+    """``asserted``, ``negated``, ... or "" for a record that is no typed claim."""
+    assessment = (record.fingerprint.envelope or {}).get("assessment") or {}
+    return str(assessment.get("modality") or "")
 
 
 def claim_value(record: MemoryRecord) -> str:

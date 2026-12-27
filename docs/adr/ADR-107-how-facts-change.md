@@ -100,7 +100,8 @@ Limit: the corrected value holds from the day of the correction, not from the da
   the two texts wins.
 - Forgetting the message takes every text of it. An edit into a request to forget is refused.
 
-A fact told late ends with the first change after it, not the last one. When the message that ended
+A fact told late ends with the first change after it, not the last one. A change told late moves the
+end of the fact it ended forward to its own day; erasing it puts the earlier end back. When the message that ended
 a fact is erased, the fact ends with the next change that still stands.
 
 ## Consequences
