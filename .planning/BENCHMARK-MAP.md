@@ -4,7 +4,8 @@ Which benchmark categories exist, which memory scenario covers them, and which p
 Worked out on 2026-12-25 from the public labels and counts, papers and our October development runs.
 
 **Rules.** Categories show *what* memory must handle; they never decide *how*. Solutions are generic and
-are built on our own invented examples. LoCoMo and OP-Bench may be studied in their development part only.
+are built on our own invented examples. LoCoMo, OP-Bench, BEAM and HaluMem may be studied in
+their development part only ([BENCHMARK-PLAN](BENCHMARK-PLAN.md)).
 MemoryAgentBench, ConvoMem, PrefEval and StateMemBench stay blind and are scored once (REL-07).
 LongMemEval is excluded by the owner. No benchmark data goes into this repository.
 

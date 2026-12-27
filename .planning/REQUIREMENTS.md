@@ -74,6 +74,7 @@ Finished v0.1 requirements: [archive](archive/before-v0.4/REQUIREMENTS.md), chec
 - [ ] **REL-05**: One full recorded run on a clean commit has no failures (RM-15)
 - [ ] **REL-06**: Speed and memory use are measured on the defaults and the owner approves the limits (PA-053)
 - [ ] **REL-07**: Benchmarks are measured once with the final code, on local models, without tuning on held-out questions (RM-219)
+- [ ] **REL-08**: At the end of each phase from 20 on, its scenarios are checked on the development part of real benchmarks, before and after, on local models; a loss is explained or fixed (RM-219)
 
 ## v2 Requirements
 
@@ -180,6 +181,7 @@ Milestone v0.5, planned after v0.4.
 | REL-05 | Phase 24 | Pending |
 | REL-06 | Phase 24 | Pending |
 | REL-07 | Phase 24 | Pending |
+| REL-08 | Phases 20-24 | Pending |
 
 **Coverage:**
 - v1 requirements: 46 total

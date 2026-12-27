@@ -98,11 +98,15 @@ a contract, a record in `docs/adr/`.
 | Change | Only clear words, or a model that is sure and passes the rule check, may end a fact; otherwise both stay, flagged | Owner chose 2026-12-26; Phase 20 | CHG-02, CHG-07 |
 | Change | An edited message is read again: facts of the old text are closed as wrong, the old text stays as history until it is forgotten | Owner chose 2026-12-26; Phase 20 | CHG-06 |
 | Change | Two people who disagree: both statements stay, flagged and returned with the speaker; about themselves a person's own word counts more | Owner chose 2026-12-26; Phase 20 | CHG-07 |
+| Privacy | A change told in private leaves the facts of a wider group as they are: the group keeps the old home until its owner says or shares the new one there | Owner chose 2026-12-27; Phase 20; replaces the ending in every copy | CHG-05, PRIV-05 |
 | Questions | A question is restructured (rewritten or split) before the search; the original is searched too | Splitting exists, off by default; rewriting not built | ANS-08 |
 | Messages | Incoming messages are restructured into clear, complete sentences; the original is always kept as the evidence | Future, v0.5 | RM-220 |
 | Scenarios | All 44 scenarios are tracked one by one; more are added after them | 28 in v0.4, 16 in v0.5; 29 and 30 moved forward 2026-12-26 because they had the weakest results | RM-167 to RM-210, RM-221 |
 | Scenarios | Solutions are generic; no benchmark name, category or held-out question is used to tune | Rule for every phase | REL-07 |
 | Scenarios | Every benchmark category and sub-category is linked to a scenario and a phase; categories without a scenario are listed | Mapped | [BENCHMARK-MAP](BENCHMARK-MAP.md), RM-221 |
+| Scenarios | Real benchmarks also check the scenarios, at the end of each phase and not only at the release: only the development part is read, on local models; blind and held-out parts stay unread | Owner asked 2026-12-27; from Phase 20 on | REL-08 |
+| Scenarios | Development sets: LoCoMo, OP-Bench, BEAM and HaluMem; first run now as a baseline; memory is measured first, answers of a local model second; a phase stays open while a loss is not explained or fixed | Owner chose 2026-12-27 | [BENCHMARK-PLAN](BENCHMARK-PLAN.md), REL-08 |
+| Work | Caches are used wherever they cannot change a result | Owner asked 2026-12-27 | [BENCHMARK-PLAN](BENCHMARK-PLAN.md) |
 | Later | Prompt optimisation comes after the brain has decisions to measure; `prompts/optimize.py` is kept | Future | RM-222 |
 | Work | One new plan; old plans are archived; status only in the tracker | Done | - |
 | Work | Core in v0.4, the rest in v0.5; for each phase agree the behaviour, then build | In use | - |

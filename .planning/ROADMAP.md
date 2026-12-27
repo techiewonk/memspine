@@ -8,6 +8,7 @@ scenarios, 3 work fully. v0.4 finishes the base and makes the core of memory rel
 v0.5 covers the other 16.
 
 Benchmark categories, sub-categories and the phase that solves each: [BENCHMARK-MAP](BENCHMARK-MAP.md).
+How each phase is checked on them, and the caches: [BENCHMARK-PLAN](BENCHMARK-PLAN.md).
 
 ## Milestones
 
