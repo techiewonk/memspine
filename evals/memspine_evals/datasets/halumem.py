@@ -49,7 +49,8 @@ Mapping to the harness contract:
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
+import re
+from collections.abc import Collection, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -72,6 +73,17 @@ HALUMEM_SOURCE = {
 _VARIANTS = {"medium": "HaluMem-Medium.jsonl", "long": "HaluMem-Long.jsonl"}
 
 
+_USER = re.compile(r'^\s*\{\s*"uuid"\s*:\s*"([^"\\]+)"')
+
+
+def line_user(line: str) -> str:
+    """The user id of one line, read without parsing the rest of it."""
+    found = _USER.match(line)
+    if found is None:
+        raise ValueError("a HaluMem line does not start with its uuid")
+    return found.group(1)
+
+
 class HaluMemDataset:
     """HaluMem-Medium or -Long, read from a local ``.jsonl`` file. Never downloads."""
 
@@ -80,6 +92,7 @@ class HaluMemDataset:
         path: str | Path,
         revision_id: str,
         max_users: int | None = None,
+        only: Collection[str] | None = None,
         licence: str = "CC BY-NC-ND 4.0 (IAAR-Shanghai/HaluMem); research only, no redistribution",
     ) -> None:
         self.path = Path(path)
@@ -89,9 +102,14 @@ class HaluMemDataset:
         self.revision_id = f"sha256:{self._sha[:16]}" if revision_id == "auto" else revision_id
         self.licence = licence
         self.max_users = max_users
+        #: the users to read; the line of any other is never parsed
+        self.only = None if only is None else frozenset(only)
         name = self.path.name
         self.variant = next((k for k, v in _VARIANTS.items() if v == name), "unknown")
         self._items = list(self._build())
+        missing = (self.only or frozenset()) - {item.item_id for item in self._items}
+        if missing:
+            raise ValueError(f"users not in {name}: {sorted(missing)}")
 
     def info(self) -> DatasetInfo:
         return DatasetInfo(
@@ -102,7 +120,8 @@ class HaluMemDataset:
             content_sha256=self._sha,
             n_items=len(self._items),
             n_queries=sum(len(i.queries) for i in self._items),
-            subset="qa" if self.max_users is None else f"qa,max_users={self.max_users}",
+            subset=("qa" if self.max_users is None else f"qa,max_users={self.max_users}")
+            + ("" if self.only is None else f",users={'/'.join(sorted(self.only))}"),
             notes=(
                 "Memory QA task only; official judge labels Correct/Hallucination/Omission "
                 "(LLM, model not fixed by the benchmark); no turn-level retrieval gold"
@@ -115,7 +134,7 @@ class HaluMemDataset:
     def _users(self) -> Iterator[dict[str, Any]]:
         with self.path.open(encoding="utf-8") as handle:
             for line in handle:
-                if line.strip():
+                if line.strip() and (self.only is None or line_user(line) in self.only):
                     yield json.loads(line)
 
     def _build(self) -> Iterator[EvalItem]:

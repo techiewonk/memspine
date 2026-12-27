@@ -1427,7 +1427,7 @@ evals/memspine_evals/cli.py:run (argparse)
 | `cli:--both-personas` | `false` | bool | op_bench: score both speakers of each conversation (the official default is the first speaker only, 869 probes) | - | - |
 | `cli:--cache-dir` | `null` | str | screening: a disk cache of paid embedding and engine-role completion calls (temperature 0 or unset only); a hit costs $0 and is counted in summary.json (cache_hits, cache_misses, usd_saved). | - | - |
 | `cli:--categories` | `null` | str | LoCoMo categories, e.g. 1,2,3,4 or 'all' (required for LoCoMo unless a preset sets them) | - | - |
-| `cli:--dataset` | `null` | convomem \\| locomo \\| locomo_plus \\| longmemeval \\| m... | Which benchmark to run. | - | - |
+| `cli:--dataset` | `null` | beam \\| convomem \\| halumem \\| locomo \\| locomo_plus ... | Which benchmark to run. | - | - |
 | `cli:--dev-items` | `null` | int | whole items reserved for development: 2 for LoCoMo, 40 for LongMemEval | - | - |
 | `cli:--filler` | `0` | int | ConvoMem filler conversations | - | - |
 | `cli:--inspect` | `false` | bool | Trace Inspector (TI-2): the memspine system dumps records.jsonl, links.jsonl and sleep.jsonl after ingest and after sleep to <MEMSPINE_FORENSICS_DIR or trace dir>/inspect/ (same as MEMSPINE_INSPECT=1; | - | - |

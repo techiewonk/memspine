@@ -1,0 +1,35 @@
+{
+  "dataset_id": "halumem_medium",
+  "revision_id": "sha256:486fbc130a5c8781",
+  "content_sha256": "486fbc130a5c8781a2af27ffa508a1d7855245137aa449c193ac4d29c45634e7",
+  "dev_items": [
+    "6106afc1-6ad6-c821-3f0f-b491e3e0b833",
+    "9ca7c5ff-487c-ba5d-04f6-05f27d35ba2a",
+    "d850d98b-ba45-3fd5-e3fa-2104b6724e10",
+    "dd27d8ab-7d2d-acbe-de11-9bc249ea3829"
+  ],
+  "heldout_items": [
+    "1b846c59-456e-9550-dffd-4d23f1eca81f",
+    "2e36c193-a605-8cc7-70ff-80b2336d4980",
+    "2f1f897e-d67f-dbc5-6a7b-b7634a9e294f",
+    "2f4b4206-20bc-19a5-a5ed-4d110f91f4db",
+    "348492a7-cfe4-ee1d-73c3-c276d6ba8277",
+    "42f702e3-750c-1acc-9101-051f1f75991e",
+    "4fd09df4-d0df-ff7e-bb39-5f4faedfac2c",
+    "52e6d9cd-f63e-4065-cbaf-a20347590e07",
+    "5c005ed8-0d18-99f8-a20e-6a776a7ea30a",
+    "6b005479-e3b6-02fc-e52d-3a41eb0cf288",
+    "8ece194a-885c-8e0c-359e-93a97220252c",
+    "91b283d7-7236-3b83-abeb-f0a159564f45",
+    "bde53a03-5db5-ec95-ed7a-37b16b358336",
+    "d96baf54-00e3-afee-239c-1f3ef9054095",
+    "ed9b924b-6bc0-67f9-67a1-a36401dd1782",
+    "ffccb278-6ad3-7c1b-e682-44543d5a12cb"
+  ],
+  "seed": 20261227,
+  "created_at": "2026-12-27T09:25:58+00:00",
+  "category_balance": {},
+  "note": "Picked by a hash of the ids alone, before any question was read. Development may read dev_items only; the rest is read once, at the release (REL-07, REL-08).",
+  "unit": "user",
+  "split_sha256": "f53a18fe31f6e39a448c0009cfbb63ea8f12234b778fa1d73d345cf1fda2a0bc"
+}

@@ -45,7 +45,7 @@ from __future__ import annotations
 
 import ast
 import json
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -151,6 +151,7 @@ class BEAMDataset:
         revision_id: str,
         abilities: tuple[str, ...] | None = None,
         max_conversations: int | None = None,
+        only: Collection[str] | None = None,
         licence: str = "CC BY-SA 4.0 (Mohammadta/BEAM)",
     ) -> None:
         self.path = Path(path)
@@ -164,7 +165,14 @@ class BEAMDataset:
         self.split = self.path.name.split("-")[0]
         import pyarrow.parquet as pq  # eval-only dependency
 
-        self._rows: list[dict[str, Any]] = pq.read_table(self.path).to_pylist()
+        #: the conversations to read; the questions of any other are never loaded
+        self.only = None if only is None else frozenset(only)
+        rows = None if only is None else [("conversation_id", "in", sorted(self.only or ()))]
+        self._rows: list[dict[str, Any]] = pq.read_table(self.path, filters=rows).to_pylist()
+        if self.only is not None:
+            missing = self.only - {str(row["conversation_id"]) for row in self._rows}
+            if missing:
+                raise ValueError(f"conversations not in {self.path.name}: {sorted(missing)}")
         self._items = list(self._build())
 
     def info(self) -> DatasetInfo:
@@ -173,6 +181,8 @@ class BEAMDataset:
             subset += f",abilities={'/'.join(self.abilities)}"
         if self.max_conversations is not None:
             subset += f",max_conversations={self.max_conversations}"
+        if self.only is not None:
+            subset += f",conversations={'/'.join(sorted(self.only))}"
         return DatasetInfo(
             dataset_id=f"beam_{self.split.lower()}",
             revision_id=self.revision_id,

@@ -135,6 +135,24 @@ def parse_query_ids(value: str | None) -> tuple[str, ...] | None:
     return tuple(ln.strip() for ln in text.splitlines() if ln.strip())
 
 
+#: benchmarks of which only the frozen development part may be read (REL-08)
+DEV_ONLY = {"beam": "beam_100k_split.json", "halumem": "halumem_medium_split.json"}
+
+
+def development_part(dataset: str, path: str, revision: str) -> DatasetAdapter:
+    """The frozen development part of ``dataset``; the other questions are never loaded."""
+    from .datasets.beam import BEAMDataset
+    from .datasets.halumem import HaluMemDataset
+    from .split import Split, file_sha256
+
+    split = Split.load(Path(__file__).resolve().parents[1] / "analysis" / DEV_ONLY[dataset])
+    split.verify_ids()
+    adapter = BEAMDataset if dataset == "beam" else HaluMemDataset
+    if file_sha256(path) != split.content_sha256:
+        raise SystemExit(f"{path} is not the file the {dataset} development part was made from")
+    return adapter(path, revision_id=revision, only=split.dev_items)
+
+
 def _dataset(args: argparse.Namespace) -> DatasetAdapter:
     if args.dataset == "synthetic":
         from .datasets import SyntheticDataset
@@ -142,6 +160,8 @@ def _dataset(args: argparse.Namespace) -> DatasetAdapter:
         return SyntheticDataset(n_items=args.items or 3, turns_per_item=24)
     if not args.path:
         raise SystemExit(f"--path is required for --dataset {args.dataset}")
+    if args.dataset in DEV_ONLY:
+        return development_part(args.dataset, args.path, args.revision)
     if args.dataset == "locomo":
         from .datasets import LoCoMoDataset
 
@@ -569,7 +589,9 @@ def build_parser() -> argparse.ArgumentParser:
     c01.add_argument(
         "--dataset",
         choices=(
+            "beam",
             "convomem",
+            "halumem",
             "locomo",
             "locomo_plus",
             "longmemeval",
