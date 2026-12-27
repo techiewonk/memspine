@@ -13,6 +13,7 @@ from memspine.config import constants
 from memspine.core.integrity import IntegrityPolicy
 from memspine.core.vetting import VetFlag
 from memspine.derive.wisdom.feedback import LatencyStats
+from memspine.ingest import write as ingest_write
 from memspine.read.pipeline import scope_guard
 from memspine.store.events import MemoryEvent
 from memspine.store.records import MemoryRecord, SourceInfo
@@ -484,9 +485,11 @@ class TrustPart(EngineState):
         knows it. A reviewer whose principal (or actor) is the held record's
         ``source.principal`` is refused with ``ConflictError``: an author cannot
         release its own held write."""
-        return await trust_quarantine.approve_quarantined(
+        released = await trust_quarantine.approve_quarantined(
             self, record_id, namespace, actor, reason, principal
         )
+        await ingest_write.finish_held_edit(self, released.namespace, released, actor)
+        return released
 
     @_graph_mutation_pinned
     async def reject_quarantined(

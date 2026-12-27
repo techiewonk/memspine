@@ -324,6 +324,13 @@ class IntakeLedger(Protocol):
         identity of ``namespace`` (ADR-106: a name leaves the metadata of other people's messages)."""
         ...
 
+    async def move_message(
+        self, namespace: str, message_id: str, record_id: str, data: dict[str, Any]
+    ) -> bool:
+        """Point a live message identity at the record of its edited text (ADR-107), with the
+        new public envelope. False when the id is unknown or erased."""
+        ...
+
     async def tombstone_unmapped_messages(
         self, namespace: str, claims: Sequence[tuple[str, str]]
     ) -> int:

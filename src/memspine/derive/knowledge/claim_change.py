@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal
 
+from memspine.core.change_words import one_more, states_change
 from memspine.schemas.durable.semantic import SemanticEnvelope
 from memspine.schemas.durable.temporal import TemporalRef
 from memspine.trust.claim_disputes import CHANGEABLE
@@ -53,18 +54,10 @@ NOT_A_PLACE = frozenset(
 #: ``both``: both hold. ``unclear``: the words do not say.
 Outcome = Literal["replaces", "history", "both", "unclear"]
 
-_MOVED = re.compile(
-    r"\bI(?:['\u2019]ve| have)? (?:just |recently |finally )?(?:moved|relocated) to\b",
-    re.IGNORECASE,
-)
 _NAME = r"(?-i:[A-Z][\w'-]*(?: [A-Z][\w'-]*){0,2})"
 _LEFT_FOR = re.compile(
     rf"\bI(?:['\u2019]ve| have)? (?:just |recently )?(?:left|quit) (?P<old>{_NAME})"
     rf" (?:for|to join) (?P<new>{_NAME})\b",
-    re.IGNORECASE,
-)
-_BOTH = re.compile(
-    r"\b(?:also|too|as well|besides|second (?:home|house|flat|apartment|job)|part[- ]time)\b",
     re.IGNORECASE,
 )
 
@@ -113,11 +106,6 @@ def stated_of(env: SemanticEnvelope, said: Callable[[str], datetime | None]) -> 
     return Stated(env.object.surface, sentence, at, event.start if event is not None else None)
 
 
-def states_change(sentence: str) -> bool:
-    """The sentence says the speaker moved, without saying it is one home more."""
-    return _MOVED.search(sentence) is not None and _BOTH.search(sentence) is None
-
-
 def leaves(sentence: str, value: str) -> bool:
     """The sentence says the speaker left ``value``."""
     name = re.escape(value)
@@ -151,7 +139,7 @@ def judge(new: Stated, known: Stated) -> Outcome:
             return "replaces"
         # an old move: older than a home with a stated start, else the two do not fit
         return "history" if known.dated else "unclear"
-    return "both" if _BOTH.search(new.sentence) else "unclear"
+    return "both" if one_more(new.sentence) else "unclear"
 
 
 def only(outcomes: Sequence[Outcome]) -> Outcome:

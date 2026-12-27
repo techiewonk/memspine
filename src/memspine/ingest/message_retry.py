@@ -81,7 +81,7 @@ def prepare_retries(
                 )
             if not same:
                 raise ValueError(
-                    f"message_id {item['message_id']!r} has changed {key}; explicit revision required"
+                    f"message_id {item['message_id']!r} has changed {key}; use edit_message to change it"
                 )
         # Only canonical envelope fields are expanded; stored provenance stays internal.
         inputs.append({k: v for k, v in {**expected, **item}.items() if k in MESSAGE_FIELDS})

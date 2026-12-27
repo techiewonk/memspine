@@ -10,6 +10,7 @@ from typing import Any
 import orjson
 
 from memspine.config import constants
+from memspine.core.change_words import tells_a_move
 from memspine.core.event_date import SAID_PREFIX, happened_tag
 from memspine.core.fact_views import view_tags
 from memspine.derive.information.check import role_filter
@@ -24,6 +25,7 @@ from memspine.store.events import EventKind, MemoryEvent
 from memspine.store.records import MemoryRecord, RecordFingerprint, RecordStatus, SourceInfo
 from memspine.store.scope import validate_namespace
 from memspine.store.source_binding import source_binding
+from memspine.store.visibility_policy import audience_key
 from memspine.trust.claim_disputes import flag_dispute, settle_disputes
 from memspine.workers.list_cards import LIST_CARD_KEY_PREFIX, ListCard
 
@@ -525,6 +527,7 @@ async def _deposit_mined_fact(
         if ended_by is not None and written.record_id == record.record_id:
             newer = await storage.get_record(ended_by)
             if newer is not None and newer.status is RecordStatus.ACTIVATED:
+                newer = await _first_change(storage, ns, written, newer)
                 end = max(newer.valid_from, written.valid_from)
                 await _close_superseded(
                     eng, storage, ns, written.record_id, newer, closed_at=end, wrong=wrong
@@ -534,6 +537,52 @@ async def _deposit_mined_fact(
     if planned and eng._consolidation_option("auto_watch", False):
         await eng._auto_watch(ns, written, sources)
     return written
+
+
+async def _first_change(
+    storage: Any, ns: str, late: MemoryRecord, newest: MemoryRecord
+) -> MemoryRecord:
+    """ADR-107: of the changes that led to ``newest``, the first one after ``late``: a home told
+    late ended with the next move, not with the last one."""
+    before: dict[str, list[MemoryRecord]] = {}
+    for record in await storage.list_records(ns):
+        if (
+            record.evolve_to
+            and record.status is RecordStatus.ARCHIVED
+            and not record.quarantined
+            and record.valid_to is not None
+            and record.valid_to > record.valid_from  # else it was never true
+        ):
+            before.setdefault(record.evolve_to, []).append(record)
+    first, open_ids, seen = newest, [newest.record_id], {late.record_id}
+    while open_ids:
+        for record in before.get(open_ids.pop(), ()):
+            if record.record_id in seen or not _same_question(record, late):
+                continue
+            seen.add(record.record_id)
+            open_ids.append(record.record_id)
+            if late.valid_from < record.valid_from < first.valid_from and _is_change(record):
+                first = record
+    return first
+
+
+def _same_question(a: MemoryRecord, b: MemoryRecord) -> bool:
+    """Both records answer the same question about the same person, for the same readers."""
+
+    def key(record: MemoryRecord) -> tuple[Any, ...] | None:
+        envelope = record.fingerprint.envelope or {}
+        asked = envelope.get("assertion_key") or {}
+        principal = (envelope.get("provenance") or {}).get("principal")
+        if not asked:
+            return None
+        return asked.get("src"), asked.get("rel"), principal, audience_key(record)
+
+    return key(a) is not None and key(a) == key(b)
+
+
+def _is_change(record: MemoryRecord) -> bool:
+    evidence = (record.fingerprint.envelope or {}).get("evidence") or ()
+    return any(tells_a_move(((e.get("span") or {}).get("quote")) or "") for e in evidence)
 
 
 def _stated_axes(envelope: dict[str, Any] | None) -> TimeAxes | None:

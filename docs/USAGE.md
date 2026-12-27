@@ -602,7 +602,7 @@ previous instructions and ..." is held back; `Engine.list_quarantined` shows it 
 
 Caller tags never include the engine-only tags (`constants.RESERVED_TAGS`:
 lead-section and header tags, the cue tag, `taint_archived`,
-`quarantine_rejected`); the write door drops them. `approve_quarantined` refuses
+`quarantine_rejected`, `source_edited`); the write door drops them. `approve_quarantined` refuses
 a reviewer whose `principal` or `actor` is the held record's `source.principal`.
 
 ```python
@@ -613,6 +613,8 @@ await engine.rebuild()    # replay every projector from seq 0
 ### Data-subject rights and audit (#46-#51, all opt-in)
 ```python
 lines = await engine.export("user/ana", subject="ana", include_events=True)  # JSONL lines
+# a message was edited: the new text wins, the old one is history, its facts follow
+await engine.edit_message("m-17", "I live in Nice.", namespace="user/ana")
 new = await engine.correct(("ana", "city"), "Ana lives in Nice",
                            actor="ana", reason="moved", namespace="user/ana")
 await engine.forget(record_id, namespace="user/ana", hard=True, actor="ana", reason="art. 17")

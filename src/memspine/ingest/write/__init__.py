@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from memspine.ingest.write.correction import _apply_correction, correct
+from memspine.ingest.write.editing import edit_message, finish_held_edit, message_record
 from memspine.ingest.write.screening import (
     _govern_write,
     _grade_sensitivity,
@@ -71,6 +72,9 @@ __all__ = [
     "_write_turns",
     "apply_messages",
     "correct",
+    "edit_message",
+    "finish_held_edit",
+    "message_record",
     "review_inferred",
     "write",
     "write_episode",

@@ -1179,6 +1179,25 @@ class MongoIntakeLedger:
             count += await self._write(body)
         return count
 
+    async def move_message(
+        self, namespace: str, message_id: str, record_id: str, data: dict[str, Any]
+    ) -> bool:
+        async def body(session: AsyncClientSession) -> bool:
+            await self._store._graph_source_guard(session)
+            await self._store._records_guard(session)
+            done = await self._c("intake_message_identity").update_one(
+                {
+                    "_id.namespace": namespace,
+                    "_id.message_id": message_id,
+                    "record_id": {"$ne": None},
+                },
+                {"$set": {"record_id": record_id, "data": json.dumps(data, sort_keys=True)}},
+                session=session,
+            )
+            return bool(done.matched_count)
+
+        return await self._write(body)
+
     async def tombstone_unmapped_messages(
         self, namespace: str, claims: Sequence[tuple[str, str]]
     ) -> int:

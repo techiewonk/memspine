@@ -14,6 +14,48 @@ Order of work (the owner asked to go one by one; each step is tested before the 
 | 5 | 20-03 | Local model for unclear cases, behind the rule check | `services/decider/`, `services/llm/`, `prompts/defaults/`, `workers/windows/resolve.py` |
 | 6 | 20-01, 20-02 | One claim with many labels: review the stored form, then build | `store/`, `schemas/durable/`, ADR-100 |
 
+## Step 4 in detail: edited messages (20-05, RM-175)
+
+Tried on 2026-12-27, before any change:
+
+| Case | Today |
+|---|---|
+| The same message id with new text | Refused: "changed content; explicit revision required" |
+| `correct(message, new text)` | The raw text changes, but the facts of the old text stay current and the new text is not read |
+| "I live in Porto.", "I moved from Porto to Lisbon.", the second message is hidden | Lisbon goes, Porto stays closed: no home is left |
+
+Build in this order, a test for each line:
+
+1. Built: a soft forget settles facts as erasing does: what the message closed comes back, unless
+   something else still keeps it closed.
+   Files: `trust/pipeline/erasure.py`, `trust/pipeline/erasure_state/correction.py`.
+   The review found that a confirmed "forget this" request left the earlier fact closed; it now comes
+   back. A no restores everything, also when the change was forgotten while the request waited.
+   Until the answer, no home is shown. When another message still names the new value without
+   saying it was a move, both stay and are flagged; when it says so, the earlier one stays closed.
+   Tests: `tests/scenarios/test_scenario_hidden_changes.py`.
+2. Built, with 3 to 6: `Engine.edit_message(message_id, new_text, edited_at)`, only for its author or the application.
+   The new text is a new record that keeps the sender, conversation, day and audience of the
+   message, and the message id moves to it (a new operation of the intake ledger, SQL and MongoDB),
+   so replies still find it and sending the latest text again is a repeat. The old text stays in
+   history. A fact only the old text stated is closed as wrong, what the old text closed comes
+   back, and the new text is read. A fact another message also states stays.
+   Files: `ingest/write/editing.py`, `ingest/write/correction.py`, `api/engine/writing.py`,
+   `api/engine/trust.py`, `api/handle.py`, `api/rest/app.py`, the intake ledgers, `trust/pipeline/`.
+3. `correct()` on a message does the same, so there is one way to change one.
+4. The same id with new text stays refused, so a reused id by mistake cannot rewrite a memory. The
+   refusal names `edit_message`.
+5. Erasing an edited message erases every version of it.
+6. Late messages: a late fact after two changes ends at the first of them, not the last
+   (`derive/pipeline/integrate.py`).
+7. Next: the *middle* message arrives last. Tried 2026-12-27 by sending three messages in all six
+   orders, for six sets. What holds today is the same in every order for moves, endings and likes,
+   but Porto (January), Braga (March), then "I moved to Lisbon" (February) leaves Porto ending in
+   March, and a late "I no longer live in Porto" does not bring its end forward either. The end
+   moves to the earlier change; the six-order check becomes a test.
+   Not in this item: "I left X for Y" before X is known changes nothing, so a job that was left can
+   stay open (local model, step 5); a correction that arrives before the mistake is flagged.
+
 ## Before a model becomes a default
 
 - `gemma4:12b` was best of the models compared on 2026-12-26 (48 own messages, 56 facts), but the
@@ -31,7 +73,6 @@ Order of work (the owner asked to go one by one; each step is tested before the 
   and the private copy stayed closed. Cause unknown; watch for it.
 - "It's Lisbon, not Porto" long into a conversation about the home corrects nothing. The local model
   (step 5) may read it.
-- A hidden (not erased) message can leave the fact it closed closed; settled with edited messages.
 - Deleting a joint correction that names an erased person reopens the outdated original
   (review of 19-05, low to medium).
 - Endings not read yet: one inside a longer message about other things, "I quit Northwind" (may be a product), "I retired", lowercase place names,

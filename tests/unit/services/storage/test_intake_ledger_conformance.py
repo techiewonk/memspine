@@ -431,6 +431,20 @@ async def test_unmapped_message_tombstone_requires_exact_namespace_message_and_w
     assert (await ledger.lookup_messages(NS, [mapped_mid]))[mapped_mid]["erased"] is True
 
 
+async def test_an_edited_message_moves_to_its_new_record(ledger: IntakeLedger) -> None:
+    change = _accept("edited", ["old text"])
+    await _commit(ledger, change, conversation="edited-conversation")
+    mid = f"m-1-{change.new_write_ids[0][:6]}"
+    assert not await ledger.move_message(NS, mid, "new", {})  # not applied yet
+    await _apply(ledger, change)
+    assert not await ledger.move_message("other", mid, "new", {})
+    assert await ledger.move_message(NS, mid, "new", {"message_id": mid, "updated_at": "now"})
+    row = (await ledger.lookup_messages(NS, [mid]))[mid]
+    assert (row["record_id"], row["updated_at"]) == ("new", "now")
+    assert await ledger.tombstone_records(["new"]) == 1
+    assert not await ledger.move_message(NS, mid, "newer", {})
+
+
 async def test_pending_intents_are_oldest_first(ledger: IntakeLedger) -> None:
     late, early = _accept("late", ["b"]), _accept("early", ["a"])
     await _commit(ledger, late, at=NOW + timedelta(seconds=5))

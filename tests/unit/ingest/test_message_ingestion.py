@@ -134,7 +134,7 @@ async def test_duplicate_source_id_and_session_conflicts_are_rejected(engine: En
     )
     assert again[0].record_id == root.record_id
     assert len(await engine._require_started().read_events()) == before
-    with pytest.raises(ValueError, match="revision"):
+    with pytest.raises(ValueError, match="use edit_message"):
         await engine.ingest_messages(
             [
                 {"message_id": "root", "role": "user", "content": "changed"},

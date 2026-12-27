@@ -57,6 +57,12 @@ class WriteRequest(_Request):
     purposes: list[str] = Field(default_factory=list)
 
 
+class EditMessageRequest(_Request):
+    message_id: str
+    new_text: str
+    edited_at: datetime | None = None
+
+
 class CorrectRequest(_Request):
     """#47: a user-direct correction of one record, by id or by fact key."""
 

@@ -21,6 +21,7 @@ from memspine.trust.pipeline.erasure_state.cap import (
 from memspine.trust.pipeline.erasure_state.correction import (
     _restore_erased_correction,
     _resume_restored_correction_edges,
+    close_unsupported,
 )
 from memspine.trust.pipeline.erasure_state.markers import (
     DROPPED,
@@ -209,6 +210,7 @@ async def _forget_under_lock(
         if record is not None
         else await _erased_correction_witness(storage, ns, record_id)
     )
+    await close_unsupported(eng, storage, ns, record_id)
     if witness is not None:
         await _restore_erased_correction(eng, storage, ns, witness)
     await _resume_restored_correction_edges(eng, storage, ns, record_id)

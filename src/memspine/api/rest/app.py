@@ -53,6 +53,7 @@ from memspine.api.rest.models import (
     AssembleRequest,
     AssembleResponse,
     CorrectRequest,
+    EditMessageRequest,
     FeedbackRequest,
     GrantRequest,
     GrantView,
@@ -500,6 +501,17 @@ def build_app(
     async def cancel_forget(request_id: str, ns: Namespace, request: Request) -> dict[str, object]:
         restored = await scope(request, ns).cancel_forget(request_id, actor=_actor(request, "user"))
         return {"request_id": request_id, "restored": restored}
+
+    @app.post("/messages/edit")
+    async def edit_message(
+        body: EditMessageRequest, ns: Namespace, request: Request
+    ) -> MemoryRecord:
+        return await scope(request, ns).edit_message(  # type: ignore[no-any-return]
+            body.message_id,
+            body.new_text,
+            edited_at=body.edited_at,
+            actor=_actor(request, "user"),
+        )
 
     @app.post("/correct")
     async def correct(body: CorrectRequest, ns: Namespace, request: Request) -> MemoryRecord:

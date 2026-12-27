@@ -11,8 +11,9 @@ from memspine.config import constants
 from memspine.core.correction import Correction
 from memspine.exceptions import ConflictError
 from memspine.ingest.write.corrected_claim import corrected_claim
+from memspine.ingest.write.editing import _merge_correction_tags, edit_message
 from memspine.ingest.write.screening import _screen_text
-from memspine.ingest.write.writing import _caller_tags, _preflight_subject_pin
+from memspine.ingest.write.writing import _preflight_subject_pin
 from memspine.memories.associative.entities import ENTITY_REF_TAG
 from memspine.models.encoders.query.shape import content_words
 from memspine.observability.logging import EVENT_WRITE, get_logger
@@ -25,14 +26,21 @@ from memspine.trust.visibility import ACTING_AS, own_facts, record_authors
 _log = get_logger(__name__)
 
 
-def _merge_correction_tags(old: Sequence[str], extra: Sequence[str] | None, ns: str) -> list[str]:
-    """Tags of a corrected record: the old ones minus ``disputed``, plus the caller's
-    (reserved tags dropped); a new ``src:*`` tag replaces the old ``src:*`` ones."""
-    added = _caller_tags(extra, ns)
-    keep = [t for t in old if t != "disputed"]
-    if any(t.startswith("src:") for t in added):
-        keep = [t for t in keep if not t.startswith("src:")]
-    return [*keep, *(t for t in added if t not in keep)]
+async def _message_id(storage: Any, ns: str, record_id: str) -> str | None:
+    """The id of the message this live record is, when it is one: its text is then edited, so
+    its facts follow (ADR-107)."""
+    record = await storage.get_record(record_id)
+    if (
+        record is None
+        or record.namespace != ns
+        or record.memory_type != "episodic"
+        or record.source.parents
+        or record.status is not RecordStatus.ACTIVATED
+        or not isinstance(record.source.message, dict)
+    ):
+        return None
+    message_id = record.source.message.get("message_id")
+    return message_id if isinstance(message_id, str) and message_id else None
 
 
 async def correct(
@@ -60,10 +68,16 @@ async def correct(
     ``tags`` (I65) are added to the new record; a ``src:*`` tag among them replaces
     the old record's ``src:*`` tags (``memory_confirm`` flips ``src:assistant-proposed``
     to ``src:user-confirmed``). Engine-reserved tags are dropped.
+
+    A message is edited (:func:`edit_message`): it keeps its own source, so ``source`` is not used.
     """
     storage = eng._require_started()
     ns = validate_namespace(namespace)
     reason = _screen_text(reason, eng._config().firewall)[0]
+    if isinstance(target, str) and (message_id := await _message_id(storage, ns, target)):
+        return await edit_message(
+            eng, message_id, new_value, namespace=ns, actor=actor, reason=reason, tags=tags
+        )
     async with eng._write_locks.setdefault(ns, asyncio.Lock()):
         if isinstance(target, tuple):
             entity, attribute = target

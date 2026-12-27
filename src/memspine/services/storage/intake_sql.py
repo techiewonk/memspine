@@ -1298,6 +1298,21 @@ class SqlIntakeLedger:
                 count += 1
         return count
 
+    async def move_message(
+        self, namespace: str, message_id: str, record_id: str, data: dict[str, Any]
+    ) -> bool:
+        async with self._engine.begin() as conn:
+            result = await conn.execute(
+                update(message_identity)
+                .where(
+                    message_identity.c.namespace == namespace,
+                    message_identity.c.message_id == message_id,
+                    message_identity.c.record_id.is_not(None),
+                )
+                .values(record_id=record_id, data=json.dumps(data, sort_keys=True))
+            )
+            return bool(result.rowcount)
+
     async def tombstone_unmapped_messages(
         self, namespace: str, claims: Sequence[tuple[str, str]]
     ) -> int:

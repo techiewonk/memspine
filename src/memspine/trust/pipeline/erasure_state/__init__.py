@@ -29,7 +29,10 @@ from memspine.trust.pipeline.erasure_state.cap import (
 )
 from memspine.trust.pipeline.erasure_state.correction import (
     prepare_window_correction_compensation,
+    reopen_after_cancel,
+    restore_after_hiding,
     resume_window_correction_compensation,
+    settle_edit,
 )
 from memspine.trust.pipeline.erasure_state.forgetting import (
     _finish_forget,
@@ -84,9 +87,12 @@ __all__ = [
     "queue",
     "reapply_manifests",
     "release",
+    "reopen_after_cancel",
+    "restore_after_hiding",
     "resume_conditional_caps",
     "resume_purges",
     "resume_window_correction_compensation",
+    "settle_edit",
     "state",
     "status",
     "visible_id",

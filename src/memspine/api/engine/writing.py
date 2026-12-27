@@ -479,6 +479,23 @@ class WritingPart(EngineState):
         )
 
     @_graph_mutation_pinned
+    async def edit_message(
+        self,
+        message_id: str,
+        new_text: str,
+        *,
+        namespace: str = "default",
+        edited_at: datetime | None = None,
+        actor: str = "user",
+    ) -> MemoryRecord:
+        """ADR-107: a stored message got a new text. The new text wins and is read again; a fact
+        only the old text stated was wrong, and what the old text closed comes back. The old
+        text stays in history until the message is forgotten. Returns the new record."""
+        return await ingest_write.edit_message(
+            self, message_id, new_text, namespace=namespace, edited_at=edited_at, actor=actor
+        )
+
+    @_graph_mutation_pinned
     async def correct(
         self,
         target: str | tuple[str, str],

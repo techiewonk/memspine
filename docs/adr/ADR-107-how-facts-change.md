@@ -78,9 +78,30 @@ time in which it held is empty, so no date and no "used to" reads it as true (RM
 The sentence check is the one used for endings: the whole sentence, the speaker's own message, no
 quote, joke, question or text to translate. A corrected home also takes back the move to it, and a
 fact that arrives after its own correction is stored as if it had come first. Erasing the correction brings
-the earlier fact back, or gives it its true end when a later move is what ended it.
+the earlier fact back, or gives it its true end when a later move is what ended it. Hiding a message
+(a soft forget) and confirming a request to forget it do the same as erasing it. When another message
+still names the new value, both facts stay and are flagged, unless that message says it was a change.
 
 Limit: the corrected value holds from the day of the correction, not from the day of the mistake.
+
+## Edited messages in detail
+
+`edit_message(message_id, new_text)` gives a stored message a new text (RM-175).
+
+- The new text is a new record with the sender, conversation, day and audience of the message. The
+  message id moves to it, so replies find it and the same text again changes nothing.
+- A fact only the old text stated was wrong; one that another message still states stays. A replaced
+  text supports nothing, so a fact ends when every message that stated it was edited or removed. What the
+  old text closed comes back. The new text is screened and read like any message.
+- Only the author may edit; the application always can. `correct()` on a message does the same.
+- A message sent again under a known id with another text stays refused, so an id reused by mistake
+  rewrites nothing. The refusal names `edit_message`.
+- A new text the firewall holds back leaves the message as it was. When it is approved, the later of
+  the two texts wins.
+- Forgetting the message takes every text of it. An edit into a request to forget is refused.
+
+A fact told late ends with the first change after it, not the last one. When the message that ended
+a fact is erased, the fact ends with the next change that still stands.
 
 ## Consequences
 

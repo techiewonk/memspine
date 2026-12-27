@@ -29,6 +29,7 @@ from memspine.store.events import EventKind, MemoryEvent
 from memspine.store.records import MemoryRecord, RecordStatus
 from memspine.store.scope import validate_namespace
 from memspine.trust.pipeline.erasure import compact_sql
+from memspine.trust.pipeline.erasure_state import reopen_after_cancel
 
 __all__ = ["cancel_forget", "confirm_forget", "forget_requests", "settle"]
 
@@ -499,6 +500,8 @@ async def cancel_forget(
                 },
             )
         )
+        back = [await storage.get_record(rid) for rid in restored]
+        await reopen_after_cancel(eng, storage, ns, [r for r in back if r is not None])
         _refresh(eng, ns)
     await _derive_again(eng, ns, restored)
     await eng._audit_action("cancel_forget", ns, [request_id, *restored], actor=actor, reason=None)

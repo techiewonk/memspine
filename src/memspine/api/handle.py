@@ -18,6 +18,7 @@ from memspine.config import constants
 from memspine.core.escaping import escape_markers
 from memspine.core.read_filters import RecordScope, record_scope
 from memspine.exceptions import ConflictError, MemspineError
+from memspine.ingest.write import message_record
 from memspine.observability import bindings as _bindings
 from memspine.read.pipeline.scope_guard import (
     audience_inherited,
@@ -390,6 +391,21 @@ class Memory:
         await self._may_change(target, own=True)
         with self._acting():
             return await self._engine.correct(target, new_value, namespace=self.namespace, **kwargs)
+
+    async def edit_message(self, message_id: str, new_text: str, **kwargs: Any) -> Any:
+        """Give a message of this scope a new text (``Engine.edit_message``)."""
+        self._check(kwargs)
+        if self.viewer is not None:
+            record = await message_record(self._engine, self.namespace, message_id)
+            if record is None or not visible_to(record, self.viewer):
+                raise ConflictError(
+                    f"no such message {message_id!r} in namespace {self.namespace!r}"
+                )
+            await self._may_change(record.record_id, own=True)
+        with self._acting():
+            return await self._engine.edit_message(
+                message_id, new_text, namespace=self.namespace, **kwargs
+            )
 
     async def share(self, record_id: str, *, shared: bool = True, **kwargs: Any) -> Any:
         """Show one memory to everybody in this scope, or take that back (``Engine.share``)."""

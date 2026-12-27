@@ -316,7 +316,7 @@ CLAIM_PARENT_DEPTH = 2
 # quarantine rejection. The write door strips them from caller-supplied tags.
 RESERVED_TAGS = frozenset(
     {LEAD_TAG, CARDS_TAG, PROFILE_TAG, COUNT_TAG, CUE_TAG, "taint_archived", "quarantine_rejected"}
-) | {LIST_CARD_TAG}  # #30: a list card is engine-derived, never caller-tagged
+) | {LIST_CARD_TAG, "source_edited"}  # #30: a list card is engine-derived, never caller-tagged
 # B9 facts-only (``integrity.claims_only_below``): the prefix of a mined fact shown
 # in place of the low-trust raw record it was mined from.
 CLAIM_MARKER = "[CLAIM from a low-trust source, unverified]"
@@ -609,6 +609,8 @@ FORGET_WAS_TAG_PREFIX = "forget_was:"
 FORGET_OWN_MESSAGE_TAG = "forget_own_message"
 #: ADR-106: on a request the user took back.
 FORGET_CANCELLED_TAG = "forget_cancelled"
+#: ADR-107: on the old text of an edited message, and on a fact that only the old text stated.
+EDITED_TAG = "source_edited"
 
 #: W12 (``memories.associative.policies.rule_edges``, ADR-061): a causal clause links
 #: to the earlier turn, among this many, sharing the most content words with it, when

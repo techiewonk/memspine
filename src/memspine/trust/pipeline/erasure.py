@@ -14,6 +14,7 @@ from memspine.models.encoders.query.temporal_query import forget_mentions
 from memspine.observability import tap
 from memspine.observability.logging import EVENT_FORGET, get_logger
 from memspine.scope import system_scope
+from memspine.services.storage.intake_port import intake_ledger_of
 from memspine.services.storage.records_port import RecordsStore
 from memspine.store.events import EventKind, MemoryEvent
 from memspine.store.records import MemoryRecord, RecordStatus
@@ -60,6 +61,31 @@ async def forget(
     ``actor`` and ``reason`` (#49) are recorded in a ``memory.audit`` event
     under ``audit.actions``.
     """
+    for text in await _other_texts(eng, record_id, validate_namespace(namespace)):
+        await _forget_one(eng, text, namespace, hard, cascade, actor=actor, reason=reason)
+    return await _forget_one(
+        eng,
+        record_id,
+        namespace,
+        hard,
+        cascade,
+        actor=actor,
+        reason=reason,
+        semantic_cap_attempt=semantic_cap_attempt,
+    )
+
+
+async def _forget_one(
+    eng: Any,
+    record_id: str,
+    namespace: str,
+    hard: bool,
+    cascade: bool | None,
+    *,
+    actor: str,
+    reason: str | None,
+    semantic_cap_attempt: SemanticCapAttempt | None = None,
+) -> SemanticCapAcceptance | None:
     if hard:  # Hard erasure always plans over lineage, hides and purges.
         return await erasure.forget(
             eng,
@@ -83,23 +109,73 @@ async def forget(
             ids.extend(await eng._descendants(storage, ns, [record_id]))
         elif cascade is None:  # FU-HARDERASE: a soft forget still hides the turn's window facts
             ids.extend(await _sole_source_window_facts(storage, ns, record_id))
+        hidden = await storage.get_record(record_id)
         await eng._forget_many(storage, ns, ids, hard)
+        if hidden is not None:
+            from memspine.trust.pipeline.erasure_state import restore_after_hiding
+
+            await restore_after_hiding(eng, storage, ns, hidden)
     await eng._audit_action("forget", ns, ids, actor=actor, reason=reason, hard=hard)
     return None
+
+
+async def _other_texts(eng: Any, record_id: str, ns: str) -> list[str]:
+    """ADR-107: the other texts of the message ``record_id``, the oldest first. The text its
+    message id names takes all of them, held-back ones included; an older one only those before
+    it."""
+    storage = eng._require_started()
+    record = await storage.get_record(record_id)
+    message = record.source.message if record is not None else None
+    message_id = message.get("message_id") if isinstance(message, dict) else None
+    if (
+        record is None
+        or record.namespace != ns
+        or record.source.parents
+        or not message_id
+        or not record.source.message_id
+    ):
+        return []
+    texts = [
+        r
+        for r in await storage.list_session_records(ns, record.source.message_id)
+        if r.record_id != record_id
+        and r.status is not RecordStatus.DELETED
+        and not r.source.parents
+        and (r.source.message or {}).get("message_id") == message_id
+    ]
+    if not texts:
+        return []
+    ledger = intake_ledger_of(storage)
+    named = await ledger.lookup_messages(ns, [message_id]) if ledger is not None else {}
+    if named.get(message_id, {}).get("record_id") != record_id:
+        before = {r.evolve_to: r for r in texts if constants.EDITED_TAG in r.tags}
+        texts, at = [], record_id
+        while (earlier := before.pop(at, None)) is not None:
+            texts.append(earlier)
+            at = earlier.record_id
+    return [r.record_id for r in sorted(texts, key=lambda r: r.recorded_at)]
 
 
 async def _sole_source_window_facts(storage: RecordsStore, ns: str, record_id: str) -> list[str]:
     """FU-HARDERASE: live window facts (mined verbatim from turns; tag ``window_fact``) whose only
     parent is ``record_id``. A soft forget has no cascade by default (generic derived records,
     summaries and cues stay), but a window fact repeats the forgotten turn's content, so it must
-    stop being served with it. A fact that also cites another turn is kept."""
-    return [
-        c.record_id
-        for c in await storage.list_children(ns, [record_id])
-        if c.status is not RecordStatus.DELETED
-        and "window_fact" in c.tags
-        and set(map(str, c.source.parents)) <= {record_id}
-    ]
+    stop being served with it. A fact that also cites another turn that is still there is kept."""
+    out: list[str] = []
+    for child in await storage.list_children(ns, [record_id]):
+        if child.status is RecordStatus.DELETED or "window_fact" not in child.tags:
+            continue
+        others = [
+            await storage.get_record(parent)
+            for parent in map(str, child.source.parents)
+            if parent != record_id
+        ]
+        if all(
+            o is None or o.status is RecordStatus.DELETED or constants.EDITED_TAG in o.tags
+            for o in others
+        ):
+            out.append(child.record_id)
+    return out
 
 
 async def erase_subject(
@@ -260,7 +336,6 @@ async def _take_out(
 ) -> None:
     """Replace the person's name in what stays (lock held): the log, the message identities, then
     each record."""
-    from memspine.services.storage.intake_port import intake_ledger_of
 
     for record_id in texts:
         if eng._windows is not None:  # an open window still holds the old text
@@ -404,7 +479,6 @@ async def _forget_many(
         # intake apply maps its record ID; matching its immutable write ID
         # closes that gap. Both calls are idempotent on a crash/retry after the
         # barrier, and neither runs before scope/legal-hold validation.
-        from memspine.services.storage.intake_port import intake_ledger_of
 
         ledger = intake_ledger_of(storage)
         if ledger is not None:

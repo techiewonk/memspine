@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
 
+from memspine.config import constants
+from memspine.core.change_words import tells_a_move
 from memspine.services.graph.base import edge_weight
 from memspine.services.graph.qualifiers import QUALIFIERS_PROP, ClaimState, edge_qualifiers
 from memspine.store.events import EventKind, MemoryEvent
 from memspine.store.records import MemoryRecord, RecordStatus
 from memspine.store.source_binding import source_binding
+from memspine.store.visibility_policy import audience_key
 from memspine.trust.pipeline.erasure_state.markers import _marker, state, visible_id
 from memspine.trust.pipeline.erasure_state.witness import (
     _correction_witness,
@@ -144,33 +149,103 @@ async def resume_window_correction_compensation(
         await _restore_window_compensation(eng, storage, ns, successor_id, prior_id, source_id)
 
 
-async def _restore_erased_correction(
-    eng: Any,
-    storage: Any,
-    ns: str,
-    correction: MemoryRecord | _CorrectionWitness,
-    *,
-    compensation: tuple[str, str] | None = None,
-) -> bool:
-    """Restore each claim whose sole closure is an erased rules correction.
-
-    One message may have closed several claims (two facts, or one fact in two audiences); each
-    is proven and restored on its own. The existing canonical WRITE event records both the exact target and successor. Requiring
-    that proof and the pre-closure snapshot avoids guessing from graph lineage or a dangling
-    ``evolve_to`` alone. Ambiguous, chained, changed or unsupported claims stay closed.
-    """
-    witness = (
-        _correction_witness(correction) if isinstance(correction, MemoryRecord) else correction
+async def restore_after_hiding(eng: Any, storage: Any, ns: str, source: MemoryRecord) -> None:
+    """A soft forget of ``source`` (lock held, already applied) opens what its claims closed, as
+    an erasure does: "I moved to Lisbon" hidden leaves the home that was known before."""
+    witness = _correction_witness(source)
+    if witness is None:
+        return
+    await _restore_erased_correction(
+        eng, storage, ns, replace(witness, status=RecordStatus.ACTIVATED)
     )
-    if (
-        witness is None
-        or witness.namespace != ns
-        or (
-            witness.status is not RecordStatus.ACTIVATED
-            and (compensation is None or witness.status is not RecordStatus.DELETED)
+    from memspine.trust.claim_disputes import settle_disputes  # lazy: no import cycle
+
+    await settle_disputes(eng, storage, ns)
+
+
+async def settle_edit(eng: Any, storage: Any, ns: str, old: MemoryRecord) -> None:
+    """The message ``old`` got a new text (lock held, already applied; ADR-107). A fact only the
+    old text stated was wrong, and what those facts closed comes back. Safe to repeat."""
+    await close_unsupported(eng, storage, ns, old.record_id)
+    await eng._scrub_profile_cards(ns, [old.record_id], False, storage=storage)
+    await restore_after_hiding(eng, storage, ns, old)
+    if eng._semantic is not None:
+        eng._semantic.invalidate_index(ns)
+
+
+async def _only_replaced_texts_left(
+    eng: Any, storage: Any, fact: MemoryRecord, gone_id: str
+) -> bool:
+    """No message states ``fact`` any more, and at least one of them was edited, not removed."""
+    edited = False
+    for parent in map(str, fact.source.parents):
+        record = await storage.get_record(parent)
+        if record is not None and constants.EDITED_TAG in record.tags:
+            edited = True
+        elif parent != gone_id and record is not None and await _stands(eng, storage, parent):
+            return False
+    return edited
+
+
+async def close_unsupported(eng: Any, storage: Any, ns: str, gone_id: str) -> None:
+    """``gone_id`` states nothing any more (edited or erased; lock held). A fact whose other
+    messages were all edited too was wrong: a replaced text supports nothing (ADR-107)."""
+    for fact in await storage.list_children(ns, [gone_id]):
+        if (
+            "window_fact" not in fact.tags
+            or constants.EDITED_TAG in fact.tags
+            or fact.status not in (RecordStatus.ACTIVATED, RecordStatus.ARCHIVED)
+            or not await _only_replaced_texts_left(eng, storage, fact, gone_id)
+        ):
+            continue
+        envelope = fact.fingerprint.envelope
+        wrong = fact.model_copy(
+            update={
+                "valid_to": fact.valid_from,
+                "superseded_at": fact.superseded_at or eng._clock(),
+                "status": RecordStatus.ARCHIVED,
+                "tags": [*(t for t in fact.tags if t != "disputed"), constants.EDITED_TAG],
+                "fingerprint": fact.fingerprint.model_copy(
+                    update={"envelope": {**envelope, "status": "superseded"} if envelope else None}
+                ),
+            }
         )
-    ):
+        await eng._append_and_project(
+            MemoryEvent(
+                kind=EventKind.WRITE,
+                namespace=ns,
+                actor="system",
+                payload={"record": wrong.model_dump(mode="json"), "reason": "source_edited"},
+            )
+        )
+        if eng._config().graph.edge_compiler:
+            await eng._retract_compiled_edges(ns, [fact.record_id])
+
+
+async def _stands(eng: Any, storage: Any, record_id: str) -> bool:
+    """The record is neither erased nor hidden, and no edit of its message replaced it."""
+    if not visible_id(eng, record_id):
         return False
+    record = await storage.get_record(record_id)
+    return record is None or not (
+        record.status is RecordStatus.DELETED
+        or constants.EDITED_TAG in record.tags
+        or constants.FORGET_CANCELLED_TAG in record.tags  # a request that was taken back
+    )
+
+
+def _held_by_request(record: MemoryRecord | None) -> str | None:
+    if record is None or record.status is not RecordStatus.QUARANTINED:
+        return None
+    prefix = constants.FORGET_HOLD_TAG_PREFIX
+    return next((t[len(prefix) :] for t in record.tags if t.startswith(prefix)), None)
+
+
+async def _closures(
+    storage: Any, ns: str
+) -> tuple[list[MemoryEvent], list[tuple[MemoryEvent, str, str]]]:
+    """The log of ``ns``, and each closing of a claim that was not taken back since: the event,
+    the closed claim and the claim that closed it."""
     events: list[MemoryEvent] = []
     after = 0
     while True:
@@ -203,8 +278,50 @@ async def _restore_erased_correction(
         restore = event.payload.get("correction_erasure_restore")
         if isinstance(restore, dict) and event.seq is not None:
             undone[str(restore.get("prior_id"))] = event.seq
-    closures = [c for c in closures if (c[0].seq or 0) > undone.get(c[1], -1)]
+    return events, [c for c in closures if (c[0].seq or 0) > undone.get(c[1], -1)]
 
+
+async def reopen_after_cancel(
+    eng: Any, storage: Any, ns: str, restored: Sequence[MemoryRecord]
+) -> None:
+    """A forget request was taken back (lock held). What had closed a claim it hid may have been
+    forgotten in the meantime; the claim is then open again."""
+    for source in restored:
+        witness = _correction_witness(source) if not source.source.parents else None
+        if witness is not None:
+            events, closures = await _closures(storage, ns)
+            await _retry_waiting(eng, storage, ns, witness, events, closures)
+
+
+async def _restore_erased_correction(
+    eng: Any,
+    storage: Any,
+    ns: str,
+    correction: MemoryRecord | _CorrectionWitness,
+    *,
+    compensation: tuple[str, str] | None = None,
+) -> bool:
+    """Restore each claim whose sole closure is an erased rules correction.
+
+    One message may have closed several claims (two facts, or one fact in two audiences); each
+    is proven and restored on its own. The existing canonical WRITE event records both the exact target and successor. Requiring
+    that proof and the pre-closure snapshot avoids guessing from graph lineage or a dangling
+    ``evolve_to`` alone. Ambiguous, chained, changed or unsupported claims stay closed.
+    """
+    witness = (
+        _correction_witness(correction) if isinstance(correction, MemoryRecord) else correction
+    )
+    if (
+        witness is None
+        or witness.namespace != ns
+        or (
+            # held: by a forget request that is now confirmed, or by an operator
+            witness.status not in (RecordStatus.ACTIVATED, RecordStatus.QUARANTINED)
+            and (compensation is None or witness.status is not RecordStatus.DELETED)
+        )
+    ):
+        return False
+    events, closures = await _closures(storage, ns)
     matches: list[tuple[MemoryEvent, str, str]] = []
     for entry in closures:
         successor_record = await storage.get_record(entry[2])
@@ -223,16 +340,29 @@ async def _restore_erased_correction(
             restored |= await _restore_closed(
                 eng, storage, ns, witness, events, closures, match, compensation is not None
             )
-    # A claim that stayed closed because of a later one is tried again when that one is gone.
+    return await _retry_waiting(eng, storage, ns, witness, events, closures, matches) or restored
+
+
+async def _retry_waiting(
+    eng: Any,
+    storage: Any,
+    ns: str,
+    witness: _CorrectionWitness,
+    events: list[MemoryEvent],
+    closures: list[tuple[MemoryEvent, str, str]],
+    done: Sequence[tuple[MemoryEvent, str, str]] = (),
+) -> bool:
+    """A claim that stayed closed because of a later one is tried again when that one is gone."""
+    restored = False
     for event in events:
         waits = event.payload
         if event.kind is not EventKind.MARKER or waits.get("marker") != _WAITING:
             continue
         pair = (waits.get("prior_id"), waits.get("successor_id"))
-        if visible_id(eng, str(waits.get("blocker_id"))):
+        if await _stands(eng, storage, str(waits.get("blocker_id"))):
             continue
         for closed in closures:
-            if closed[1:] == pair and closed not in matches:
+            if closed[1:] == pair and closed not in done:
                 restored |= await _restore_closed(
                     eng, storage, ns, witness, events, closures, closed, True
                 )
@@ -293,11 +423,17 @@ def _value(record: MemoryRecord) -> str | None:
     return str(found).casefold() if found else None
 
 
+def _end_of(snapshot: dict[str, Any]) -> datetime | None:
+    at = snapshot.get("valid_to")
+    return datetime.fromisoformat(at) if isinstance(at, str) else at
+
+
 async def _true_until(
     storage: Any, close_event: MemoryEvent, blocker_id: str
 ) -> dict[str, Any] | None:
-    """A claim closed as never true, by a correction that is erased, was true after all until
-    the claim that still keeps it closed (RM-168). The record with that end, if it needs one."""
+    """A claim whose end came from an erased message (a move, or a correction that made it never
+    true) was true until the claim that still keeps it closed (RM-168, RM-175). The record with
+    that end, if it needs one."""
     closed = close_event.payload["record"]
     current = await storage.get_record(closed["record_id"])
     blocker = await storage.get_record(blocker_id)
@@ -305,8 +441,9 @@ async def _true_until(
         current is None
         or blocker is None
         or current.status is not RecordStatus.ARCHIVED
-        or current.valid_to != current.valid_from
-        or _said(blocker) <= current.valid_from
+        or current.valid_to is None
+        or current.valid_to not in (current.valid_from, _end_of(closed))
+        or _said(blocker) <= current.valid_to
     ):
         return None
     ended = current.model_copy(update={"valid_to": _said(blocker)})
@@ -329,15 +466,12 @@ async def _kept_closed_by(
     # "A to B", then "B to C": without the first move, C still came after A. Never revive A
     # while the claim that replaced its own successor stands either.
     for later, target_id, next_id in closures:
-        if (
-            (later.seq or 0) <= (close_event.seq or 0)
-            or target_id == prior_id
-            or next_id == lost_id
-            or not (
-                target_id == snapshot.get("evolve_to")
-                or _same_kind_from(later, close_event, witness.record_id)
-            )
-        ):
+        # A was told late when its successor was closed before it was.
+        follows = target_id == snapshot.get("evolve_to") or (
+            (later.seq or 0) > (close_event.seq or 0)
+            and _same_kind_from(later, close_event, witness.record_id)
+        )
+        if target_id == prior_id or next_id == lost_id or not follows:
             continue
         behind = [  # B itself may wait for a D, when "B to C" was erased before
             str(e.payload.get("blocker_id"))
@@ -347,7 +481,7 @@ async def _kept_closed_by(
             and e.payload.get("prior_id") == target_id
         ]
         for record_id in (next_id, *behind):
-            if visible_id(eng, record_id):
+            if await _stands(eng, storage, record_id):
                 record = await storage.get_record(record_id)
                 if record is not None and not _negated(record):  # "not in B" names no home
                     return record_id
@@ -367,7 +501,38 @@ async def _kept_closed_by(
             and visible_id(eng, record.record_id)
         ):
             return str(record.record_id)
+        # "I moved to B", in a message other than the one that closed A
+        if (
+            record.status is RecordStatus.ACTIVATED
+            and record.entity == prior.entity
+            and record.record_id not in (prior_id, lost_id)
+            and not _negated(record)
+            and kinds <= set(record.tags)
+            and _value(record) != _value(prior)
+            and audience_key(record) == audience_key(prior)
+            and visible_id(eng, record.record_id)
+            and await _still_told_as_a_move(eng, storage, record, prior, witness.record_id)
+        ):
+            return str(record.record_id)
     return None
+
+
+async def _still_told_as_a_move(
+    eng: Any, storage: Any, record: MemoryRecord, prior: MemoryRecord, lost_id: str
+) -> bool:
+    """A message that is still there, said after ``prior``, states ``record`` as a move."""
+    for item in (record.fingerprint.envelope or {}).get("evidence") or ():
+        source_id = str((item.get("turn") or {}).get("source_id"))
+        if source_id == lost_id or not tells_a_move((item.get("span") or {}).get("quote") or ""):
+            continue
+        source = await storage.get_record(source_id)
+        if (
+            source is not None
+            and await _stands(eng, storage, source_id)
+            and (source.source_at or source.valid_from) >= _said(prior)
+        ):
+            return True
+    return False
 
 
 async def _restore_closed(
@@ -387,15 +552,14 @@ async def _restore_closed(
     if close_seq is None:
         return False
     lost_id = successor_id if compensating else witness.record_id
-    correction_lost = lost_id in (state(eng).erased | state(eng).hidden)
-    if not correction_lost:
+    if await _stands(eng, storage, lost_id):
         return False
     successor = await storage.get_record(successor_id)
     if (
         (successor is None and not compensating)
         or (successor is not None and successor.namespace != ns)
         or (successor is not None and not successor.source.parents and not compensating)
-        or visible_id(eng, successor_id)
+        or await _stands(eng, storage, successor_id)
     ):
         # The corrected claim still has independent surviving support; keep it as the
         # current value rather than exposing its superseded predecessor as a second winner.
@@ -439,6 +603,17 @@ async def _restore_closed(
         return False
 
     current = await storage.get_record(prior_id)
+    held_by = _held_by_request(current)
+    if held_by is not None:  # nobody can say yet whether it stays: tried again on a "no"
+        held: dict[str, object] = {
+            "marker": _WAITING,
+            "prior_id": prior_id,
+            "successor_id": successor_id,
+            "blocker_id": held_by,
+        }
+        if not any(held.items() <= e.payload.items() for e in events):
+            await _marker(eng, ns, held)
+        return False
     if (
         current is None
         or current.namespace != ns
@@ -516,6 +691,7 @@ async def _restore_closed(
         source_owner = source_binding(source).sender_id
         if (
             source.status.value not in ("deleted", "quarantined")
+            and constants.EDITED_TAG not in source.tags
             and visible_id(eng, source_id)
             and source_owner
             and source_owner.strip() == correction_owner
@@ -607,6 +783,9 @@ async def _restore_closed(
         )
     )
     await _reactivate_compiled_edges(eng, storage, ns, restored, allowed_evidence=live_support)
+    from memspine.trust.claim_disputes import flag_dispute  # lazy: no import cycle
+
+    await flag_dispute(eng, storage, ns, restored)  # another message may still name a second value
     if eng._semantic is not None:
         eng._semantic.invalidate_index(ns)
     return True

@@ -434,3 +434,54 @@ async def test_nothing_left_against_a_fact_brings_it_back(
         assert (await _state(eng, predicate))[f"Ravi {predicate} {back}"] == "active"
     finally:
         await eng.stop()
+
+
+@pytest.mark.parametrize(
+    "change",
+    ["I moved to Lisbon.", "I no longer live in Porto.", "Actually, I live in Lisbon, not Porto."],
+)
+async def test_hiding_a_change_brings_the_home_back(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, change: str
+) -> None:
+    eng = await boot(monkeypatch, tmp_path / "hide.db")
+    try:
+        _, moved = await _say(eng, "I live in Porto.", change)
+        await eng.forget(moved.record_id, namespace="a")  # type: ignore[attr-defined]
+        assert await _state(eng, "resides_in") == {"Ravi resides_in Porto": "active"}
+        await eng.rebuild()
+        assert await _state(eng, "resides_in") == {"Ravi resides_in Porto": "active"}
+        await eng.forget(moved.record_id, namespace="a", hard=True)  # type: ignore[attr-defined]
+        assert await _state(eng, "resides_in") == {"Ravi resides_in Porto": "active"}
+    finally:
+        await eng.stop()
+
+
+@pytest.mark.parametrize("hard", [False, True])
+async def test_hiding_two_changes_in_any_order_leaves_the_right_home(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, hard: bool
+) -> None:
+    eng = await boot(monkeypatch, tmp_path / "hide2.db")
+    try:
+        _, first, second = await _say(
+            eng, "I live in Porto.", "I moved to Lisbon.", "I moved to Braga."
+        )
+        await eng.forget(first.record_id, namespace="a")  # type: ignore[attr-defined]
+        active = [k for k, v in (await _state(eng, "resides_in")).items() if v == "active"]
+        assert active == ["Ravi resides_in Braga"]
+        await eng.forget(second.record_id, namespace="a", hard=hard)  # type: ignore[attr-defined]
+        active = [k for k, v in (await _state(eng, "resides_in")).items() if v == "active"]
+        assert active == ["Ravi resides_in Porto"]
+    finally:
+        await eng.stop()
+
+
+async def test_a_hidden_change_that_somebody_repeated_still_holds(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    eng = await boot(monkeypatch, tmp_path / "hide3.db")
+    try:
+        _, moved, _ = await _say(eng, "I live in Porto.", "I moved to Lisbon.", "I live in Lisbon.")
+        await eng.forget(moved.record_id, namespace="a")  # type: ignore[attr-defined]
+        assert (await _state(eng, "resides_in"))["Ravi resides_in Lisbon"] == "active"
+    finally:
+        await eng.stop()

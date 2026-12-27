@@ -191,6 +191,7 @@ class ResolvePart(WindowState):
             if r.memory_type == "episodic"
             and r.record_id != record.record_id
             and not r.source.parents
+            and constants.EDITED_TAG not in r.tags
             and at(r) < at(record)
         ]
         for r in sorted(before, key=at, reverse=True):

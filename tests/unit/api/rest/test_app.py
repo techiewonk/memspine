@@ -531,3 +531,33 @@ async def test_forget_requests_are_listed_confirmed_and_cancelled() -> None:
                 assert left == (texts[:1] if answer == "cancel" else [])
     finally:
         await eng.stop()
+
+
+async def test_a_message_is_edited_by_its_id() -> None:
+    eng = Engine(
+        template="core",
+        dotenv_path=None,
+        storage={"records": {"provider": "sqlite", "settings": {"path": ":memory:"}}},
+        model={"embedding": {"provider": "hash", "settings": {}}},
+        memories={"episodic": {"enabled": True}},
+    )
+    await eng.start()
+    transport = httpx.ASGITransport(app=create_app(eng), raise_app_exceptions=False)
+    try:
+        async with httpx.AsyncClient(transport=transport, base_url="http://memspine") as http:
+            await eng.ingest_messages(
+                [{"message_id": "m1", "role": "user", "content": "I live in Porto."}],
+                namespace="u",
+            )
+            body = {"message_id": "m1", "new_text": "I live in Lisbon."}
+            assert (
+                await http.post("/messages/edit", json=body, headers=ns("x"))
+            ).status_code == 409
+            edited = await http.post("/messages/edit", json=body, headers=ns("u"))
+            assert (edited.status_code, edited.json()["content"]) == (200, "I live in Lisbon.")
+            live = await eng.list_records("u")
+            assert [r.content for r in live if r.status.value == "activated"] == [
+                "I live in Lisbon."
+            ]
+    finally:
+        await eng.stop()
