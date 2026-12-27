@@ -49,6 +49,7 @@ async def write_derived(
     actor: str,
     *,
     parents: Sequence[str] | None = None,
+    visibility_parents: Sequence[str] | None = None,
     roles: Mapping[str, str] | None = None,
     spans: Mapping[str, Span] | None = None,
     layer: str | None = None,
@@ -68,7 +69,13 @@ async def write_derived(
     gates refuse is still written, but held in quarantine (inert, never served, never a parent of
     further derivation); the reasons ride the write door as ``GATE_HOLD``.
     """
-    record = await _inherit_visibility(eng, storage, ns, record, parents)
+    # ADR-108: a value-less ending ("I quit my job") said to a wider audience about a fact only
+    # fewer people know is private because of that fact, not caused by it. Its visibility is taken
+    # from ``visibility_parents`` (the wider message plus the narrower fact's source), while its
+    # lineage parent stays the message alone, so removing that message drops the ending.
+    record = await _inherit_visibility(
+        eng, storage, ns, record, visibility_parents if visibility_parents is not None else parents
+    )
     reasons: list[str] = []
     if gates.gates_on(eng):
         pids = list(parents if parents is not None else record.source.parents)

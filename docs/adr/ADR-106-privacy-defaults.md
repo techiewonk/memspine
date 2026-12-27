@@ -111,5 +111,5 @@ Phase 19 named below. No model decides any of this: every step is a rule.
   hidden from the app.
 - Records written before this change have no sender list and stay visible to everyone in the space.
 - A fact corrected by hand keeps its key and date, so a later statement replaces it like any other.
-- Known limit, for Phase 20: a move told in private does not end a home known to a wider group; both
-  stay, because ending it would show the group something it may not know.
+- A move told in private does not end a home known to a wider group; for the person who told it the
+  old home is left out of answers (ADR-108).

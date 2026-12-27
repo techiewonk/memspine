@@ -517,16 +517,9 @@ class PreparePart(WindowState):
                                 ),
                             )
                         )
-                result, cited = await self._resolve_pending(ns, record, result)
-                result = await self._resolve_corrections(ns, record, scope, result, facts, targets)
-                if self._non_generative_extractor is None:
-                    bound, parent = await self._reply_move_origin(ns, record, scope)
-                    if bound is not None and parent is not None:
-                        result = result.model_copy(update={"facts": (*result.facts, bound)})
-                        cited.append(parent)
-                result = await self._resolve_moves(ns, records, result, facts)
-                result = await self._resolve_endings(ns, record, scope, result, facts, targets)
-                result = await self._resolve_changes(ns, record, scope, result, facts, targets)
+                result, cited = await self._resolve_record(
+                    ns, record, records, scope, result, facts, targets
+                )
                 compiled = compile_grounded_facts(result, [*records, *cited], scope)
                 for index, target in compiled.targets.items():
                     targets[compiled.envelopes[index].write_id] = target

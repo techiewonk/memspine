@@ -23,7 +23,7 @@ come first.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, fields
@@ -286,6 +286,8 @@ class RecordScope:
     #: I48 / I52: an extra per-record read predicate (the sensitivity bar and the
     #: inferred-support bar), built by the engine for the question in hand.
     check: Callable[[MemoryRecord], bool] | None = None
+    #: ADR-108: facts that no longer hold for this viewer, and since when (None: they never held)
+    replaced: Mapping[str, datetime | None] | None = None
 
     @classmethod
     def build(
@@ -297,6 +299,7 @@ class RecordScope:
         *,
         viewer: str | None = None,
         check: Callable[[MemoryRecord], bool] | None = None,
+        replaced: Mapping[str, datetime | None] | None = None,
     ) -> RecordScope | None:
         a, b, c, d = (
             frozenset(v) if v is not None else None
@@ -304,7 +307,7 @@ class RecordScope:
         )
         if a is b is c is d is None and viewer is None and check is None:
             return None
-        return cls(a, b, c, d, viewer=viewer, check=check)
+        return cls(a, b, c, d, viewer=viewer, check=check, replaced=replaced)
 
     def matches(self, record: MemoryRecord) -> bool:
         if self.sessions is not None and (record.source.message_id or "") not in self.sessions:
@@ -317,6 +320,10 @@ class RecordScope:
             return False
         if self.viewer is not None and not visible_to(record, self.viewer):
             return False
+        if self.replaced and record.record_id in self.replaced:
+            since, moment = self.replaced[record.record_id], active_as_of()
+            if since is None or moment is None or moment >= _aware(since):
+                return False
         return self.check is None or self.check(record)
 
 

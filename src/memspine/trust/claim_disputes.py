@@ -13,6 +13,7 @@ from typing import Any
 from memspine.semantics import load_builtin_registry
 from memspine.store.events import EventKind, MemoryEvent
 from memspine.store.records import MemoryRecord, RecordStatus
+from memspine.store.visibility_policy import all_see, replaced_by_note, viewers
 
 __all__ = [
     "CHANGEABLE",
@@ -71,13 +72,42 @@ async def _current(eng: Any, storage: Any, ns: str) -> dict[tuple[str, str], lis
     return groups
 
 
+def _rivals(record: MemoryRecord, group: list[MemoryRecord]) -> bool:
+    """Another value on the same key, known to everybody who sees ``record``. A flag because of
+    something told to fewer people would show that they were told it (ADR-108)."""
+    mine = viewers([record])
+    return any(
+        claim_value(other) != claim_value(record)
+        and all_see(viewers([other]), mine)
+        and other.record_id not in replaced_by_note(record.tags)
+        for other in group
+    )
+
+
 async def flag_dispute(eng: Any, storage: Any, ns: str, written: MemoryRecord) -> None:
-    """Tag the current facts on the key of ``written``, when they name different values."""
+    """Tag the facts that ``written`` leaves contested (ADR-108). Only the write at hand makes a
+    dispute: the pairs it introduces, never two values that already stood together. A flag names a
+    value its reader can see, so a fact is flagged only when the rival is visible to everybody who
+    sees it — else a change told to fewer people would show in a wider group's facts."""
     key = claim_key(written)
     group = (await _current(eng, storage, ns)).get(key, []) if key is not None else []
-    if len({claim_value(r) for r in group}) < 2:
-        return
-    for record in group:
+    written = next((r for r in group if r.record_id == written.record_id), written)
+    wval = claim_value(written)
+    wseen = viewers([written])
+    rivals = [
+        other
+        for other in group
+        if other.record_id != written.record_id
+        and claim_value(other) != wval
+        and other.record_id not in replaced_by_note(written.tags)
+        and written.record_id not in replaced_by_note(other.tags)
+    ]
+    # ``written`` is flagged when a rival is visible to all of its readers; each rival when
+    # ``written`` is visible to all of that rival's readers.
+    contested = [other for other in rivals if all_see(wseen, viewers([other]))]
+    if any(all_see(viewers([other]), wseen) for other in rivals):
+        contested.append(written)
+    for record in contested:
         if DISPUTED in record.tags:
             continue
         await eng._append_and_project(
@@ -98,10 +128,8 @@ async def flag_dispute(eng: Any, storage: Any, ns: str, written: MemoryRecord) -
 async def settle_disputes(eng: Any, storage: Any, ns: str) -> None:
     """Clear the tag where one value is left, after a move or an erasure. Safe to repeat."""
     for group in (await _current(eng, storage, ns)).values():
-        if len({claim_value(r) for r in group}) != 1:
-            continue
         for record in group:
-            if DISPUTED not in record.tags:
+            if DISPUTED not in record.tags or _rivals(record, group):
                 continue
             settled = record.model_copy(update={"tags": [t for t in record.tags if t != DISPUTED]})
             await eng._append_and_project(

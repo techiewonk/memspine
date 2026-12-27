@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from contextvars import ContextVar
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -13,6 +14,7 @@ from memspine.schemas.durable.common import OwnerScope
 from memspine.schemas.durable.semantic import SemanticEnvelope
 from memspine.schemas.durable.temporal import TemporalRef
 from memspine.store.records import MemoryRecord, RecordStatus
+from memspine.store.visibility_policy import replaced_by_note
 from memspine.workers.windows.sources import _evidence_sources
 from memspine.workers.windows.state import WindowState
 
@@ -24,9 +26,43 @@ _JUST_SAID = timedelta(minutes=10)
 #: "Actually, I live in Lisbon, not Porto" this long after Porto is a change, not a mistake
 _STILL_A_SLIP = timedelta(days=1)
 
+#: the claims that the present look at a message may use; None: all of them
+_ALLOWED: ContextVar[frozenset[str] | None] = ContextVar("memspine_claims_allowed", default=None)
+
 
 class ResolvePart(WindowState):
     """Resolve: moves, reply links and pending references between a window's facts."""
+
+    async def _claims(self, ns: str) -> list[MemoryRecord]:
+        """The live claims the present look at a message may use (ADR-108)."""
+        assert self._list_claims is not None
+        claims = await self._list_claims(ns)
+        allowed = _ALLOWED.get()
+        return claims if allowed is None else [c for c in claims if c.record_id in allowed]
+
+    async def _resolve_known(
+        self,
+        ns: str,
+        record: MemoryRecord,
+        records: Sequence[MemoryRecord],
+        scope: OwnerScope,
+        result: Any,
+        window: Sequence[SemanticEnvelope],
+        targets: Mapping[str, Any],
+    ) -> tuple[Any, list[MemoryRecord]]:
+        """Every way in which the facts of ``record`` may change a known one, in order. Returns
+        them with their targets, and the sources they cite besides ``record``."""
+        result, cited = await self._resolve_pending(ns, record, result)
+        result = await self._resolve_corrections(ns, record, scope, result, window, targets)
+        if self._non_generative_extractor is None:
+            bound, parent = await self._reply_move_origin(ns, record, scope)
+            if bound is not None and parent is not None:
+                result = result.model_copy(update={"facts": (*result.facts, bound)})
+                cited.append(parent)
+        result = await self._resolve_moves(ns, records, result, window)
+        result = await self._resolve_endings(ns, record, scope, result, window, targets)
+        result = await self._resolve_changes(ns, record, scope, result, window, targets)
+        return result, cited
 
     async def _reply_move_origin(
         self, ns: str, reply: MemoryRecord, scope: OwnerScope
@@ -90,7 +126,7 @@ class ResolvePart(WindowState):
             return result
         from memspine.derive.information.extract.discourse_rules import resolve_move
 
-        claims = await self._list_claims(ns) if self._list_claims is not None else []
+        claims = await self._claims(ns) if self._list_claims is not None else []
         # a fact corrected by hand cites itself, not a message
         sources = {claim.record_id: claim for claim in claims if not claim.source.parents}
         sources |= {record.record_id: record for record in records}
@@ -127,7 +163,7 @@ class ResolvePart(WindowState):
         closed |= {key for t in targets.values() for key in t.also}
         closed |= {write_id for write_id, t in targets.items() if t.action == "history"}
         known: list[tuple[dict[str, str], SemanticEnvelope]] = []
-        for claim in await self._list_claims(ns):
+        for claim in await self._claims(ns):
             try:
                 env = SemanticEnvelope.model_validate(claim.fingerprint.envelope)
             except ValueError:
@@ -208,7 +244,7 @@ class ResolvePart(WindowState):
         """The claims that one of the messages ``told`` named ``place`` as where a move went."""
         assert self._list_claims is not None
         known = [(env.write_id, env) for env in window]
-        for claim in await self._list_claims(ns):
+        for claim in await self._claims(ns):
             try:
                 env = SemanticEnvelope.model_validate(claim.fingerprint.envelope)
             except ValueError:
@@ -463,6 +499,7 @@ class ResolvePart(WindowState):
         owner = assertion_owner(record)
         closed = {t.record_id or t.window_write_id for t in targets.values() if t.action == "end"}
         closed |= {key for t in targets.values() for key in t.also}
+        closed |= {key for t in targets.values() for key in (*t.ended_fewer, *t.corrected_fewer)}
         closed |= {write_id for write_id, t in targets.items() if t.action == "history"}
         for t in (f.target for f in facts if f.polarity == "negative" and f.target is not None):
             if t.action == "end":  # by this very message: "I no longer live in X. I live in Y."
@@ -481,18 +518,24 @@ class ResolvePart(WindowState):
             )
 
         known: list[tuple[dict[str, str], SemanticEnvelope]] = []
-        for claim in await self._list_claims(ns):
+        noted: dict[str, list[str]] = {}  # ADR-108: what each known fact replaced for its readers
+        for claim in await self._claims(ns):
             try:
                 env = SemanticEnvelope.model_validate(claim.fingerprint.envelope)
             except ValueError:
                 continue
             if claim.record_id not in closed and current(env):
                 known.append(({"record_id": claim.record_id}, env))
+                noted[claim.record_id] = replaced_by_note(claim.tags)
         known += [
             ({"window_write_id": env.write_id}, env)
             for env in window
             if env.write_id not in closed and current(env)
         ]
+        for write_id, t in targets.items():  # noted in this window, not stored yet
+            noted.setdefault(write_id, []).extend((*t.replaced, *t.never_held))
+            for key in (*t.replaced_by, *t.never_held_by):
+                noted.setdefault(key, []).append(write_id)
         if owner is not None and leaving:
             extra = left_for_fact(record, scope, owner, [env for _, env in known])
             if extra is not None and not any(
@@ -511,6 +554,8 @@ class ResolvePart(WindowState):
             return (source.source_at or source.valid_from) if source is not None else None
 
         now = said(record.record_id)
+        keys = {next(iter(ref.values())) for ref, _ in known}
+        old_news = {fact_id for key, ids in noted.items() if key in keys for fact_id in ids}
         for index, fact in enumerate(list(facts)):
             if (
                 fact.predicate not in change.CHANGEABLE
@@ -527,7 +572,9 @@ class ResolvePart(WindowState):
             quote = fact.evidence.span.quote or record.content
             new = change.Stated(fact.object, quote, now, fact.event_start)
             rivals: dict[str, tuple[dict[str, str], change.Stated]] = {}
+            copies: dict[str, list[str]] = {}  # of one value, one for each audience
             again = False
+            same: set[str] = set()
             for ref, env in known:
                 assert env.registry is not None and env.subject is not None
                 if (
@@ -539,9 +586,15 @@ class ResolvePart(WindowState):
                 if stated is None:
                     continue
                 if stated.value.casefold() == fact.object.casefold():
-                    again = True
+                    same.add(next(iter(ref.values())))
+                    # one that was replaced since is told anew
+                    again = again or not same <= old_news
                     continue
-                rivals.setdefault(stated.value.casefold(), (ref, stated))
+                if next(iter(ref.values())) in old_news:
+                    continue  # it ends with the fact that replaced it
+                value = stated.value.casefold()
+                rivals.setdefault(value, (ref, stated))
+                copies.setdefault(value, []).append(next(iter(ref.values())))
             if not rivals:
                 continue
             outcomes = {key: change.judge(new, stated) for key, (_, stated) in rivals.items()}
@@ -552,6 +605,10 @@ class ResolvePart(WindowState):
             if again and outcome == "unclear":
                 continue  # a restatement of a known home says nothing about the other one
             ref, stated = rivals[next(iter(outcomes))]
+            ended = copies[next(iter(outcomes))]
+            others = dict.fromkeys(
+                [*ended[1:], *(i for key in ended for i in noted.get(key, ()) if i in keys - same)]
+            )
             by, confidence = "rules", None
             if outcome == "unclear":
                 by = "default"
@@ -573,7 +630,13 @@ class ResolvePart(WindowState):
                 continue
             action: Any = {"replaces": "end", "history": "history", "unclear": "contest"}[outcome]
             target = ClaimTarget.model_validate(
-                {"action": action, "decided_by": by, "confidence": confidence, **ref}
+                {
+                    "action": action,
+                    "decided_by": by,
+                    "confidence": confidence,
+                    "also": tuple(others) if action == "end" else (),
+                    **ref,
+                }
             )
             if action == "end" and again and fact.predicate == "resides_in":
                 # the known home keeps its own record, so the move itself ends the old one
@@ -595,7 +658,7 @@ class ResolvePart(WindowState):
         from memspine.derive.information.extract.discourse_rules import resolve_pending
         from memspine.derive.information.extract.non_generative_facts import UnresolvedFactCandidate
 
-        claims = await self._list_claims(ns) if self._list_claims is not None else []
+        claims = await self._claims(ns) if self._list_claims is not None else []
         sources: dict[str, MemoryRecord | None] = {
             claim.record_id: claim for claim in claims if not claim.source.parents
         }

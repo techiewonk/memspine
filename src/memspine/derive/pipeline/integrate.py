@@ -25,7 +25,7 @@ from memspine.store.events import EventKind, MemoryEvent
 from memspine.store.records import MemoryRecord, RecordFingerprint, RecordStatus, SourceInfo
 from memspine.store.scope import validate_namespace
 from memspine.store.source_binding import source_binding
-from memspine.store.visibility_policy import audience_key
+from memspine.store.visibility_policy import audience_key, replaced_by_note
 from memspine.trust.claim_disputes import claim_modality, claim_value, flag_dispute, settle_disputes
 from memspine.workers.list_cards import LIST_CARD_KEY_PREFIX, ListCard
 
@@ -375,6 +375,7 @@ async def _deposit_mined_fact(
     location: str | None = None,
     topic: str | None = None,
     extra_tags: Sequence[str] = (),
+    visibility_only: Sequence[str] = (),
     require_live: Sequence[str] = (),
     trust_cap: float | None = None,
     envelope: dict[str, Any] | None = None,
@@ -384,6 +385,10 @@ async def _deposit_mined_fact(
     wrong: bool = False,
     ended_by: str | None = None,
     contests: str | None = None,
+    reader_notes: Sequence[str] = (),
+    noted_on: Sequence[tuple[str, str]] = (),
+    ends_fewer: Sequence[tuple[str, bool]] = (),
+    unsure: Sequence[str] = (),
 ) -> MemoryRecord | None:
     """C6': one mined fact through the write door (firewall, ladder, MTI).
 
@@ -401,6 +406,11 @@ async def _deposit_mined_fact(
     ADR-103: ``ended_by`` is the newer claim that already replaced this one, which is stored as
     history. ``contests`` is a claim nobody could rank against this one: both stay current and
     are tagged ``disputed`` until a later statement decides.
+
+    ADR-108: ``reader_notes`` are tags naming facts of a wider audience that no longer hold for
+    the readers of this one. ``noted_on`` are the narrower facts that get such a tag about this
+    one. ``ends_fewer`` are facts of fewer people this one ended (True: they never held); nothing
+    on this one tells of them. ``unsure`` are facts of other people nobody could rank against it.
 
     FU-GAPS: ``envelope`` (the extraction envelope) is the compiled envelope as JSON; it is kept in
     the record's fingerprint blob (``fingerprint.envelope``), no migration.
@@ -442,7 +452,7 @@ async def _deposit_mined_fact(
         if said:
             tags.append(f"{SAID_PREFIX}{said}")
     tags.extend(t for t in view_tags(persons or [], location, topic) if t not in tags)
-    tags.extend(t for t in extra_tags if t not in tags)
+    tags.extend(t for t in (*extra_tags, *reader_notes) if t not in tags)
     if kind is not None:
         tags.append(f"kind:{kind}")
         protected = eng._config().firewall.protected_keys
@@ -514,6 +524,7 @@ async def _deposit_mined_fact(
             record,
             "semantic",
             "system",
+            visibility_parents=[*parents, *visibility_only] if visibility_only else None,
             trust_cap=cap,
             site=site,
             roles=evidence_roles or None,
@@ -534,11 +545,65 @@ async def _deposit_mined_fact(
                 )
         if not written.quarantined and written.record_id == record.record_id:  # no restatement
             await _end_earlier(eng, storage, ns, written)
-        if contests is not None and not written.quarantined:
-            await flag_dispute(eng, storage, ns, written)
+        if not written.quarantined:
+            await _add_tags(eng, storage, ns, written.record_id, reader_notes)
+            for narrower, prefix in noted_on:
+                note = f"{prefix}{written.record_id}"
+                await _add_tags(eng, storage, ns, narrower, [note])
+            for prior, never in ends_fewer:
+                if prior != written.record_id:
+                    await _close_superseded(
+                        eng, storage, ns, prior, written, closed_at=closed_at, wrong=never
+                    )
+            if ends_fewer:
+                await settle_disputes(eng, storage, ns)
+            for other in unsure:  # said again after it was replaced: now nobody knows
+                await _drop_notes(eng, storage, ns, other, written.record_id)
+            if contests is not None or unsure:
+                await flag_dispute(eng, storage, ns, written)
     if planned and eng._consolidation_option("auto_watch", False):
         await eng._auto_watch(ns, written, sources)
     return written
+
+
+async def _add_tags(eng: Any, storage: Any, ns: str, record_id: str, tags: Sequence[str]) -> None:
+    """Give a stored fact the ``tags`` it does not have yet (lock held)."""
+    record = await storage.get_record(record_id) if tags else None
+    missing = [t for t in tags if record is not None and t not in record.tags]
+    if record is None or record.namespace != ns or not missing:
+        return
+    await eng._append_and_project(
+        MemoryEvent(
+            kind=EventKind.DECAY_TRANSITION,
+            namespace=ns,
+            actor="system",
+            payload={
+                "record_id": record_id,
+                "set": {"tags_add": missing},
+                "transition": "fact->replaced_for_readers",
+                "reason": "replaced_for_readers",
+            },
+        )
+    )
+
+
+async def _drop_notes(eng: Any, storage: Any, ns: str, record_id: str, about: str) -> None:
+    """Take the notes about the fact ``about`` off a stored fact (lock held, ADR-108)."""
+    record = await storage.get_record(record_id)
+    if record is None or record.namespace != ns:
+        return
+    kept = [t for t in record.tags if about not in replaced_by_note([t])]
+    if len(kept) == len(record.tags):
+        return
+    changed = record.model_copy(update={"tags": kept})
+    await eng._append_and_project(
+        MemoryEvent(
+            kind=EventKind.WRITE,
+            namespace=ns,
+            actor="system",
+            payload={"record": changed.model_dump(mode="json")},
+        )
+    )
 
 
 async def _first_change(

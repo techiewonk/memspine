@@ -35,8 +35,8 @@ other points are decided, not built.
   still to come ends nothing.
 - A fact said before its ending but received later is stored as history, and so is an ending
   older than the last time the fact was said. A fact stated again after its ending is current again.
-- A fact kept once per audience ends in every copy, also when the ending was said in private: the
-  others then no longer find it, and are not told why.
+- A fact kept once per audience ends only in the copies whose readers can all see the message
+  (ADR-108, owner 2026-12-27).
 - "I don't like X" without "any more" stays a dislike.
 
 ## What a second value means

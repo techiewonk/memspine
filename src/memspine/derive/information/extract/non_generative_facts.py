@@ -122,12 +122,13 @@ class ClaimTarget(_Candidate):
     with a lifecycle ``outcome`` (an explicit cancellation of a commitment); ``end``: the
     candidate is an event that ended the target, which was true until then (RM-167, a move);
     ``history``: the candidate is older than the target, which stays current; ``contest``: the
-    words do not say which holds, so both stay and are flagged (ADR-103).
+    words do not say which holds, so both stay and are flagged (ADR-103); ``readers``: no stored
+    fact changes, because somebody sees it who does not see this message (ADR-108).
 
     The target is one stored record (``record_id``), or a claim of the same window that is not
     stored yet (``window_write_id``, its envelope's write id, bound when it is deposited)."""
 
-    action: Literal["supersede", "close", "end", "history", "contest"]
+    action: Literal["supersede", "close", "end", "history", "contest", "readers"]
     record_id: str | None = Field(default=None, min_length=1)
     window_write_id: str | None = Field(default=None, min_length=1)
     #: who decided a change (ADR-101): ``rules``, ``default`` (nobody was sure) or a model id
@@ -137,9 +138,30 @@ class ClaimTarget(_Candidate):
     #: the target was never true (a correction), so it keeps no time in which it held (RM-168)
     wrong: bool = False
     confidence: float | None = None
+    #: ADR-108: facts of a wider audience that no longer hold for those who see the candidate
+    #: (``never_held``: that were never true)
+    replaced: tuple[str, ...] = ()
+    never_held: tuple[str, ...] = ()
+    #: newer facts of a narrower audience: for their readers the candidate no longer holds
+    replaced_by: tuple[str, ...] = ()
+    never_held_by: tuple[str, ...] = ()
+    #: facts of a narrower audience that the candidate ended (``corrected_fewer``: that were never
+    #: true). The candidate itself carries no sign of them
+    ended_fewer: tuple[str, ...] = ()
+    corrected_fewer: tuple[str, ...] = ()
+    #: facts of another audience of which nobody was sure whether they or the candidate hold
+    unsure: tuple[str, ...] = ()
+    #: ADR-108: the records a value-less ending ("I quit my job") is private because of — the
+    #: narrower fact it ends, which only fewer people see. They lend the ending their audience
+    #: without becoming its lineage parents, so removing the ending's message drops it.
+    seen_via: tuple[str, ...] = ()
 
     @model_validator(mode="after")
     def _one_target(self) -> ClaimTarget:
+        if self.action == "readers":
+            if self.record_id is not None or self.window_write_id is not None:
+                raise ValueError("a change for some readers only names no target")
+            return self
         if (self.record_id is None) == (self.window_write_id is None):
             raise ValueError("a claim target names exactly one stored or same-window claim")
         return self

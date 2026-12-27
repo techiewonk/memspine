@@ -20,6 +20,7 @@ from memspine.core.read_filters import RecordScope, record_scope
 from memspine.exceptions import ConflictError, MemspineError
 from memspine.ingest.write import message_record
 from memspine.observability import bindings as _bindings
+from memspine.read.pipeline.readers import replaced_for
 from memspine.read.pipeline.scope_guard import (
     audience_inherited,
     declare_multi_party,
@@ -83,7 +84,8 @@ async def brief(
     blocks carry their own markers. With ``viewer``, only what that person may see goes in.
     No model call."""
     ns = validate_namespace(namespace)
-    with record_scope(RecordScope.build(viewer=viewer)):
+    replaced = await replaced_for(eng, ns, viewer)
+    with record_scope(RecordScope.build(viewer=viewer, replaced=replaced)):
         return await _brief(eng, ns, budget_tokens, summaries, recent_turns)
 
 

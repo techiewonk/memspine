@@ -23,6 +23,7 @@ WindowSegmenter`).
 
 from __future__ import annotations
 
+from memspine.workers.windows.audiences import AudiencePart
 from memspine.workers.windows.deposit import DepositPart
 from memspine.workers.windows.drafts import DraftPart
 from memspine.workers.windows.extractor import PromptWindowExtractor
@@ -74,6 +75,7 @@ class WindowPipeline(
     JobsPart,
     ForgetPart,
     PreparePart,
+    AudiencePart,
     ResolvePart,
     DepositPart,
 ):

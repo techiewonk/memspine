@@ -48,6 +48,35 @@ def visibility_of(tags: Iterable[str]) -> str | None:
     return max(found, key=VISIBILITIES.index) if found else None
 
 
+#: ADR-108: on a fact told to fewer people: the id of a fact of a wider group that no longer holds
+#: for those who can see this one (``corrects:``: it never held). The wider fact stays as it is.
+REPLACES_PREFIX = "replaces_for_readers:"
+CORRECTS_PREFIX = "corrects_for_readers:"
+
+
+def replaced_by_note(tags: Iterable[str]) -> list[str]:
+    """The ids of the wider facts that a fact with these ``tags`` replaced for its readers."""
+    prefixes = (REPLACES_PREFIX, CORRECTS_PREFIX)
+    return [tag[len(p) :] for tag in tags for p in prefixes if tag.startswith(p)]
+
+
+def viewers(records: Iterable[MemoryRecord]) -> frozenset[str] | None:
+    """The people who may see every one of ``records``; None: everybody."""
+    found: frozenset[str] | None = None
+    for record in records:
+        policy, *names = audience_key(record)
+        if policy == "owner_shared" or (policy == "default" and not names):
+            continue
+        found = frozenset(names) if found is None else found & frozenset(names)
+    return found
+
+
+def all_see(told: frozenset[str] | None, known: frozenset[str] | None) -> bool:
+    """Everybody among the viewers ``known`` is also among ``told``. Only then may a message told to
+    ``told`` end or change a fact that ``known`` may see (ADR-108)."""
+    return told is None or (known is not None and known <= told)
+
+
 def audience_key(record: MemoryRecord) -> tuple[str, ...]:
     """Exact declared policy and viewers; equal keys are safe to compare.
 

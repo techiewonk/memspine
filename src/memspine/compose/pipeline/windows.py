@@ -35,6 +35,7 @@ from memspine.models.encoders.query.temporal_query import LegHit
 from memspine.observability import tap
 from memspine.read import neighbours as nb
 from memspine.read.pipeline.derived import redate_derived
+from memspine.read.pipeline.readers import replaced_for
 from memspine.read.pipeline.request import tier_pool
 from memspine.read.pipeline.state import (
     _FOCAL_ENTITY,
@@ -104,6 +105,7 @@ async def assemble(
                 tags_any,
                 viewer=viewer,
                 check=await eng._scope_check(query),
+                replaced=await replaced_for(eng, namespace, viewer),
             )
         ),
     ):

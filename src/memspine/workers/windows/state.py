@@ -404,6 +404,28 @@ class WindowState:
             self, ns: str, job: _Job, *, strict: bool = False
         ) -> _Prepared | None: ...
 
+        async def _resolve_record(
+            self,
+            ns: str,
+            record: MemoryRecord,
+            records: Sequence[MemoryRecord],
+            scope: OwnerScope,
+            result: Any,
+            window: Sequence[Any],
+            targets: Mapping[str, Any],
+        ) -> tuple[Any, list[MemoryRecord]]: ...
+
+        async def _resolve_known(
+            self,
+            ns: str,
+            record: MemoryRecord,
+            records: Sequence[MemoryRecord],
+            scope: OwnerScope,
+            result: Any,
+            window: Sequence[Any],
+            targets: Mapping[str, Any],
+        ) -> tuple[Any, list[MemoryRecord]]: ...
+
         async def _reply_move_origin(
             self, ns: str, reply: MemoryRecord, scope: OwnerScope
         ) -> tuple[Any | None, MemoryRecord | None]: ...

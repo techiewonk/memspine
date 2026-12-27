@@ -66,7 +66,8 @@ It holds for moves, endings and corrections, and for erasing and cancelling them
 shares the move in the group, the group's copy ends too. This replaces the line on audiences in
 ADR-107, "Endings in detail".
 
-How it is built:
+Built 2026-12-27 ([ADR-108](../../../docs/adr/ADR-108-a-change-told-in-private.md)); tests in
+`tests/scenarios/test_scenario_private_changes.py`. How it is built:
 
 1. A message may end, correct or date a stored fact only when everybody who sees the fact also sees the
    message. One check (`store/visibility_policy.py`), used where `workers/windows/resolve.py` collects
@@ -76,8 +77,13 @@ How it is built:
    the same with its own record.
 3. The note is part of the private record. Erasing, hiding or editing the private message takes it away,
    and the group's fact was never touched, so nothing has to be brought back.
-4. Said or shared in the group later, the ordinary change applies there.
-5. Tests: move, ending, correction and late change in private; who finds what; share later; erase, forget
+4. Said in the group later, the ordinary change applies there. Shared: everybody who sees the private
+   fact gets it in place of the old one, until that is taken back.
+5. After the first review: what a message means for the group is decided only from facts the whole
+   group can see; the facts of each other audience get a look of their own. Before that, a move told
+   first in private and then to the group left the group with both homes.
+6. Tests: the group's facts equal those of the same conversation without its private messages (random
+   conversations); move, ending, correction and late change in private; who finds what; share later; erase, forget
    request, edit, rebuild; two groups with different people. Older tests of "ends in every copy" change.
 
 ## Check on real benchmarks (REL-08)
@@ -102,6 +108,13 @@ Open: today's code took longer on all four HaluMem users (22% together). Find ou
 
 ## Known limits to settle in this phase
 
+- Second review of the private step (2026-12-27): finding 3, medium, tracked as a follow-up.
+  Removing or editing a message can leave the person who saw a private change with a stale or flagged
+  extra fact — a private move noted only the group home current when it arrived, so removing a newer
+  group message brings back an older one the note never covered. The group's own view is always right,
+  and the state is the same after a rebuild. 8 shapes, 30 remove/hide/edit cases. The HIGH findings from
+  the same review (private facts flagging the group; a quit not reopening a private job) and the
+  ephemeral-log note staleness are fixed and committed.
 - Review of the order step (2026-12-27), older and still open:
   - "I live in Porto.", "I moved from Lisbon to Braga.", then a late "I moved from Porto to
     Lisbon.": Lisbon and Braga are both current and not flagged.

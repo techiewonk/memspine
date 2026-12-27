@@ -25,6 +25,7 @@ from datetime import date, datetime
 from typing import Any
 
 from memspine.observability import tap
+from memspine.read.pipeline.readers import replaced_for, without_notes
 from memspine.scope import (
     CHECKED,
     Scope,
@@ -155,6 +156,10 @@ def only_visible(verb: str, namespace: str, result: Any, viewer: str) -> Any:
     return result
 
 
+#: verbs that list what holds now: a fact replaced for the viewer is left out (ADR-108)
+_CURRENT = frozenset({"retrieve", "session_memories", "shared_search"})
+
+
 def viewer_guarded[**P, R](
     verb: str, *, native: bool = False
 ) -> Callable[[Callable[P, Coroutine[Any, Any, R]]], Callable[P, Coroutine[Any, Any, R]]]:
@@ -189,6 +194,15 @@ def viewer_guarded[**P, R](
                 CHECKED.reset(token)
             if viewer is not None and not native:
                 result = only_visible(verb, namespace, result, viewer)  # type: ignore[arg-type]  # CI-GREEN: pre-existing typing debt
+                if verb in _CURRENT and isinstance(result, list):  # ADR-108
+                    gone = await replaced_for(eng, namespace, str(viewer)) or {}
+                    result = [  # type: ignore[assignment]
+                        r
+                        for r in result
+                        if (r[0] if isinstance(r, tuple) else r).record_id not in gone
+                    ]
+            if viewer is not None:
+                result = without_notes(result)
             # A persisted conflict flag is only a projection of its declared
             # audience. The current viewer and consent purpose can further
             # hide a rival, so every public record result gets an indexed,

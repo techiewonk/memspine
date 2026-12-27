@@ -74,6 +74,7 @@ from memspine.read.pipeline.fusion import (
 )
 from memspine.read.pipeline.legs import registry_base_legs
 from memspine.read.pipeline.lift import lift_stage
+from memspine.read.pipeline.readers import replaced_for
 from memspine.read.pipeline.rerank import (
     _static_prefilter,
     rerank_stage,
@@ -325,6 +326,7 @@ async def search(
                 tags_any,
                 viewer=viewer,
                 check=await eng._scope_check(query),
+                replaced=await replaced_for(eng, namespace, viewer, recorded_before),
             )
         ),
     ):
@@ -1136,6 +1138,7 @@ async def _read_planned(
                 tags_any,
                 viewer=viewer,
                 check=await eng._scope_check(query),
+                replaced=await replaced_for(eng, namespace, viewer, recorded_before),
             )
         ),
     ):

@@ -21,6 +21,7 @@ from memspine.observability.logging import get_logger
 from memspine.schemas.durable import SemanticEnvelope
 from memspine.store.events import fingerprint_payload
 from memspine.store.records import MemoryRecord
+from memspine.store.visibility_policy import CORRECTS_PREFIX, REPLACES_PREFIX
 from memspine.trust.person_erasure import REMOVED_PERSON
 from memspine.workers.windows.sections import EpisodeOutcome, validate_edges, validate_episode
 from memspine.workers.windows.sources import _claim_object_tags, _evidence_sources, _generation
@@ -101,11 +102,26 @@ class DepositPart(WindowState):
             predicate = typing.predicate if typing is not None else envelope.attribute
             target = prepared.rule_targets.get(envelope.write_id)
             change: dict[str, str] = {}
-            if target is not None:
+            notes: list[str] = []
+            noted_on: list[tuple[str, str]] = []
+            if target is not None:  # ADR-108
+                for prefix, keys, by in (
+                    (REPLACES_PREFIX, target.replaced, target.replaced_by),
+                    (CORRECTS_PREFIX, target.never_held, target.never_held_by),
+                ):
+                    notes += [f"{prefix}{deposited.get(key, key)}" for key in keys]
+                    noted_on += [(deposited.get(key, key), prefix) for key in by]
+            if target is not None and target.action != "readers":
                 prior = target.record_id or deposited.get(target.window_write_id)
                 if prior is not None:
                     door = {"end": "ends", "history": "ended_by", "contest": "contests"}
                     change = {door.get(target.action, "supersedes"): prior}
+            fewer: list[tuple[str, bool]] = []
+            unsure: list[str] = []
+            if target is not None:
+                fewer += [(deposited.get(key, key), False) for key in target.ended_fewer]
+                fewer += [(deposited.get(key, key), True) for key in target.corrected_fewer]
+                unsure += [deposited.get(key, key) for key in target.unsure]
             also = [deposited.get(key, key) for key in target.also] if target is not None else []
             stored_envelope = envelope
             if target is not None and target.action in ("end", "history", "contest"):
@@ -169,6 +185,11 @@ class DepositPart(WindowState):
                     f"predicate:{predicate}",
                     *_claim_object_tags(envelope),
                 ],
+                reader_notes=notes,
+                noted_on=noted_on,
+                ends_fewer=fewer,
+                unsure=unsure,
+                visibility_only=target.seen_via if target is not None else (),
                 require_live=source_ids,
                 trust_cap=envelope.assessment.source_trust,
                 envelope=stored_envelope.model_dump(mode="json"),

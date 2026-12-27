@@ -349,6 +349,7 @@ class BackgroundPart(EngineState):
         location: str | None = None,
         topic: str | None = None,
         extra_tags: Sequence[str] = (),
+        visibility_only: Sequence[str] = (),
         require_live: Sequence[str] = (),
         trust_cap: float | None = None,
         envelope: dict[str, Any] | None = None,
@@ -358,6 +359,10 @@ class BackgroundPart(EngineState):
         wrong: bool = False,
         ended_by: str | None = None,
         contests: str | None = None,
+        reader_notes: Sequence[str] = (),
+        noted_on: Sequence[tuple[str, str]] = (),
+        ends_fewer: Sequence[tuple[str, bool]] = (),
+        unsure: Sequence[str] = (),
     ) -> MemoryRecord | None:
         return await derive_integrate._deposit_mined_fact(
             self,
@@ -375,6 +380,7 @@ class BackgroundPart(EngineState):
             location=location,
             topic=topic,
             extra_tags=extra_tags,
+            visibility_only=visibility_only,
             require_live=require_live,
             trust_cap=trust_cap,
             envelope=envelope,
@@ -384,6 +390,10 @@ class BackgroundPart(EngineState):
             wrong=wrong,
             ended_by=ended_by,
             contests=contests,
+            reader_notes=reader_notes,
+            noted_on=noted_on,
+            ends_fewer=ends_fewer,
+            unsure=unsure,
         )
 
     async def _auto_watch(
