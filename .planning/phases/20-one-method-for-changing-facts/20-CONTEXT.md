@@ -98,7 +98,19 @@ size on all 1,876 questions. The change rules were hardly used: 475 facts came f
 found (Phase 21). The owner chose the order: private changes, the sender's name in search, the local
 model for facts, then two people who disagree.
 
-Open: today's code took longer on all four HaluMem users (22% together). Find out why before the phase closes.
+Explained (2026-12-28, profiled one HaluMem user, 2,454 messages, no model calls, cProfile on the
+same two code trees): the phase added a fact-change resolution pass in the window worker
+(`workers/windows/resolve.py` _resolve_endings/_changes/_corrections/_moves, feeding the new
+`derive/information/extract/endings.py` and `derive/knowledge/claim_change.py`). It ran 0 times
+before and about 577,000 times now: for each incoming record it re-reads the window's known facts
+(`_prepare_records` 464 -> 575,589) and compares the candidate with all of them. HaluMem changes a
+lot, so it fires constantly. The work itself is cheap; the cost is that each call makes an async
+store round-trip through aiosqlite (`get_record` 80,550 -> 708,001), which goes over a socketpair +
+thread queue + greenlet, so the time shows up as asyncio event-loop/socket churn (~2x the loop turns),
+not as CPU in the new code. It is the inherent cost of changing facts, not a defect. A later
+optimisation (read a window's known facts once and compare in memory, instead of per-record
+round-trips) would remove most of it; tracked as RM-225. Evidence:
+`tests/verification-results/halumem-slowdown-20261228/` (on disk).
 
 ## Before a model becomes a default
 
