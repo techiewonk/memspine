@@ -8487,6 +8487,16 @@
      "screen_ids": []
     },
     {
+     "key": "cli:--memspine-as-app",
+     "default": false,
+     "type": "bool",
+     "description": "memspine arm: send the plain text with its sender, as an app does (REL-08)",
+     "effect": "memspine arm: send the plain text with its sender, as an app does (REL-08)",
+     "rebuild": false,
+     "rebuild_scope": "",
+     "screen_ids": []
+    },
+    {
      "key": "cli:--memspine-asset-pack",
      "default": null,
      "type": "str",
@@ -8519,6 +8529,16 @@
       "none",
       "bedrock-qwen3"
      ]
+    },
+    {
+     "key": "cli:--memspine-template",
+     "default": "base",
+     "type": "str",
+     "description": "memspine arm: config template; `assistant` is what Engine() gives (REL-08)",
+     "effect": "memspine arm: config template;",
+     "rebuild": false,
+     "rebuild_scope": "",
+     "screen_ids": []
     },
     {
      "key": "cli:--mode",
@@ -8741,6 +8761,16 @@
       "blind",
       "heldout"
      ]
+    },
+    {
+     "key": "cli:--store-cache",
+     "default": null,
+     "type": "str",
+     "description": "keep built memories here and use them again while nothing that writes memory changed (REL-08); needs storage.records.settings.path tempdir",
+     "effect": "keep built memories here and use them again while nothing that writes memory changed (REL-08); needs storage.records.settings.path tempdir",
+     "rebuild": false,
+     "rebuild_scope": "",
+     "screen_ids": []
     },
     {
      "key": "cli:--trace-full",

@@ -118,7 +118,7 @@ Plans ([detailed plan and order](phases/20-one-method-for-changing-facts/20-CONT
 
 Plans:
 - [ ] 21-01: Compare small local models for reading messages on our own examples
-- [ ] 21-02: Fact or not, and who it is about
+- [ ] 21-02: The local model adds facts in the background, each with its quote; fact or not, clear goals only, and who it is about
 - [ ] 21-03: Same person, same fact, agreement
 - [ ] 21-04: Habits, preferences and sensitivity
 - [ ] 21-05: References across messages

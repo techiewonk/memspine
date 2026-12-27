@@ -66,10 +66,33 @@ It holds for moves, endings and corrections, and for erasing and cancelling them
 shares the move in the group, the group's copy ends too. This replaces the line on audiences in
 ADR-107, "Endings in detail".
 
+How it is built:
+
+1. A message may end, correct or date a stored fact only when everybody who sees the fact also sees the
+   message. One check (`store/visibility_policy.py`), used where `workers/windows/resolve.py` collects
+   the known facts, so moves, endings, corrections and late changes all follow it.
+2. The fact of the private message notes which wider facts it replaces for those who see it. A read that
+   returns or could return the private fact leaves the noted ones out. An ending without a new value does
+   the same with its own record.
+3. The note is part of the private record. Erasing, hiding or editing the private message takes it away,
+   and the group's fact was never touched, so nothing has to be brought back.
+4. Said or shared in the group later, the ordinary change applies there.
+5. Tests: move, ending, correction and late change in private; who finds what; share later; erase, forget
+   request, edit, rebuild; two groups with different people. Older tests of "ends in every copy" change.
+
 ## Check on real benchmarks (REL-08)
 
 Before and after the phase, as described in [BENCHMARK-PLAN](../../BENCHMARK-PLAN.md): a baseline now,
 and the same check when the phase closes.
+
+Baseline, step A, 2026-12-27 ([numbers](../../../tests/verification-results/rel08-baseline-20261227/README.md)):
+the code before the phase and the code of today find the same evidence and return contexts of the same
+size on all 1,876 questions. The change rules were hardly used: 475 facts came from about 14,700 messages,
+8 of them about a home or a job. So the benchmarks can only show this phase's work once more facts are
+found (Phase 21). The owner chose the order: private changes, the sender's name in search, the local
+model for facts, then two people who disagree.
+
+Open: today's code took longer on all four HaluMem users (22% together). Find out why before the phase closes.
 
 ## Before a model becomes a default
 

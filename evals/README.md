@@ -1080,3 +1080,14 @@ default `--all-extras`).
 ## v2 screens: sample-first (RUNBOOK2)
 
 `MODE=sample|focus|final bash run_screen_queue.sh` (default sample): small seeded stratified slices (`make_sample_slice.py`, `analysis/sample_slice_*.json`), descriptive scoring (`eval_sample.py`, no verdict), append-only ledger `runs/_logs/screen_results.tsv` (`screen_ledger.py summary|history|mark`), and a final full + sealed-blind run only for screens marked `promote_candidate`. Workflow and GPU-time estimates: `docs/v2/SCREENS.md`.
+
+## Development checks of the scenarios (REL-08)
+
+- `--dataset beam|halumem` reads only the frozen development parts (`evals/analysis/*_split.json`).
+- `--memspine-template assistant` uses the default template of `Engine()`; without it the tool uses `base`.
+- `--memspine-as-app` sends the plain text and the sender as data, as an app does. Without it the
+  text reads "Name: text", which makes search look better than it is for an app.
+- `--store-cache DIR` keeps built memories outside the repository and reuses one only for the same
+  messages, settings and writing code.
+- `memspine_evals/stored_facts.py` compares stored facts with the facts HaluMem lists, by words. Use it
+  only to compare two versions.

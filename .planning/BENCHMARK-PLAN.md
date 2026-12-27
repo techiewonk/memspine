@@ -41,8 +41,8 @@ models.
 
 | Cache | Key | Reused when | Exists |
 |---|---|---|---|
-| Embeddings and small-model results | model, version, exact text | always, also between versions | for model servers; to be added for the models that run inside memspine |
-| Built memories | data hash, settings, and a hash of the code that writes memory | only reading or ranking code changed | partly: the code hash is to be added |
+| Embeddings and small-model results | model, version, exact text | always, also between versions | for model servers; not added for the models inside memspine: they take about 1 of 16 seconds |
+| Built memories | data hash, settings, and a hash of the code that writes memory | only reading or ranking code changed | yes, `--store-cache`; 199 questions gave the same results with and without it, 75 s became 24 s |
 | Replies of the local LLM, answers and scores | model version, full prompt, options | the same prompt again | yes |
 | Finished questions | version, set, question | a run that was interrupted | yes, by item |
 
@@ -51,6 +51,7 @@ models.
 - A change in the writing code always builds the memories again. An old build is never used for new code.
 - Every report shows hits, misses and the time without the cached parts.
 - Caches live outside the repository, are removed with the data, and have a size limit.
+- A reused memory is always opened in the same folder, because the engine refuses a store that was moved.
 - Sets run side by side on the CPU; only one job uses the GPU at a time.
 
 ## Steps

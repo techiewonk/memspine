@@ -411,6 +411,9 @@ def cmd_c0_1(args: argparse.Namespace) -> int:
         memspine_context_order=args.memspine_context_order,
         memspine_build_sleep=args.memspine_build_sleep,
         memspine_batch_turns=args.memspine_batch_turns,
+        memspine_template=args.memspine_template,
+        memspine_as_app=args.memspine_as_app,
+        store_cache=args.store_cache,
         qa_prompt=args.qa_prompt,
         judge_prompt=args.judge_prompt,
         only_systems=tuple(args.only_systems.split(",")) if args.only_systems else None,
@@ -959,6 +962,23 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="N",
         help="memspine arm: write up to N turns of one session per ingest_messages call "
         "(one batched embedding); flushed before every query and at session boundaries (G9)",
+    )
+    c01.add_argument(
+        "--memspine-template",
+        default="base",
+        help="memspine arm: config template; `assistant` is what Engine() gives (REL-08)",
+    )
+    c01.add_argument(
+        "--store-cache",
+        default=None,
+        metavar="DIR",
+        help="keep built memories here and use them again while nothing that writes memory "
+        "changed (REL-08); needs storage.records.settings.path tempdir",
+    )
+    c01.add_argument(
+        "--memspine-as-app",
+        action="store_true",
+        help="memspine arm: send the plain text with its sender, as an app does (REL-08)",
     )
     c01.add_argument(
         "--memspine-as-of-question-date",

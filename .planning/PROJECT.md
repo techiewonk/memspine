@@ -106,6 +106,9 @@ a contract, a record in `docs/adr/`.
 | Scenarios | Every benchmark category and sub-category is linked to a scenario and a phase; categories without a scenario are listed | Mapped | [BENCHMARK-MAP](BENCHMARK-MAP.md), RM-221 |
 | Scenarios | Real benchmarks also check the scenarios, at the end of each phase and not only at the release: only the development part is read, on local models; blind and held-out parts stay unread | Owner asked 2026-12-27; from Phase 20 on | REL-08 |
 | Scenarios | Development sets: LoCoMo, OP-Bench, BEAM and HaluMem; first run now as a baseline; memory is measured first, answers of a local model second; a phase stays open while a loss is not explained or fixed | Owner chose 2026-12-27 | [BENCHMARK-PLAN](BENCHMARK-PLAN.md), REL-08 |
+| Facts | Order after the baseline: first a private change leaves the group's fact alone, then the sender's name in search, then the local model finds facts in messages, then two people who disagree | Owner chose 2026-12-27 | 20-CONTEXT, Phase 21 |
+| Facts | Rules store clear facts at once; the local model reads the same messages in the background and adds the rest; every fact quotes the words it comes from; without a model the rules still work | Owner chose 2026-12-27; not built | Phase 21 (21-01, 21-02) |
+| Facts | A goal is stored only when it says something specific that lasts; the message itself is always kept | Owner chose 2026-12-27; not built | Phase 21 (FACT-01, FACT-07) |
 | Work | Caches are used wherever they cannot change a result | Owner asked 2026-12-27 | [BENCHMARK-PLAN](BENCHMARK-PLAN.md) |
 | Later | Prompt optimisation comes after the brain has decisions to measure; `prompts/optimize.py` is kept | Future | RM-222 |
 | Work | One new plan; old plans are archived; status only in the tracker | Done | - |

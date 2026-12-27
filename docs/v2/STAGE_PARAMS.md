@@ -1436,9 +1436,11 @@ evals/memspine_evals/cli.py:run (argparse)
 | `cli:--locomo-path` | `null` | str | locomo10.json paired with LoCoMo-Plus | - | - |
 | `cli:--max-model-calls` | `null` | int | Hard cap on reader and judge calls in one run (stops the run when reached). | - | - |
 | `cli:--max-usd` | `null` | float | dollar cap per arm (reader + judge + engine); a call whose worst case would cross it is refused and the arm stops with UNATTEMPTED rows | - | - |
+| `cli:--memspine-as-app` | `false` | bool | memspine arm: send the plain text with its sender, as an app does (REL-08) | - | - |
 | `cli:--memspine-asset-pack` | `null` | str | precomputed assets.db + documents/ directory for the memspine arm | - | - |
 | `cli:--memspine-config` | `null` | str | JSON engine overrides for the memspine arm | ingest | - |
 | `cli:--memspine-llm` | `none` | none \\| bedrock-qwen3 | bind every engine LLM role of the memspine arm (extract, summarize, reflect, ...) to this model; bedrock-qwen3 = the reader's Qwen3-32B in the environment's AWS region. | ingest | - |
+| `cli:--memspine-template` | `base` | str | memspine arm: config template; | - | - |
 | `cli:--mode` | `retrieval` | retrieval \\| qa | retrieval = score retrieval only, qa = also run reader and judge. | - | - |
 | `cli:--no-runtime-capture` | `false` | bool | Do not record the manifest runtime block (versions, argv, env, Ollama state) | - | - |
 | `cli:--note` | `` | str | Free-text note stored in the run manifest. | - | - |
@@ -1460,6 +1462,7 @@ evals/memspine_evals/cli.py:run (argparse)
 | `cli:--selected-split` | `null` | str | frozen split JSON for a selected run | - | - |
 | `cli:--skip-preflight` | `false` | bool | do not check the AWS credentials with STS before a paid run (C-3) | - | - |
 | `cli:--split-role` | `null` | dev \\| blind \\| heldout | explicit side of --selected-split; blind never falls back to heldout | - | - |
+| `cli:--store-cache` | `null` | str | keep built memories here and use them again while nothing that writes memory changed (REL-08); needs storage.records.settings.path tempdir | - | - |
 | `cli:--trace-full` | `false` | bool | log ranking and packing stages and the context after budget enforcement (contexts.jsonl), including in retrieval-only mode. | - | - |
 | `cli:--variant` | `s` | str | longmemeval variant: s \| m \| oracle | - | - |
 | `cli:--warn-localhost` | `false` | bool | Print a warning when --base-url uses the host name 'localhost' (on Windows it can try ::1 first and add about 2 s per new connection); use 127.0.0.1. | - | - |

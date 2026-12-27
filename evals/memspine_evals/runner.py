@@ -754,6 +754,11 @@ class EvalRunner:
         retrieved_ids = tuple(dict.fromkeys(e.turn_id for e in context.evidence))
         gold = tuple(query.gold_turn_ids)
         cover = coverage(retrieved_ids, gold)
+        # REL-08: a stored fact stands for the messages it was read from (``as_app`` arms)
+        stated = [t for e in context.evidence for t in e.meta.get("source_turns") or ()]
+        if any("source_turns" in e.meta for e in context.evidence):
+            with_facts = coverage((*retrieved_ids, *stated), gold)
+            cover = {**cover, **{f"{k}_facts": v for k, v in with_facts.items() if k != "gold"}}
         ranked = bool(context.meta.get("ranked", True))
         units = unit_ranking(context.evidence)
         recall: dict[str, float | None] = {}
@@ -931,6 +936,9 @@ class EvalRunner:
         declare = getattr(self.system, "declare_shape", None)
         if callable(declare):  # I25: the item's data shape, for ``data_profile: auto``
             declare(shape_for_item(item, self.dataset.info()))
+        declare_item = getattr(self.system, "declare_item", None)
+        if callable(declare_item):  # REL-08: a memory built before may be used again
+            declare_item(item)
         await self.system.reset(item.item_id)
         queries = self._capped_queries(item)
 

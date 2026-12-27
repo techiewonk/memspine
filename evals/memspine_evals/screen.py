@@ -99,6 +99,10 @@ def coverage_summary(rows: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, A
             "ev_frac": _mean([float(m["ev_frac"]) for m in with_gold]),
             "context_tokens": _mean([float(r.get("context_tokens") or 0) for r in members]),
         }
+        if any("ev_all_facts" in m for m in meta):  # REL-08: a fact counts for its message
+            for key in ("ev_all", "ev_any", "ev_frac"):
+                values = [float(m.get(f"{key}_facts", m[key])) for m in with_gold]
+                out[label][f"{key}_facts"] = _mean(values)
     return out
 
 

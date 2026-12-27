@@ -17,19 +17,22 @@ import dataclasses
 import logging
 import math
 import re
+import sqlite3
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, tzinfo
 from pathlib import Path
 from typing import Any
 
 from .. import trace_full
-from ..contracts import DepositResult, Evidence, RetrievedContext, Turn
+from ..contracts import DepositResult, EvalItem, Evidence, RetrievedContext, Turn
+from ..store_cache import StoreCache
 from ..tokens import HeuristicTokenCounter, TokenCounter
 
 _DATE_FORMATS = (
     "%I:%M %p on %d %B, %Y",  # LoCoMo: "1:56 pm on 8 May, 2023"
     "%I:%M %p on %d %b, %Y",
     "%Y/%m/%d (%a) %H:%M",  # LongMemEval haystack dates: "2023/05/20 (Sat) 02:21"
+    "%b %d, %Y, %H:%M:%S",  # HaluMem: "Sep 04, 2025, 20:32:28"
     "%Y-%m-%d %H:%M:%S",
     "%Y-%m-%d",
 )
@@ -248,8 +251,19 @@ class MemspineSystem:
         inspect: bool | None = None,
         inspect_content: bool = True,
         asset_pack: str | None = None,
+        as_app: bool = False,
+        store_cache: str | None = None,
     ) -> None:
         self.system_id = system_id
+        #: REL-08: send each message as an app does, the plain text with who sent it, so that
+        #: "I live in ..." can become a fact about that person. Off: "Name: text" without a sender.
+        self._as_app = as_app
+        #: REL-08: where built memories are kept (``--store-cache``). Needs a file store.
+        self._store_cache = StoreCache(store_cache) if store_cache else None
+        self._store_key: str | None = None
+        self._store_hit = False
+        self._store_reusable = True
+        self._store_lock: sqlite3.Connection | None = None
         #: TI-1 (Trace Inspector): the engine runs with ``observability.inspect`` and the tap writes
         #: jsonl into ``<forensics dir>/tap/``; every FX key, ``cuts`` and ``window`` are kept in
         #: ``forensics.jsonl``; each turn write / query runs inside ``inspect_scope``. None = on
@@ -324,6 +338,8 @@ class MemspineSystem:
         self._version = engine_version()
         # record_id -> turn_id, so retrieved records map back to gold units.
         self._origin: dict[str, str] = {}
+        #: turn_id -> who said it, for the rendered line (``as_app``: not in the stored text)
+        self._speakers: dict[str, str] = {}
         #: G9: up to this many turns of one session go into one ``ingest_messages``
         #: call (one batched embedding). 1 = one call per turn, the original path.
         self.batch_turns = max(1, int(batch_turns))
@@ -360,6 +376,7 @@ class MemspineSystem:
             **({"mark_hits": self._mark_hits} if self._mark_hits != "off" else {}),
             **({"context_order": self._context_order} if self._context_order != "chrono" else {}),
             **({"asset_pack": str(self._asset_pack)} if self._asset_pack is not None else {}),
+            **({"as_app": True} if self._as_app else {}),
             "token_counter": dict(self._counter.describe()),
         }
 
@@ -400,7 +417,8 @@ class MemspineSystem:
         if storage_settings.get("path") == TEMPDIR_STORAGE:
             import tempfile
 
-            self._tempdir = tempfile.mkdtemp(prefix="memspine-eval-")
+            if getattr(self, "_tempdir", None) is None:  # else: a saved memory was put there
+                self._tempdir = tempfile.mkdtemp(prefix="memspine-eval-")
             storage_settings["path"] = str(Path(self._tempdir) / "memspine.db")
             records["settings"] = storage_settings
             storage["records"] = records
@@ -614,9 +632,49 @@ class MemspineSystem:
         self._origin = {}
         self._sessions = set()
         self._buffer = []
+        self._speakers = {}
+        self._load_store()
+        self._engine = await self._build_engine()
+
+    def declare_item(self, item: EvalItem) -> None:
+        """The item about to be loaded, for ``--store-cache``. A memory is used again only when
+        every question comes after the last message."""
+        self._store_key = None
+        if self._store_cache is None:
+            return
+        path = ((self.config.get("storage") or {}).get("records") or {}).get("settings") or {}
+        if path.get("path") != TEMPDIR_STORAGE:
+            raise ValueError(f"--store-cache needs storage.records.settings.path {TEMPDIR_STORAGE}")
+        arm = {**self.describe(), "zone": self._zone_name}
+        self._store_key = self._store_cache.key(item, arm)
+        self._store_reusable = not any(q.after_turn for q in item.queries)
+
+    def _load_store(self) -> None:
+        self._store_hit = False
+        if self._store_cache is None or self._store_key is None:
+            return
+        folder, self._store_lock = self._store_cache.claim(self._store_key)
+        self._tempdir = str(folder)
+        if not self._store_reusable:
+            return
+        origin = self._store_cache.load(self._store_key, folder)
+        if origin is not None:
+            self._store_hit = True
+            self._origin, self._speakers = dict(origin["origin"]), dict(origin["speakers"])
+
+    async def _save_store(self) -> None:
+        """Save the finished memory; its engine starts again, as in a run that uses it later."""
+        if self._store_cache is None or self._store_key is None or self._engine is None:
+            return
+        await self._engine.stop()
+        self._engine = None
+        origin = {"origin": self._origin, "speakers": self._speakers}
+        self._store_cache.save(self._store_key, Path(str(self._tempdir)), origin)
         self._engine = await self._build_engine()
 
     async def insert(self, turn: Turn) -> DepositResult:
+        if self._store_hit:
+            return DepositResult(meta={"store_cache": "hit"})
         if self._engine is None:
             self._engine = await self._build_engine()
         self._sessions.add(turn.session_id)
@@ -639,7 +697,14 @@ class MemspineSystem:
         content carries the speaker name). With perspective metadata: ``sender.name`` = the
         turn's speaker, and the chat role when the speaker is ``user`` / ``assistant``."""
         message: dict[str, Any]
-        if not self._perspective_metadata:
+        if self._as_app:
+            who = str(turn.speaker or "").strip() or "user"
+            message = {
+                "role": "assistant" if who.lower() == "assistant" else "user",
+                "content": text,
+                "sender": {"id": who.lower(), "name": who},
+            }
+        elif not self._perspective_metadata:
             message = {"role": "user", "content": text}
         else:
             who = str(turn.speaker or "").strip()
@@ -720,7 +785,7 @@ class MemspineSystem:
         # every speaker an unknown-role trust. The session stamp becomes the
         # record's event time (valid_from), so dated questions are answerable.
         session_id = turns[0].session_id
-        texts = [f"{turn.speaker}: {turn.text}" for turn in turns]
+        texts = [turn.text if self._as_app else f"{turn.speaker}: {turn.text}" for turn in turns]
         before = self._calls()
         usage_before = self._usage()
         prompts_before = self._prompt_usage()
@@ -735,6 +800,8 @@ class MemspineSystem:
             record_id = str(record.record_id)
             self._origin[record_id] = turn_id
             ids.append(record_id)
+        if self._as_app:
+            self._speakers.update((turn.turn_id, turn.speaker) for turn in turns)
         self._write_ingest_log(records, turns, texts)
         meta: dict[str, Any] = {}
         n_quarantined = sum(1 for record in records if getattr(record, "quarantined", False))
@@ -778,6 +845,13 @@ class MemspineSystem:
         Its model calls (one per session per LLM stage) are measured and land in
         the synthesise (K) bucket; queries pinned mid-stream run before it.
         """
+        if self._store_hit:
+            return DepositResult()
+        result = await self._finish_build(completion_deadline=completion_deadline)
+        await self._save_store()
+        return result
+
+    async def _finish_build(self, *, completion_deadline: float | None) -> DepositResult:
         if completion_deadline is not None:
             if (
                 not math.isfinite(completion_deadline)
@@ -867,12 +941,13 @@ class MemspineSystem:
         summary, L2 episodes, profile ops) once per ingested session, before the build sleep.
 
         The eval adapter never ran it: the stage is not in the sleep cycle and only the window
-        machinery or ``Engine.close_session`` fires it. With ``write.window_extract`` on, the final
-        window flush already fired it for every open session, so this is skipped. The stage is
+        machinery or ``Engine.close_session`` fires it. With ``write.window_extract`` set by the arm,
+        the final window flush already fired it for every open session, so this is skipped. The stage is
         idempotent (a done marker per session), so a repeat is a cheap no-op. A failure is
         recorded, never raised: the model is an enhancer."""
         offline = self.config.get("offline") or {}
-        if self._engine is None or not offline.get("session_close") or self._windows_on():
+        by_arm = (self.config.get("write") or {}).get("window_extract", "off") != "off"
+        if self._engine is None or not offline.get("session_close") or by_arm:
             return {}
         close = getattr(self._engine, "close_session", None)
         if not callable(close):
@@ -896,9 +971,13 @@ class MemspineSystem:
         return result
 
     def _windows_on(self) -> bool:
-        """``write.window_extract`` is set in the arm (the engine has the window write)."""
-        write = self.config.get("write") or {}
-        return bool(self._engine is not None and write.get("window_extract", "off") != "off")
+        """The engine reads its windows: set by the arm, a data profile or the template."""
+        if self._engine is None:
+            return False
+        config = getattr(self._engine, "config", None)
+        if config is None:  # a stub engine of the tests
+            return (self.config.get("write") or {}).get("window_extract", "off") != "off"
+        return bool(config.write.window_extract != "off")
 
     async def _flush_windows(
         self, *, final: bool, timeout_s: float | None = None
@@ -1259,6 +1338,14 @@ class MemspineSystem:
         with (out / "forensics.jsonl").open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(row, default=str if self._inspect else None) + "\n")
 
+    def _stated_in(self, record: Any) -> dict[str, Any]:
+        """The turns a stored fact comes from (``as_app``); a turn itself needs none."""
+        if not self._as_app or str(record.record_id) in self._origin:
+            return {}
+        parents = getattr(getattr(record, "source", None), "parents", None) or ()
+        turns = [self._origin[p] for p in map(str, parents) if p in self._origin]
+        return {"source_turns": turns}
+
     async def query(self, text: str, budget_tokens: int, top_k: int) -> RetrievedContext:
         if self._engine is None:
             raise RuntimeError("query before reset/insert — no engine started")
@@ -1370,8 +1457,11 @@ class MemspineSystem:
                 f"[{when:%Y-%m-%d}] " if self._dated and when is not None and not undated else ""
             )
             record_id = str(record.record_id)
+            said_by = self._speakers.get(self._origin.get(record_id, ""))
             line = mark_hit_line(
-                f"{prefix}{record.content}", hit_ranks.get(record_id), self._mark_hits
+                f"{prefix}{f'{said_by}: ' if said_by else ''}{record.content}",
+                hit_ranks.get(record_id),
+                self._mark_hits,
             )
             lines.append(line)
             evidence.append(
@@ -1387,6 +1477,7 @@ class MemspineSystem:
                             else {}
                         ),
                         "span": (offset, offset + len(line)),
+                        **self._stated_in(record),
                     },
                 )
             )
@@ -1461,6 +1552,9 @@ class MemspineSystem:
 
             shutil.rmtree(tempdir, ignore_errors=True)
             self._tempdir = None
+        if self._store_lock is not None:
+            self._store_lock.close()
+            self._store_lock = None
 
 
 def _merge_usage(

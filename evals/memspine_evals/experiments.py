@@ -118,6 +118,10 @@ class C01Config:
     memspine_build_sleep: bool = False
     #: G9: turns of one session per ingest_messages call (1 = one call per turn)
     memspine_batch_turns: int = 1
+    #: REL-08: the config template of the memspine arm, and messages sent as an app sends them
+    memspine_template: str = "base"
+    memspine_as_app: bool = False
+    store_cache: str | None = None
     #: H7/H12: QA prompt variant for EVERY arm (default | dated | abstain), recorded
     #: in the reader manifest via its prompt hash.
     qa_prompt: str = "default"
@@ -543,6 +547,9 @@ def build_systems(config: C01Config) -> list[SystemAdapter]:
                 stamp_timezone=config.stamp_timezone,
                 context_order=config.memspine_context_order,
                 asset_pack=config.memspine_asset_pack,
+                template=config.memspine_template,
+                as_app=config.memspine_as_app,
+                store_cache=config.store_cache,
             )
         )
     if config.only_systems:

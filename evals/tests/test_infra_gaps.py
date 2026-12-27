@@ -506,6 +506,8 @@ def test_merged_deposits_sum_quarantined() -> None:
 
 def test_unparseable_timestamp_is_an_error_not_now() -> None:
     assert parse_turn_stamp(_turn()) is not None
+    halumem = parse_turn_stamp(_turn(stamp="Sep 04, 2025, 20:32:28"))
+    assert halumem is not None and halumem.isoformat() == "2025-09-04T20:32:28+00:00"
     assert parse_turn_stamp(_turn(stamp=None)) is None
     assert parse_turn_stamp(_turn(stamp="  ")) is None
     with pytest.raises(ValueError, match="unparseable timestamp"):
