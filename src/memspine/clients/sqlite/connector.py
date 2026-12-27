@@ -30,7 +30,7 @@ import math
 import os
 import uuid
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -289,6 +289,14 @@ class SQLiteClient:
             for pragma in _PRAGMAS:
                 cursor.execute(pragma)
             cursor.close()
+
+        @sa_event.listens_for(engine.sync_engine, "invalidate")
+        def _free_the_lock(dbapi_conn: Any, _record: Any, _error: BaseException | None) -> None:
+            """A cancelled statement may still have unread rows, and SQLite keeps a connection
+            that is closed with one, and its write lock, until the statement is gone. Roll back
+            first. A second cancel must not stop the close: the first is already on its way."""
+            with suppress(Exception, asyncio.CancelledError):
+                dbapi_conn.rollback()
 
         if not self.is_memory:
             # #88: open one connection now, so the file is in WAL before anything
