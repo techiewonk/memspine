@@ -214,9 +214,10 @@ async def _forget_under_lock(
     if witness is not None:
         await _restore_erased_correction(eng, storage, ns, witness)
     await _resume_restored_correction_edges(eng, storage, ns, record_id)
-    from memspine.trust.claim_disputes import settle_disputes  # lazy: no import cycle
+    from memspine.trust.claim_disputes import reconcile_after_removal  # lazy: no import cycle
 
-    await settle_disputes(eng, storage, ns)  # the rival of a flagged fact may be gone (ADR-103)
+    # the rival of a flagged fact may be gone (ADR-103); an ending or reader note may be stale too
+    await reconcile_after_removal(eng, storage, ns)  # ends with settle_disputes
     by_action: dict[str, int] = {}
     for a in plan.actions:
         by_action[a.action] = by_action.get(a.action, 0) + 1

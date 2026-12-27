@@ -169,6 +169,9 @@ async def settle_edit(eng: Any, storage: Any, ns: str, old: MemoryRecord) -> Non
     await close_unsupported(eng, storage, ns, old.record_id)
     await eng._scrub_profile_cards(ns, [old.record_id], False, storage=storage)
     await restore_after_hiding(eng, storage, ns, old)
+    from memspine.trust.claim_disputes import reconcile_after_removal  # lazy: no import cycle
+
+    await reconcile_after_removal(eng, storage, ns)
     if eng._semantic is not None:
         eng._semantic.invalidate_index(ns)
 

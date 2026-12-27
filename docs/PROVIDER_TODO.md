@@ -11,7 +11,7 @@ Keep one row per stable ID. PA IDs preserve the 136-item provider program; BI ID
 |---|---:|
 | DEFERRED | 2 |
 | DEPLOYMENT_CHECK | 19 |
-| DONE | 305 |
+| DONE | 306 |
 | EXCLUDED | 4 |
 | IN_PROGRESS | 16 |
 | OPEN | 28 |
@@ -24,10 +24,10 @@ Keep one row per stable ID. PA IDs preserve the 136-item provider program; BI ID
 | BI | 12 |
 | DS | 21 |
 | PA | 136 |
-| RM | 225 |
+| RM | 226 |
 | RS | 9 |
 
-Total: **403 unique task IDs**. Provider-only historical denominator stays 136; the combined total also includes BI, DS, RS and imported review suggestions.
+Total: **404 unique task IDs**. Provider-only historical denominator stays 136; the combined total also includes BI, DS, RS and imported review suggestions.
 <!-- CURRENT_SUMMARY_END -->
 
 ## Status and column legend
@@ -519,6 +519,7 @@ RM-145's expanded gateway response-loss repair passed distinct full-source R1/R2
 | RM-223 | IN_PROGRESS | P1 | Owner decides; Claude implements; separate reviewer | The LadybugDB graph file can hold leftover program memory, including erased text; 2026-12-26: `verify_forget` now lists `graph_file_program_memory` as a residual risk for LadybugDB; the cause is in that library and is not fixed; an upstream report waits for the owner | 2026-12-26: LadybugDB 0.22.3 writes uninitialised process memory into its file: a marker never given to the database appeared in 28 of 149 files, control 0 of 158 ([probe](../tests/verification-results/2026-12-26-ladybug-memory-residue/README.md)). One full run failed `test_graph_projection[True-ladybug]` this way (cause inferred). SQL adjacency is not affected by this library | No text of the program's memory is found in the graph file after an erase, or `verify_forget` reports the file as unproven and the docs say so. Plan: v0.4 Phase 19 (PRIV-02) | Note: found by RM-215 full run; reporting it to the LadybugDB project needs owner approval |
 | RM-224 | PROPOSED | P2 | Owner decides; Claude implements; separate reviewer | Learning in the background from messages with a purpose tag | 2026-12-26: with `consent.enabled` (off by default) the nightly job reads without a purpose, so it makes no facts or summaries from messages tagged with a purpose. Nothing leaks; nothing is learned either. Pinned in `tests/unit/test_consent_derived.py` | Owner chooses: keep it, or let the job work once per granted purpose. Plan: v0.5 | ADR-106 |
 | RM-225 | PROPOSED | P2 | Owner decides; Claude implements; separate reviewer | Window change-resolution reads the store per record | 2026-12-28 profiling explained the HaluMem slowdown (20-CONTEXT, evidence tests/verification-results/halumem-slowdown-20261228): the Phase 20 fact-change resolver (`workers/windows/resolve.py`, `derive/information/extract/endings.py`, `derive/knowledge/claim_change.py`) compares each incoming record against the window's known facts with a per-record async store round-trip (`get_record` 80,550→708,001 on one 2,454-message HaluMem user), so the added time is aiosqlite/event-loop churn, not CPU. Correctness is unaffected | Read a window's known facts once and compare in memory; measure that the per-record round-trips and the ~22% HaluMem ingest cost fall, with no change to any change-resolution result. Plan: v0.5 | Found by the Phase 20 close review; relates to 20-03 |
+| RM-226 | DONE | P1 | Owner decides; Claude implements; separate reviewer | Removing a message heals a changed-fact group (Finding 3) | 2026-12-28 built the reconciliation that runs after a soft forget, hard erase or edit (`trust/claim_disputes.py:reconcile_after_removal`, wired in `trust/pipeline/erasure.py`, `erasure_state/forgetting.py`, `erasure_state/correction.py`): (A) archive a derived "no longer V" whose value lost its last live source, keeping a user-stated negative and a value another message still carries; (B) move a private change's reader note onto the group's now-current fact when the replaced one is removed and an older one comes back (gated on the move test, so a second job stays disputed not replaced); then settle. Every step a durable event, rebuild-consistent. ADR-110/D-134. Green: 38 `test_scenario_private_changes.py` + the order-step repros (a4/a5) all ok and rebuild-consistent; trust unit suite (168) green; ruff+mypy clean; wt19 full check green (14,683 passed, 500 skipped). The close review caught one regression (a whole-audience fact mistaken for a private change) fixed with a strictly-broader-audience guard | Order-step late-move chain items still open (20-CONTEXT) | Found by the order-step close review (Finding 3) |
 <!-- TASK_REGISTER_END -->
 
 ## Imported roadmap detail (no independent statuses)

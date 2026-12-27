@@ -120,16 +120,25 @@ round-trips) would remove most of it; tracked as RM-225. Evidence:
 
 ## Known limits to settle in this phase
 
-- Second review of the private step (2026-12-27): finding 3, medium, tracked as a follow-up.
-  Removing or editing a message can leave the person who saw a private change with a stale or flagged
-  extra fact — a private move noted only the group home current when it arrived, so removing a newer
-  group message brings back an older one the note never covered. The group's own view is always right,
-  and the state is the same after a rebuild. 8 shapes, 30 remove/hide/edit cases. The HIGH findings from
-  the same review (private facts flagging the group; a quit not reopening a private job) and the
-  ephemeral-log note staleness are fixed and committed.
+- Second review of the private step (2026-12-27): finding 3, medium — **fixed 2026-12-28**
+  (ADR-110/D-134, RM-226). Removing or editing a message no longer leaves the person who saw a
+  private change with a stale or flagged extra fact. After a forget, hard erase or edit the group is
+  reconciled: an ending whose value lost its last source is archived, and a private change's reader
+  note moves onto the group's now-current fact (bringing back an older group home when a newer one is
+  removed), then the stale dispute clears. A user-stated negative and a settled group are left alone;
+  the move test keeps a second job disputed rather than replacing the first. Durable events, so the
+  state is the same after a rebuild. The HIGH findings from the same review (private facts flagging
+  the group; a quit not reopening a private job) and the ephemeral-log note staleness were fixed
+  earlier.
 - Review of the order step (2026-12-27), older and still open:
   - "I live in Porto.", "I moved from Lisbon to Braga.", then a late "I moved from Porto to
     Lisbon.": Lisbon and Braga are both current and not flagged.
+  - A group move to a value a reader privately left: "I live in Porto." (group), "I moved to Lisbon."
+    (private), "I moved to Porto." (group). The two Porto statements merge into one group home, so
+    removing the second one does not bring the reader's private Lisbon back — it was archived when
+    the group moved to Porto, and the merged home still stands. The reader keeps Porto, not Lisbon.
+    Not Finding 3 (ADR-110 leaves it as it was before); needs the group's current home ordered by
+    its newest live source, which the reconciliation reads but the restore path does not.
   - Late arrival, low: an ending told before the move it ends; a late "Actually ..., not ...";
     "I live in Lisbon." told late overlaps; "also" followed by a move; "no longer hate" first.
 - A text to translate or a quoted chat ("Translate: I live in Lisbon.") is still read as a new fact

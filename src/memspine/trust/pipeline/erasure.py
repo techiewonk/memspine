@@ -112,9 +112,11 @@ async def _forget_one(
         hidden = await storage.get_record(record_id)
         await eng._forget_many(storage, ns, ids, hard)
         if hidden is not None:
+            from memspine.trust.claim_disputes import reconcile_after_removal
             from memspine.trust.pipeline.erasure_state import restore_after_hiding
 
             await restore_after_hiding(eng, storage, ns, hidden)
+            await reconcile_after_removal(eng, storage, ns)
     await eng._audit_action("forget", ns, ids, actor=actor, reason=reason, hard=hard)
     return None
 
