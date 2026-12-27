@@ -99,6 +99,7 @@ a contract, a record in `docs/adr/`.
 | Change | An edited message is read again: facts of the old text are closed as wrong, the old text stays as history until it is forgotten | Owner chose 2026-12-26; Phase 20 | CHG-06 |
 | Change | Two people who disagree: both statements stay, flagged and returned with the speaker; about themselves a person's own word counts more | Owner chose 2026-12-26; Phase 20 | CHG-07 |
 | Privacy | A change told in private leaves the facts of a wider group as they are: the group keeps the old home until its owner says or shares the new one there | Owner chose 2026-12-27; built in Phase 20 (ADR-108), in review; replaces the ending in every copy | CHG-05, PRIV-05 |
+| Search | The search reads a message as "Ana: ..." so a question about a person reaches what that person said; name taken at index time, nothing extra stored (ADR-109). On in the `assistant` template, off elsewhere | Owner chose 2026-12-27; built. LoCoMo 40.7%→58.2%; BEAM/HaluMem unchanged; OP-Bench 0.233→0.188 (accepted cost) | RM-219 |
 | Questions | A question is restructured (rewritten or split) before the search; the original is searched too | Splitting exists, off by default; rewriting not built | ANS-08 |
 | Messages | Incoming messages are restructured into clear, complete sentences; the original is always kept as the evidence | Future, v0.5 | RM-220 |
 | Scenarios | All 44 scenarios are tracked one by one; more are added after them | 28 in v0.4, 16 in v0.5; 29 and 30 moved forward 2026-12-26 because they had the weakest results | RM-167 to RM-210, RM-221 |

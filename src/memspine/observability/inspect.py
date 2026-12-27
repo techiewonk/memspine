@@ -328,6 +328,11 @@ def index_record(event: Any, projectors: Sequence[Any], embedder_id: str | None 
     record = payload.get("record") or {}
     names = [str(getattr(p, "name", "")) for p in projectors]
     index_text = payload.get("index_text")
+    text_of = next((t for p in projectors if (t := getattr(p, "text_of", None))), None)
+    if not index_text and text_of is not None and record:
+        from memspine.store.records import MemoryRecord
+
+        index_text = text_of(MemoryRecord.model_validate(record))
     prefixed = isinstance(index_text, str) and bool(index_text)
     body = index_text if prefixed else record.get("content", "")
     edges = next((p.last_edges for p in projectors if getattr(p, "name", "") == "graph"), None)

@@ -8,7 +8,7 @@ adapter as a skipped stage (one info log), never a failed retrieval.
 
 ``concat_background`` is the D-42 §5 strategy-rerank: the text a cross-encoder
 scores is the record content *prefixed with its structural context* (entity /
-attribute / source), so a bare pronoun-heavy chunk still ranks on what it is
+attribute / source) and with who said it, so a bare pronoun-heavy chunk still ranks on what it is
 about.
 """
 
@@ -18,6 +18,7 @@ from typing import Any, Protocol, runtime_checkable
 
 from memspine.services.concurrency import model_slot
 from memspine.store.records import MemoryRecord
+from memspine.store.source_binding import said_by
 
 __all__ = ["Reranker", "concat_background", "gated_rerank"]
 
@@ -42,7 +43,7 @@ def concat_background(record: MemoryRecord) -> str:
         parts.append(f"channel: {record.source.channel}")
     if record.source.doc_path:
         parts.append(f"doc: {record.source.doc_path}")
-    return "[" + " | ".join(parts) + "]\n" + record.content
+    return "[" + " | ".join(parts) + "]\n" + said_by(record)
 
 
 async def gated_rerank(reranker: Reranker, query: str, documents: list[str]) -> Any:

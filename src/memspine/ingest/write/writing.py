@@ -43,6 +43,7 @@ from memspine.store.entity_pin import PIN_INTENT_NEW_ID, PIN_INTENT_WITNESS, Pin
 from memspine.store.events import EventKind, MemoryEvent, fingerprint_payload
 from memspine.store.records import MemoryRecord, PiiTier, RecordStatus, SourceInfo, new_record_id
 from memspine.store.scope import validate_namespace
+from memspine.store.source_binding import person_label, spoken
 from memspine.store.tri_temporal import derived_times, turn_times
 from memspine.store.visibility_policy import AUTHOR_PREFIX
 from memspine.trust.pipeline import consent as trust_consent
@@ -537,6 +538,8 @@ async def apply_messages(
     await eng._prewarm_embeddings(contents)
     if eng._config().write.index_view:  # R14-INDEXVIEW: the vectors the projector will ask for
         await eng._prewarm_embeddings(_index_view_texts(eng, messages, valid_from))
+    elif eng._config().write.index_sender:  # ADR-109
+        await eng._prewarm_embeddings(_sender_texts(eng, messages))
     batch = await eng._prefetch_neighbours(validate_namespace(namespace), contents)
     if batch is None:
         async with eng._projection_batch():
@@ -625,6 +628,19 @@ def _index_view_texts(
         except (KeyError, TypeError):
             continue
         texts.append(compose_index_text(prefix, body) or body)
+    return texts
+
+
+def _sender_texts(eng: Any, messages: Sequence[Mapping[str, Any]]) -> list[str]:
+    """ADR-109: the search texts the projectors will embed (for the up-front batch). A text that
+    differs from the one made of the stored record costs one more embedding, nothing else."""
+    texts: list[str] = []
+    for turn in messages:
+        try:
+            body = _screen_text(_turn_content(turn), eng._config().firewall)[0]
+        except (KeyError, TypeError):
+            continue
+        texts.append(spoken(person_label(turn.get("name") or turn.get("speaker")), body))
     return texts
 
 

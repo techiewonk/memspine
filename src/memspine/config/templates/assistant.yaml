@@ -24,6 +24,9 @@ write:
   # ADR-106 (owner 2026-12-26): every message carries who said it and who was in the conversation.
   # A read that names a `viewer` returns only what that person may see.
   stamping: true
+  # ADR-109: search reads a message together with the sender's name, so "What does Ana like?" finds
+  # what Ana said. The message itself stays as it was.
+  index_sender: true
 
 firewall:
   # ADR-106: passwords, keys, card numbers and codes are masked before anything is saved. E-mail,

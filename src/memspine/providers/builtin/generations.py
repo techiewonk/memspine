@@ -30,7 +30,12 @@ from memspine.runtime.builders.stores import (
     build_vector_store,
     graph_projector,
 )
-from memspine.runtime.container import Capabilities, Wiring, lexical_projector_name
+from memspine.runtime.container import (
+    Capabilities,
+    Wiring,
+    index_text_of,
+    lexical_projector_name,
+)
 from memspine.services.embedding.base import EmbeddingService
 from memspine.services.lexical.projector import LexicalProjector
 from memspine.services.vector.projector import VectorProjector
@@ -194,10 +199,10 @@ class BuiltinProjectionGenerationOpener:
             if embedder is None:
                 raise ConfigError("vector generation requires its resolved embedding service")
             service_vector = await build_vector_store(config, embedder, wiring)
-            return service_vector, VectorProjector(service_vector, embedder)
+            return service_vector, VectorProjector(service_vector, embedder, index_text_of(config))
         service_lexical = await build_lexical_store(config, Capabilities(set(), []), wiring)
         return service_lexical, LexicalProjector(
-            service_lexical, name=lexical_projector_name(config)
+            service_lexical, name=lexical_projector_name(config), text_of=index_text_of(config)
         )
 
 

@@ -8948,8 +8948,9 @@
   "workers.resonate.journal_path": "no read site matched an inventory stage",
   "workers.resonate.max_concurrent_tasks": "no read site matched an inventory stage",
   "workers.resonate.task_timeout_s": "no read site matched an inventory stage",
+  "write.index_sender": "no read site matched an inventory stage",
   "write.online_extractor": "no read site matched an inventory stage"
  },
- "unattributed_count": 131,
- "schema_key_count": 592
+ "unattributed_count": 132,
+ "schema_key_count": 593
 }

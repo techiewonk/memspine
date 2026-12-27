@@ -12,7 +12,7 @@ from collections.abc import Sequence
 
 from memspine.services.lexical.base import LexicalStore
 from memspine.store.events import EventKind, MemoryEvent
-from memspine.store.projections.projector import Projector
+from memspine.store.projections.projector import Projector, TextOf, indexed_text
 from memspine.store.records import MemoryRecord
 
 __all__ = ["LexicalProjector"]
@@ -21,8 +21,11 @@ __all__ = ["LexicalProjector"]
 class LexicalProjector(Projector):
     name = "lexical"
 
-    def __init__(self, store: LexicalStore, name: str = "lexical") -> None:
+    def __init__(
+        self, store: LexicalStore, name: str = "lexical", text_of: TextOf | None = None
+    ) -> None:
         self._store = store
+        self.text_of = text_of
         #: N58: a non-default analyzer projects under its own name, so its offset
         #: starts at 0 and the index is rebuilt from the log.
         self.name = name
@@ -34,8 +37,8 @@ class LexicalProjector(Projector):
     async def apply(self, event: MemoryEvent) -> None:
         if event.kind is EventKind.WRITE:
             record = MemoryRecord.model_validate(event.payload["record"])
-            text = event.payload.get("index_text")  # R14-INDEXVIEW: indexed in place of the content
-            if isinstance(text, str) and text:
+            text = indexed_text(event.payload, record, self.text_of)
+            if text != record.content:
                 record = record.model_copy(update={"content": text})
             await self._store.index(record)
         elif event.kind is EventKind.FORGET:

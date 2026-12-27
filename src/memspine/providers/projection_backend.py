@@ -407,12 +407,23 @@ class EventLogProjectionBackend:
 
 
 def vector_projector(store: VectorStore, embedder: EmbeddingService) -> Projector:
-    """Construct the canonical vector projector for an isolated generation."""
+    """A vector projector that indexes the raw content (no ``text_of``).
+
+    ADR-109: this does NOT apply the ``write.index_sender`` "Name: text" prefix (or an
+    ``index_view`` text). A live generation must not be built from here when either is on, or a
+    rebuild/switch would silently drop the prefix and change search results. The live path builds
+    its projectors in ``api/engine/lifecycle.py`` and ``providers/builtin/generations.py`` with
+    ``text_of=index_text_of(config)``. Kept prefix-free for isolated tests.
+    """
     return VectorProjector(store, embedder)
 
 
 def lexical_projector(store: LexicalStore, *, name: str = "lexical") -> Projector:
-    """Construct the canonical lexical projector for an isolated generation."""
+    """A lexical projector that indexes the raw content (no ``text_of``).
+
+    ADR-109: prefix-free, like :func:`vector_projector` -- see its note. The live path threads
+    ``text_of`` in ``lifecycle.py`` / ``providers/builtin/generations.py``.
+    """
     return LexicalProjector(store, name=name)
 
 

@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from memspine.services.embedding.base import EmbeddingService
 from memspine.services.vector.base import VectorStore
 from memspine.store.events import EventKind, MemoryEvent
-from memspine.store.projections.projector import Projector
+from memspine.store.projections.projector import Projector, TextOf, indexed_text
 from memspine.store.records import MemoryRecord
 
 __all__ = ["VectorProjector"]
@@ -20,16 +20,17 @@ __all__ = ["VectorProjector"]
 class VectorProjector(Projector):
     name = "vectors"
 
-    def __init__(self, store: VectorStore, embedder: EmbeddingService) -> None:
+    def __init__(
+        self, store: VectorStore, embedder: EmbeddingService, text_of: TextOf | None = None
+    ) -> None:
         self._store = store
         self._embedder = embedder
+        self.text_of = text_of
 
     async def apply(self, event: MemoryEvent) -> None:
         if event.kind is EventKind.WRITE:
             record = MemoryRecord.model_validate(event.payload["record"])
-            # R14-INDEXVIEW: an index text (write.index_view) is embedded; absent = the content
-            text = event.payload.get("index_text")
-            body = text if isinstance(text, str) and text else record.content
+            body = indexed_text(event.payload, record, self.text_of)
             [vector] = await self._embedder.embed([body])
             await self._store.upsert(
                 record.record_id, record.namespace, self._embedder.embedder_id, vector

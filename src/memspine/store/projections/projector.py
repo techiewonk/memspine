@@ -11,12 +11,14 @@ from __future__ import annotations
 
 import asyncio
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
+from typing import Any
 
 from memspine.store.events import MemoryEvent
+from memspine.store.records import MemoryRecord
 
-__all__ = ["Projector"]
+__all__ = ["Projector", "TextOf", "indexed_text"]
 
 
 class Projector(ABC):
@@ -108,3 +110,19 @@ class Projector(ABC):
         task.result()
         if cancelled:
             raise asyncio.CancelledError
+
+
+#: The search text of a record.
+TextOf = Callable[[MemoryRecord], str]
+
+
+def indexed_text(
+    payload: Mapping[str, Any], record: MemoryRecord, text_of: TextOf | None = None
+) -> str:
+    """The text of ``record`` the search indexes see: the one stored with the event
+    (``write.index_view``), else what ``text_of`` makes of the record (``write.index_sender``),
+    else its content."""
+    stored = payload.get("index_text")
+    if isinstance(stored, str) and stored:
+        return stored
+    return text_of(record) if text_of is not None else record.content

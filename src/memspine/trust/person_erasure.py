@@ -208,7 +208,7 @@ _TEXT_KEYS = frozenset(
         "notes", "reason", "title", "summary", "description", "value", "label", "alias",
         "canonical_name", "source_family", "sender_id", "assertion_owner_id", "author", "owner_id", "principal_id",
         "attribute", "query", "task", "raw", "sentence",
-        "excerpt", "actor", "metadata", "history", "extras", "participants", "aliases", "names",
+        "excerpt", "index_text", "actor", "metadata", "history", "extras", "participants", "aliases", "names",
     }
 )  # fmt: skip
 #: Fields that address rows or name a kind: never touched, even inside a text field.

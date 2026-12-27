@@ -45,7 +45,8 @@ from memspine.services.graph.base import GraphStore
 from memspine.services.lexical.base import LexicalStore
 from memspine.services.storage.records_port import RecordsStore
 from memspine.services.vector.base import VectorStore
-from memspine.store.projections.projector import Projector
+from memspine.store.projections.projector import Projector, TextOf
+from memspine.store.source_binding import said_by
 
 _log = get_logger(__name__)
 
@@ -83,6 +84,11 @@ def graph_projector(
     entities = EntityPolicy.from_policy(memory_policy(config, "associative").get("entity_nodes"))
     embed = embedder.embed if config.graph.entity_embeddings and embedder else None
     return GraphProjector(store, entities, embed=embed)
+
+
+def index_text_of(config: MemspineConfig) -> TextOf | None:
+    """ADR-109: what the search indexes read in place of a record's content (None: the content)."""
+    return said_by if config.write.index_sender else None
 
 
 def lexical_projector_name(config: MemspineConfig) -> str:

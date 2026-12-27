@@ -25,6 +25,7 @@ from memspine.core.event_date import happened_of, label_span
 from memspine.core.language import blocked
 from memspine.models.encoders.query.temporal_resolve import WeekMode, resolve
 from memspine.store.records import MemoryRecord, chrono_key
+from memspine.store.source_binding import sender_label
 
 __all__ = [
     "RECOMMENDATION_TAG",
@@ -366,6 +367,31 @@ def _speaker_name(record: MemoryRecord) -> str | None:
     return speaker_of(record.content)
 
 
+def named_speakers(query: str, records: Iterable[MemoryRecord]) -> list[str]:
+    """The speakers of ``records`` the query names (whole words, any case), in the order it names
+    them. A speaker is known by the id its messages carry, by the sender's name and, where nobody
+    else has the same one, by the first word of that name ("Ana" for Ana Silva)."""
+    called: dict[str, set[str]] = {}
+    first: dict[str, set[str]] = {}
+    for record in records:
+        if (who := _speaker_name(record)) is None:
+            continue
+        name = sender_label(record).casefold()
+        called.setdefault(who, {who}).update({name} if name else ())
+        if " " in name:
+            first.setdefault(name.split()[0], set()).add(who)
+    for word, owners in first.items():
+        if len(owners) == 1 and not any(word in names for names in called.values()):
+            called[next(iter(owners))].add(word)
+    text = query.casefold()
+    found = []
+    for who, names in called.items():
+        at = [m.start() for n in names if (m := re.search(rf"(?<!\w){re.escape(n)}(?!\w)", text))]
+        if at:
+            found.append((min(at), who))
+    return [who for _, who in sorted(found)]
+
+
 def speaker_vector_leg(
     query: str,
     records: Iterable[MemoryRecord],
@@ -377,9 +403,7 @@ def speaker_vector_leg(
     kids" names Melanie). The speaker of a record is its ``speaker:`` tag, else the "Name:"
     prefix of its text. Empty when the query names no known speaker or more than one."""
     by_id = {r.record_id: r for r in records}
-    names = {name for r in by_id.values() if (name := _speaker_name(r))}
-    text = query.lower()
-    named = {n for n in names if re.search(rf"(?<!\w){re.escape(n)}(?!\w)", text)}
+    named = named_speakers(query, by_id.values())
     if len(named) != 1:
         return []
     [who] = named
@@ -441,9 +465,7 @@ def subject_vector_leg(
     named = speaker_vector_leg(query, recs, hits, top_k)
     if named:
         return named
-    text = query.lower()
-    names = {n for r in recs if (n := _speaker_name(r)) and n not in ("user", "assistant")}
-    if any(re.search(rf"(?<!\w){re.escape(n)}(?!\w)", text) for n in names):
+    if any(who not in ("user", "assistant") for who in named_speakers(query, recs)):
         return []  # a known speaker is named (alone with no hits, or one of several)
     target = question_subject(query)
     if target is None:
@@ -483,18 +505,12 @@ def comparison_speaker_legs(
         return []
     recs = list(records)
     hits = list(vector_hits)
-    names = {name for r in recs if (name := _speaker_name(r))}
-    text = query.lower()
-    found = []
-    for n in names:
-        m = re.search(rf"(?<!\w){re.escape(n)}(?!\w)", text)
-        if m:
-            found.append((m.start(), n))
+    found = named_speakers(query, recs)
     if len(found) != 2:
         return []
     by_id = {r.record_id: r for r in recs}
     out: list[tuple[str, list[LegHit]]] = []
-    for _, who in sorted(found):
+    for who in found:
         votes: list[LegHit] = []
         for hit in hits:
             rec = by_id.get(hit.record_id)

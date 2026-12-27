@@ -241,6 +241,12 @@ class WriteConfig(ConfigModel):
     #: returned.
     echo_threshold: float = Field(default=0.6, gt=0.0, le=1.0)
 
+    #: ADR-109: the search indexes read a message as "Ana: I went to the market", so a question
+    #: about Ana finds what Ana said. The name comes from the message when it is indexed: nothing is
+    #: stored, and the message itself stays as it was. "user" and "assistant" are no names. A store
+    #: written without it needs a rebuild. ``index_view`` wins where both are on.
+    index_sender: bool = False
+
     #: R14-INDEXVIEW (OBS-02/03/09/11, R14-M-4, R14-M-5): an index text per turn record, apart from
     #: its display text. ``True``: the embedder and the lexical index see the turn's text behind a
     #: deterministic prefix (no model call): the speaker's name, the turn's own absolute date with

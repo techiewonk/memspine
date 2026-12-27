@@ -71,6 +71,7 @@ from memspine.runtime.container import (
     WiringHooks,
     client_is_memory,
     derived_base,
+    index_text_of,
     lexical_projector_name,
     make_container,
     preflight_projection_bindings,
@@ -502,13 +503,17 @@ class LifecyclePart(EngineState):
         self._entity_index, self._entity_policy = None, None  # RM-130: set below when on
         self._projectors = [
             RecordProjector(self._storage),
-            VectorProjector(self._vector, self._embedder),  # type: ignore[arg-type]  # CI-GREEN: pre-existing typing debt
+            VectorProjector(self._vector, self._embedder, index_text_of(config)),  # type: ignore[arg-type]  # CI-GREEN: pre-existing typing debt
         ]
         if self._lexical is not None:
             # Registered only when hybrid is on, so rebuild() replays it and the
             # index backfills from seq 0 the first time hybrid is enabled.
             self._projectors.append(
-                LexicalProjector(self._lexical, name=lexical_projector_name(config))
+                LexicalProjector(
+                    self._lexical,
+                    name=lexical_projector_name(config),
+                    text_of=index_text_of(config),
+                )
             )
         if self._associative is not None:
             # Registered only when associative is enabled, so rebuild() replays

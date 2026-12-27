@@ -425,6 +425,7 @@
       "ground_action": "drop",
       "ground_adjudicator": "lexical",
       "grounding": false,
+      "index_sender": false,
       "index_view": false,
       "index_view_carry": "anaphoric",
       "index_view_elliptical_max_words": 8,

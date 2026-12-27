@@ -10,13 +10,14 @@ bound to one version never silently rebinds to edited text.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 
 from memspine.store.events import fingerprint_payload
 from memspine.store.records import MemoryRecord
 
-__all__ = ["SourceBinding", "source_binding"]
+__all__ = ["SourceBinding", "person_label", "said_by", "sender_label", "source_binding", "spoken"]
 
 
 @dataclass(frozen=True)
@@ -71,3 +72,35 @@ def source_binding(record: MemoryRecord) -> SourceBinding:
         created_at=created_at,
         binding_hash=fingerprint_payload(identity),
     )
+
+
+#: What a chat calls its two sides. No name: it says nothing about who spoke.
+_ROLE_NAMES = frozenset({"user", "human", "assistant", "ai", "bot", "agent", "system", "tool"})
+
+
+def person_label(name: object) -> str:
+    """``name`` in one line, "" for none and for a chat role."""
+    label = " ".join(str(name or "").split())
+    return "" if label.casefold() in _ROLE_NAMES else label
+
+
+def sender_label(record: MemoryRecord) -> str:
+    """What people call the sender of a stored message: the name, else the id, else "". A chat
+    role ("user") is no name."""
+    message = record.source.message
+    sender = message.get("sender") if isinstance(message, Mapping) else None
+    if not isinstance(sender, Mapping):
+        return ""
+    return person_label(sender.get("name") or sender.get("id"))
+
+
+def spoken(name: str, text: str) -> str:
+    """ "Name: text", unless there is no name or the text starts with it already."""
+    if not name or text.lstrip().casefold().startswith(f"{name.casefold()}:"):
+        return text
+    return f"{name}: {text}"
+
+
+def said_by(record: MemoryRecord) -> str:
+    """The text of a record as "Name: text" when its message says who sent it (ADR-109)."""
+    return spoken(sender_label(record), record.content)
