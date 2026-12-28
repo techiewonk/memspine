@@ -86,7 +86,7 @@ Plans:
 ### Phase 20: One Method for Changing Facts
 **Goal**: The method that works for homes and jobs works for every kind of fact.
 **Depends on**: Phase 19
-**Requirements**: CHG-01, CHG-02, CHG-03, CHG-04, CHG-05, CHG-06, CHG-07, CHG-08, CHG-09
+**Requirements**: CHG-01, CHG-02, CHG-03, CHG-04, CHG-05, CHG-06, CHG-07, CHG-08, CHG-09; REL-08 at the end of this and every later phase
 **Scenarios**: 1, 2, 3, 9, 33
 **Code**: `derive/knowledge/`, `semantics/`, `store/`, `trust/claim_disputes.py`, `workers/windows/resolve.py`
 **Success Criteria** (what must be TRUE):
@@ -99,16 +99,16 @@ Plans:
 Plans ([detailed plan and order](phases/20-one-method-for-changing-facts/20-CONTEXT.md)):
 - [ ] 20-01: Review the stored contract of one claim with many labels (ADR-100)
 - [ ] 20-02: Build it, with replay, erase and rebuild proven
-- [ ] 20-03: Give each kind of fact its change rule in the vocabulary, read by one resolver; own method and settings per memory type
-- [ ] 20-04: Endings and corrections
-- [ ] 20-05: Late, edited and conflicting messages
+- [ ] 20-03: Give each kind of fact its change rule in the vocabulary, read by one resolver; own method and settings per memory type (rule and resolver built; the local model for unclear cases is not)
+- [ ] 20-04: Endings and corrections (built by rules, in review; open cases in the detailed plan)
+- [ ] 20-05: Late, edited and conflicting messages (edits, removals, private changes and moves out of order built; two people who disagree is not, RM-199)
 
 ### Phase 21: What Counts as a Fact
 **Goal**: The right facts are stored about the right person, in many wordings.
 **Depends on**: Phase 20
 **Requirements**: FACT-01, FACT-02, FACT-03, FACT-04, FACT-05, FACT-06, FACT-07, FACT-08, FACT-09
 **Scenarios**: 4, 5, 6, 7, 10, 12, 13, 43
-**Code**: `derive/information/`, `services/decider/`, `memories/associative/entity_index.py`
+**Code**: `derive/information/`, `services/decider/`, `memories/associative/entity_index/`
 **Success Criteria** (what must be TRUE):
   1. Jokes, plans and guesses are not returned as facts
   2. 'My sister lives in Oslo' is stored about the sister
@@ -165,7 +165,7 @@ Plans:
 ### Phase 24: Release Check
 **Goal**: v0.4 is proven on real services and measured once.
 **Depends on**: Phase 23
-**Requirements**: REL-04, REL-05, REL-06, REL-07
+**Requirements**: REL-04, REL-05, REL-06, REL-07, REL-08
 **Scenarios**: none
 **Code**: `tests/integration/`, `evals/`, `docs/provider_verification/`
 **Success Criteria** (what must be TRUE):
@@ -196,9 +196,9 @@ Phases are numbered when v0.4 closes.
 
 | Phase | Milestone | Plans Complete | Status | Completed |
 |-------|-----------|----------------|--------|-----------|
-| 18. Finish the Base | v0.4 | 5/5 | In review | - |
-| 19. Privacy and Forgetting | v0.4 | 0/5 | Not started | - |
-| 20. One Method for Changing Facts | v0.4 | 0/5 | Not started | - |
+| 18. Finish the Base | v0.4 | 5/5 | Closed; RM-212 (four mixed modules) left open | 2026-12-26 |
+| 19. Privacy and Forgetting | v0.4 | 5/5 | Closed; RM-223 (LadybugDB leftovers) left open | 2026-12-27 |
+| 20. One Method for Changing Facts | v0.4 | 0/5 (3 partly built) | In progress | - |
 | 21. What Counts as a Fact | v0.4 | 0/5 | Not started | - |
 | 22. Time | v0.4 | 0/3 | Not started | - |
 | 23. Finding the Answer | v0.4 | 0/5 | Not started | - |

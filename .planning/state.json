@@ -6,17 +6,17 @@
     {
       "number": "18",
       "name": "Finish the Base",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "19",
       "name": "Privacy and Forgetting",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "20",
       "name": "One Method for Changing Facts",
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "number": "21",
@@ -40,9 +40,9 @@
     }
   ],
   "next": {
-    "command": "/gsd-discuss-phase",
-    "label": "Discuss the first phase",
-    "reason": "Project initialized — plan your first phase"
+    "command": "/gsd-execute-phase 20",
+    "label": "Continue Phase 20",
+    "reason": "Phase 20 is in progress: order chain (ADR-111) in review; RM-199 and the local model for unclear cases are open"
   },
-  "updated_at": "2026-12-26T04:09:07.181Z"
+  "updated_at": "2026-12-28T00:00:00.000Z"
 }

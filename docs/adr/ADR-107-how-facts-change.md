@@ -1,8 +1,11 @@
 # ADR-107: How facts change, for every kind of fact
 
 **Status:** accepted (owner 2026-12-26). Extends ADR-099, ADR-101 and ADR-103 (homes and jobs).
-Built so far: endings (point 1, plan 20-04) and the change rule per kind of fact (plan 20-03). The
-other points are decided, not built.
+Built (2026-12-28): endings and corrections (points 1 and 2 by rules, plan 20-04), the change rule
+per kind of fact (plan 20-03) and edited messages (point 3, plan 20-05). Not built: two people who
+disagree (point 4, RM-199) and the local model for unclear cases (point 5). Later decisions on the
+same ground: ADR-108 (a change told in private), ADR-110 (after a removal), ADR-111 (moves told
+out of order).
 
 ## Decision
 

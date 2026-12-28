@@ -72,7 +72,7 @@ Finished v0.1 requirements: [archive](archive/before-v0.4/REQUIREMENTS.md), chec
 
 - [ ] **REL-04**: The same tests pass on live Postgres, MongoDB, Neo4j, Redis and Temporal (RM-49, RM-152, RM-165)
 - [ ] **REL-05**: One full recorded run on a clean commit has no failures (RM-15)
-- [ ] **REL-06**: Speed and memory use are measured on the defaults and the owner approves the limits (PA-053)
+- [ ] **REL-06**: Speed and memory use are measured on the defaults and the owner approves the limits (PA-053 in the tracker)
 - [ ] **REL-07**: Benchmarks are measured once with the final code, on local models, without tuning on held-out questions (RM-219)
 - [ ] **REL-08**: At the end of each phase from 20 on, its scenarios are checked on the development part of real benchmarks, before and after, on local models; a loss is explained or fixed (RM-219)
 
@@ -136,9 +136,9 @@ Milestone v0.5, planned after v0.4.
 | Requirement | Phase | Status |
 |-------------|-------|--------|
 | BASE-01 | Phase 18 | Complete |
-| BASE-02 | Phase 18 | Complete |
-| BASE-03 | Phase 18 | Complete |
-| BASE-04 | Phase 18 | Complete |
+| BASE-02 | Phase 18 | Complete; separate review open (RM-215) |
+| BASE-03 | Phase 18 | Complete; separate review open (RM-216) |
+| BASE-04 | Phase 18 | Complete; separate review open (RM-217) |
 | BASE-05 | Phase 18 | Partly: import rules hold; four mixed modules left (RM-212) |
 | PRIV-01 | Phase 19 | Complete |
 | PRIV-02 | Phase 19 | Partly: erasing works in the default stores; LadybugDB can keep leftover program memory, which is reported but not removed (RM-223) |
@@ -147,12 +147,12 @@ Milestone v0.5, planned after v0.4.
 | PRIV-05 | Phase 19 | Complete |
 | PRIV-06 | Phase 19 | Complete |
 | CHG-01 | Phase 20 | Pending |
-| CHG-02 | Phase 20 | Pending |
-| CHG-03 | Phase 20 | Pending |
-| CHG-04 | Phase 20 | Pending |
-| CHG-05 | Phase 20 | Pending |
-| CHG-06 | Phase 20 | Pending |
-| CHG-07 | Phase 20 | Pending |
+| CHG-02 | Phase 20 | Partly: a change rule per kind of fact, read by one resolver (ADR-107); the local model for unclear cases is not built |
+| CHG-03 | Phase 20 | Partly: built by rules; wordings only the local model can read are open |
+| CHG-04 | Phase 20 | Partly: built by rules; a late or far-away correction is open |
+| CHG-05 | Phase 20 | Partly: built by rules, private changes included (ADR-108); some wordings open |
+| CHG-06 | Phase 20 | Partly: edits, removals (ADR-110) and moves out of order (ADR-111) built; late arrivals without a from→to link open |
+| CHG-07 | Phase 20 | Partly: one person's conflicting statements are kept and flagged; two people who disagree not built (RM-199) |
 | CHG-08 | Phase 20 | Pending |
 | CHG-09 | Phase 20 | Pending |
 | FACT-01 | Phase 21 | Pending |
@@ -181,12 +181,12 @@ Milestone v0.5, planned after v0.4.
 | REL-05 | Phase 24 | Pending |
 | REL-06 | Phase 24 | Pending |
 | REL-07 | Phase 24 | Pending |
-| REL-08 | Phases 20-24 | Pending |
+| REL-08 | Phases 20-24 | Partly: memory baseline (step A) measured 2026-12-27; the answer baseline (step B) and the check at the end of Phase 20 are open |
 
 **Coverage:**
-- v1 requirements: 46 total
-- Mapped to phases: 46
+- v1 requirements: 47 total
+- Mapped to phases: 47
 - Unmapped: 0
 
 ---
-*Requirements defined: 2026-12-26, after the full check of old plans and code*
+*Requirements defined: 2026-12-26, after the full check of old plans and code. Statuses checked against the tracker 2026-12-28.*

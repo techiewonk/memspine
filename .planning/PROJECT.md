@@ -39,7 +39,7 @@ Checked against the code on 2026-12-26 ([audit](audit-2026-12-26/README.md)):
 
 ### Active
 
-See [REQUIREMENTS.md](REQUIREMENTS.md): 46 requirements, BASE to REL.
+See [REQUIREMENTS.md](REQUIREMENTS.md): 47 requirements, BASE to REL.
 
 ### Out of Scope
 
@@ -79,12 +79,13 @@ a contract, a record in `docs/adr/`.
 | Brain | Jev is supported directly, off for now; the key only from the environment; a live call needs approval (ADR-104) | Built, tested on a fake server | - |
 | Brain | A model never decides privacy, permission or deletion | Rule for every phase | PRIV, CHG |
 | Brain | Understand messages with rules and small local models by default; a language model is optional | Not built | FACT-01 to FACT-09 |
+| Change | Every kind of fact has its change rule in the vocabulary (one at a time, several, never changes), read by one resolver; endings and corrections follow it (ADR-107) | Owner chose 2026-12-26; endings, corrections and the rule built; the local model for unclear cases is not | CHG-02 to CHG-05 |
 | Facts | A stated move or job change ends the old one; a plain restatement goes to the model; unsure keeps both, flagged (ADR-099, ADR-103) | Built for homes and jobs | CHG-02, CHG-03 |
 | Facts | The newest by when it happened is current; the older stays as history (ADR-102) | Built for homes and jobs | CHG-03, TIME-03 |
 | Time | Both dates are kept: when it happened and when it was said (ADR-102) | Built; visits and other events have gaps | TIME-01 |
 | Time | Time zones are kept: the sender's if given or found, else the default 00 (UTC) | Built | TIME-01 |
 | Forgetting | A summary that used a deleted message is rewritten without it during sleep | Built | PRIV-01 |
-| Forgetting | Privacy and forgetting come first after the base | Next phase | PRIV-01 to PRIV-06 |
+| Forgetting | Privacy and forgetting come first after the base | Done (Phase 19) | PRIV-01 to PRIV-06 |
 | Forgetting | 'Forget that ...' hides the matching memories at once, gives the app the list, and deletes them for good after a confirmation; it never counts as support | Owner chose 2026-12-26; Phase 19 | PRIV-01 |
 | Secrets | Passwords, keys and card numbers are masked before saving; the value is never stored, so it cannot be told back | Owner chose 2026-12-26; Phase 19 | PRIV-03 |
 | Sharing | In one memory space a user's messages and facts are private to them until they or the app mark them as shared | Owner chose 2026-12-26; Phase 19 | PRIV-05 |
@@ -93,7 +94,7 @@ a contract, a record in `docs/adr/`.
 | Method | Features that are off are switched on one at a time: agree the behaviour, test on our own examples, keep it only if it helps and breaks nothing | Owner chose 2026-12-26 | Phases 20 to 24 |
 | Brain | A local language model (Ollama) reads messages, finds facts and writes summaries when it is available; otherwise rules and small models do the work. It never decides privacy, permission or deletion | Owner chose 2026-12-26; not built | CHG, FACT |
 | Brain | Three or four local models are compared on our own examples (correct, wrong changes, speed) before one becomes the default | Owner chose 2026-12-26; downloads approved | 21-01, moved before 20-03 |
-| Order | Changing facts (Phase 20) comes next, then the other switched-off areas | Owner chose 2026-12-26 | CHG |
+| Order | Changing facts (Phase 20) comes next, then the other switched-off areas | Owner chose 2026-12-26; in progress | CHG |
 | Change | A fact that ends without a new value is no longer current and stays as history with its end date; no opposite fact is made | Owner chose 2026-12-26; Phase 20 | CHG-05 |
 | Change | Only clear words, or a model that is sure and passes the rule check, may end a fact; otherwise both stay, flagged | Owner chose 2026-12-26; Phase 20 | CHG-02, CHG-07 |
 | Change | An edited message is read again: facts of the old text are closed as wrong, the old text stays as history until it is forgotten | Owner chose 2026-12-26; Phase 20 | CHG-06 |
@@ -129,4 +130,4 @@ reason, log decisions, and correct "What This Is" if it drifted.
 **After each milestone:** review every section, the core value and the out-of-scope reasons.
 
 ---
-*Last updated: 2026-12-26 at the start of v0.4*
+*Last updated: 2026-12-28, during Phase 20*

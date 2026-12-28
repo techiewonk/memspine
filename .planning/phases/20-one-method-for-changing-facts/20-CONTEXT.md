@@ -1,7 +1,11 @@
 # Phase 20: One Method for Changing Facts - detailed plan
 
 Owner decisions of 2026-12-26 are in [PROJECT.md](../../PROJECT.md) and ADR-107. Requirements
-CHG-01 to CHG-09; tasks RM-166 to RM-169, RM-175, RM-199, RM-213.
+CHG-01 to CHG-09; tasks RM-166 to RM-169, RM-175, RM-199, RM-213, RM-225 to RM-227.
+
+State on 2026-12-28: steps 1 to 3 are built and in review; step 4 is built except two people who
+disagree (RM-199); steps 5 and 6 are not started. The owner moved the local model for facts
+(Phase 21, plans 21-01 and 21-02) ahead of RM-199.
 
 Order of work (the owner asked to go one by one; each step is tested before the next):
 

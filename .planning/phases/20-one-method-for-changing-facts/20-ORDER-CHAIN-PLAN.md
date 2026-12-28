@@ -45,9 +45,9 @@ Dates alone order nothing new here: the forward resolver already uses them.
 
 ## Acceptance
 
-- `scratchpad/ordercheck.py`: Braga chain → only Braga current; the other shapes resolve or stay
-  flagged, never two unflagged.
-- `tests/scenarios/test_scenario_any_order.py` extended with the Braga chain and the late-move
-  shapes; every arrival order gives the same facts and is rebuild-consistent.
+- `tests/scenarios/test_scenario_any_order.py`: the Braga chain in all six arrival orders leaves
+  only Braga current, stores the same facts and is the same after a rebuild.
+- Erasing a move still brings back the home it ended (`test_scenario_change_residence.py`).
+- Late arrivals without a from→to link are **not** covered; they stay listed in 20-CONTEXT.
 - `test_scenario_private_changes.py`, `test_scenario_hidden_changes.py` stay green.
-- Full check green in wt19.
+- The full check ends with 0 failures.

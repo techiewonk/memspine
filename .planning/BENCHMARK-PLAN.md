@@ -67,6 +67,12 @@ models.
 | 7 | Use it: fix what belongs to Phase 20 in a generic way; send the rest to its phase | each fix has our own invented tests first, then step A again |
 | 8 | Close the phase: step A and B again, before and after | no loss that is not explained or fixed |
 
+State on 2026-12-28: steps 1 to 3 are done. Step 5 is done for step A only (memory; numbers in
+`tests/verification-results/rel08-baseline-20261227/`); the step B baseline (answers of a local
+model) has not been run. Of step 4 the stored-facts check for HaluMem is built and in the
+baseline (`evals/memspine_evals/stored_facts.py`). Step 6 was done as far as the order of work in
+20-CONTEXT; steps 7 and 8 are open for Phase 20.
+
 Steps 5 to 8 repeat for Phases 21 to 24. Step A also runs before each larger commit on one conversation
 per set.
 
