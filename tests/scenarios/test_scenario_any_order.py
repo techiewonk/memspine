@@ -33,10 +33,14 @@ async def _facts(eng: Engine) -> list[Fact]:
 
 MOVES = ("I live in Porto.", "I moved to Lisbon.", "I moved to Braga.")
 ENDING = ("I live in Porto.", "I no longer live in Porto.", "I moved to Lisbon.")
+#: ADR-111: a chain whose from→to links order it (Porto→Lisbon→Braga), though the message dates
+#: contradict the order. Every arrival order must leave only Braga current.
+FROMCHAIN = ("I live in Porto.", "I moved from Lisbon to Braga.", "I moved from Porto to Lisbon.")
 SETS = [
     MOVES,
     ENDING,
     ("I live in Porto.", "I like tea.", "I moved to Lisbon."),
+    FROMCHAIN,
 ]
 
 
@@ -80,6 +84,25 @@ async def test_erasing_after_a_late_middle_message(
         finally:
             await eng.stop()
     assert left[0] == left[1]
+
+
+@pytest.mark.parametrize("order", list(itertools.permutations(range(3))))
+async def test_a_from_to_chain_leaves_only_the_last_home(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, order: tuple[int, ...]
+) -> None:
+    """ADR-111: Porto→Lisbon→Braga links by the moves' from→to places, so whatever order the three
+    arrive in, only Braga is current and the chain is the same after a rebuild."""
+    eng = await boot(monkeypatch, tmp_path / f"chain-{'-'.join(map(str, order))}.db")
+    try:
+        await _tell(eng, FROMCHAIN, order)
+        current = {
+            r.content.rsplit(" ", 1)[1]
+            for r in await eng.list_records("a", "semantic", include_hidden=True)
+            if r.content.startswith("Ravi resides_in ") and r.status.value == "activated"
+        }
+        assert current == {"Braga"}, order
+    finally:
+        await eng.stop()
 
 
 async def _homes(eng: Engine) -> dict[str, tuple[str, str]]:

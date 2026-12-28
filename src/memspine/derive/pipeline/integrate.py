@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+from collections import defaultdict
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from itertools import pairwise
 from typing import Any
 
 import orjson
@@ -26,7 +28,14 @@ from memspine.store.records import MemoryRecord, RecordFingerprint, RecordStatus
 from memspine.store.scope import validate_namespace
 from memspine.store.source_binding import source_binding
 from memspine.store.visibility_policy import audience_key, replaced_by_note
-from memspine.trust.claim_disputes import claim_modality, claim_value, flag_dispute, settle_disputes
+from memspine.trust.claim_disputes import (
+    CHANGEABLE,
+    claim_key,
+    claim_modality,
+    claim_value,
+    flag_dispute,
+    settle_disputes,
+)
 from memspine.workers.list_cards import LIST_CARD_KEY_PREFIX, ListCard
 
 #: The anticipated-question cue tag (the value the read and ingest paths share).
@@ -561,6 +570,9 @@ async def _deposit_mined_fact(
                 await _drop_notes(eng, storage, ns, other, written.record_id)
             if contests is not None or unsure:
                 await flag_dispute(eng, storage, ns, written)
+            if claim_key(written) is not None:
+                # ADR-111: slot a move told out of order into the family's chain (no-op otherwise)
+                await rechain_moves(eng, storage, ns)
     if planned and eng._consolidation_option("auto_watch", False):
         await eng._auto_watch(ns, written, sources)
     return written
@@ -1077,3 +1089,115 @@ async def _write_offline_summary(
         trust_cap=cap,
         site=site,
     )
+
+
+def _predicate(record: MemoryRecord) -> str:
+    return next((t[10:] for t in record.tags if t.startswith("predicate:")), "")
+
+
+async def rechain_moves(eng: Any, storage: Any, ns: str) -> None:
+    """ADR-111: order a one-at-a-time family into one chain by its moves' from→to links, so a move
+    told out of order still falls in its place. Each ``resides_in`` of a move knows the home it left
+    from the move's ``move_origin`` of the same message; that origin is the predecessor. Where the
+    links form a single chain, every fact but the last is closed, superseded by the next — the same
+    archival a move in order would have done, which erasing the move undoes. Date contradictions (a
+    home "left" before it was first stated) do not block the link; the close date is clamped so no
+    interval inverts. A family that is not one clean chain (a branch, a cycle, two starts, a repeated
+    value) is left to the dispute flag. Durable events; idempotent; a chain already in order is left
+    untouched."""
+    from memspine.trust.pipeline.erasure_state import visible_id
+
+    records = await storage.list_records(ns, "semantic")
+    origins: dict[tuple[str, str], str] = {}
+    moved_on: dict[tuple[str, str], datetime] = {}  # the day of the move that left a home
+    for record in records:
+        if (
+            record.entity
+            and _predicate(record) == "move_origin"
+            and claim_modality(record) == "asserted"
+        ):
+            for parent in map(str, record.source.parents):
+                origins.setdefault((record.entity.casefold(), parent), claim_value(record))
+                moved_on.setdefault((record.entity.casefold(), parent), record.valid_from)
+
+    families: dict[tuple[str, str, tuple[str, ...]], list[MemoryRecord]] = defaultdict(list)
+    for record in records:
+        predicate = _predicate(record)
+        if (
+            record.entity
+            and predicate in CHANGEABLE
+            and predicate not in ("move_origin", "move_destination")
+            and claim_modality(record) == "asserted"
+            and not record.quarantined
+            and record.status in (RecordStatus.ACTIVATED, RecordStatus.ARCHIVED)
+            and visible_id(eng, record.record_id)
+        ):
+            families[(record.entity.casefold(), predicate, audience_key(record))].append(record)
+
+    for (owner, _predicate_name, _audience), facts in families.items():
+        predecessor: dict[str, str | None] = {}
+        left_on: dict[str, datetime] = {}
+        for record in facts:
+            found = None
+            for parent in map(str, record.source.parents):
+                found = origins.get((owner, parent))
+                if found is not None:
+                    left_on[record.record_id] = moved_on[(owner, parent)]
+                    break
+            predecessor[record.record_id] = found
+        if not any(predecessor.values()):
+            continue  # no move links: the dispute flag, not a chain, governs this family
+        by_value = {claim_value(r): r for r in facts}
+        if len(by_value) != len(facts):
+            continue  # a value appears twice: not a simple chain
+        successor: dict[str, str] = {}
+        indegree = {value: 0 for value in by_value}
+        for record in facts:
+            prior = predecessor[record.record_id]
+            value = claim_value(record)
+            if prior is None or prior == value or prior not in by_value or prior in successor:
+                continue
+            origin = by_value[prior]
+            # A move ends the home it left, unless that home was stated only later than the move —
+            # then the two stand, flagged (the date rule). The link is trusted across such a date
+            # clash only when the home left is itself a step of the move chain (it has its own
+            # origin), as in a told-out-of-order sequence; a standing home stated late is not ended.
+            if origin.valid_from > record.valid_from and predecessor[origin.record_id] is None:
+                continue
+            successor[prior] = value
+            indegree[value] += 1
+        roots = [value for value, n in indegree.items() if n == 0]
+        if len(roots) != 1:
+            continue
+        order: list[str] = []
+        seen: set[str] = set()
+        cursor: str | None = roots[0]
+        while cursor is not None and cursor not in seen:
+            seen.add(cursor)
+            order.append(cursor)
+            cursor = successor.get(cursor)
+        if len(order) != len(by_value):
+            continue  # a branch or a cycle, not one chain
+        for current_value, next_value in pairwise(order):
+            current = by_value[current_value]
+            following = by_value[next_value]
+            # the day of the move itself: the new home may have been stated before it
+            at = max(current.valid_from, left_on.get(following.record_id, following.valid_from))
+            if current.status is RecordStatus.ARCHIVED and current.valid_to != at:
+                # closed already, but by a move that arrived in another order: the chain says when
+                moved = current.model_copy(update={"valid_to": at})
+                await eng._append_and_project(
+                    MemoryEvent(
+                        kind=EventKind.WRITE,
+                        namespace=ns,
+                        actor="system",
+                        payload={"record": moved.model_dump(mode="json"), "reason": "move_chain"},
+                    )
+                )
+            if current.status is RecordStatus.ACTIVATED:
+                await _close_superseded(
+                    eng, storage, ns, current.record_id, following, closed_at=at
+                )
+    await settle_disputes(
+        eng, storage, ns
+    )  # a flag whose rival the chain archived no longer stands

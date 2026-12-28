@@ -131,8 +131,8 @@ round-trips) would remove most of it; tracked as RM-225. Evidence:
   the group; a quit not reopening a private job) and the ephemeral-log note staleness were fixed
   earlier.
 - Review of the order step (2026-12-27), older and still open:
-  - "I live in Porto.", "I moved from Lisbon to Braga.", then a late "I moved from Porto to
-    Lisbon.": Lisbon and Braga are both current and not flagged.
+  - **Fixed 2026-12-28 (ADR-111, RM-227):** "I live in Porto.", "I moved from Lisbon to Braga.",
+    "I moved from Porto to Lisbon." in any order now leaves only Braga current.
   - A group move to a value a reader privately left: "I live in Porto." (group), "I moved to Lisbon."
     (private), "I moved to Porto." (group). The two Porto statements merge into one group home, so
     removing the second one does not bring the reader's private Lisbon back — it was archived when
